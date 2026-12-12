@@ -11,7 +11,7 @@ async fn saved_copy(sink: &RecordingSink) -> SessionCopy {
     .unwrap()
 }
 
-/// 2 つ目のグループ単位の作成が遅いソース。凍結は両方がそろうまで待つ。
+/// 2 つ目のグループ単位にしかないファイルを含むソース。
 struct TwoUnitSource {
     first: ReviewMeta,
     second: ReviewMeta,
@@ -29,10 +29,6 @@ impl ReviewSource for TwoUnitSource {
 
     fn review_unit(&self, unit: GroupBy) -> Result<ReviewMeta, SourceError> {
         if unit == GroupBy::Commit {
-            // 200 ms は凍結が先に始まるための時間の代わり。負荷で凍結が遅れると、両方を待たない
-            // 退行でも両方がそろってから凍結して通る（見逃し）ことはあるが、偽に落ちることは無い。
-            // 凍結が単位を待っていることは外から観測できず、決定的にするには製品に観測点が要る。
-            std::thread::sleep(Duration::from_millis(200));
             Ok(self.second.clone())
         } else {
             Ok(self.first.clone())
@@ -213,15 +209,26 @@ async fn session_copy_waits_for_both_units() {
     second.groups[0]
         .files
         .push(file_entry("f4", "src/second.rs"));
-    let source = Arc::new(TwoUnitSource {
-        first: base.meta.clone(),
-        second,
-        contents,
+    let (release, wait) = std::sync::mpsc::channel();
+    let source = Arc::new(GatedSource {
+        inner: Box::new(TwoUnitSource {
+            first: base.meta,
+            second,
+            contents,
+        }),
+        gated: GroupBy::Commit,
+        gate: Mutex::new(wait),
     });
     let sink = Arc::new(RecordingSink::default());
     let server = TestServer::start_with_session(source, sink.clone()).await;
 
-    server.get("api/review").await;
+    let response = tokio::time::timeout(WAIT_LIMIT, server.get("api/review"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(server.get("api/review?unit=commit").await.status(), 409);
+    assert!(sink.copies.lock().unwrap().is_empty());
+    release.send(()).unwrap();
 
     let copy = saved_copy(&sink).await;
     assert_eq!(copy.startup_unit, Some(GroupBy::File));
