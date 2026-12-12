@@ -132,30 +132,13 @@ pub(super) fn plan(old: &SideDoc<'_>, new: &SideDoc<'_>) -> Plan {
                 || candidates_of_old[a].len() > 1
         })
         .collect();
-    let new_line_changed: Vec<bool> = new
-        .blocks
-        .iter()
-        .enumerate()
-        .map(|(b, block)| {
-            (block.start..=block.end).any(|line| aligned.new_changed(line))
-                || candidates_of_new[b].len() > 1
-                || candidates_of_new[b].iter().any(|a| old_changed[*a])
-        })
-        .collect();
-    // 消した行が途中に差し込まれる新のブロックも変わったとみなす。
-    let mut new_changed = new_line_changed;
-    for (a, candidates) in candidates_of_old.iter().enumerate() {
-        if !old_changed[a] {
-            continue;
-        }
-        for b in candidates {
-            new_changed[*b] = true;
-        }
-    }
-
     let mut plan = Plan::uniform(new.blocks.len(), Mark::Unchanged);
-    for (b, changed) in new_changed.iter().enumerate() {
-        if *changed {
+    for (b, block) in new.blocks.iter().enumerate() {
+        let candidates = &candidates_of_new[b];
+        if (block.start..=block.end).any(|line| aligned.new_changed(line))
+            || candidates.len() > 1
+            || candidates.iter().any(|a| old_changed[*a])
+        {
             plan.decisions[b].mark = Mark::Added;
         }
     }
