@@ -5,6 +5,26 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-13
+
+### 追加
+
+- 差分の右端にある変更位置の帯をドラッグして、長いファイルの中を移動できる。
+
+### 変更
+
+- **レビューを終えるときは「Finish review」を開く。** 見たファイル数とコメント数を確認してから
+  「Approve」か「Request changes」を選べる。コード表示の操作は、レビュー全体の操作と分けた。
+- 狭い画面では、エージェントにコメントを渡すボタンを会話パネル内に移した。本文やページの操作に重ならない。
+- ヘッダーとブラウザのタブに kemi のロゴを表示する。
+- ファイル数が多いときの `--digest` と、語の変更が多い Markdown の差分描画を高速化した。
+  行数の多い差分を開くときのサーバのメモリ使用量も減らした。
+
+### 修正
+
+- `--digest` で長いディレクトリ名も集計後に短縮し、出力がサイズ上限を超えないようにした。
+- テーマ切り替えの案内をツールチップに移し、ボタンから文字がはみ出す問題を直した。
+
 ## [0.4.5] - 2026-11-20
 
 ### 追加
@@ -612,7 +632,8 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 - GitHub Releases に Linux（x86_64 / aarch64、musl 静的）と macOS（x86_64 / arm64）の
   アーカイブを置く。`mise use -g github:ba0918/kemi` で入る。
 
-[Unreleased]: https://github.com/ba0918/kemi/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/ba0918/kemi/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/ba0918/kemi/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/ba0918/kemi/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/ba0918/kemi/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/ba0918/kemi/compare/v0.4.2...v0.4.3
