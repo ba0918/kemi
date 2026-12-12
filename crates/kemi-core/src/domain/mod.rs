@@ -8,6 +8,7 @@ pub mod display_version;
 pub mod explanation;
 pub(crate) mod fnv;
 pub mod focus;
+mod json_size;
 pub mod live;
 pub mod noise;
 pub mod origin;

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::json_size::canonical_size;
 use serde::Serialize;
 
 use crate::domain::review::{FileEntry, Group, ReviewMeta};
@@ -143,7 +144,7 @@ fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> O
         return None;
     }
     let full = assemble(prepared, top_n, limits);
-    if serialized_len(&full) < OUTPUT_BUDGET {
+    if canonical_size(&full) < OUTPUT_BUDGET {
         return Some(full);
     }
     let empty = assemble(
@@ -154,7 +155,7 @@ fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> O
             ..limits
         },
     );
-    if serialized_len(&empty) >= OUTPUT_BUDGET {
+    if canonical_size(&empty) >= OUTPUT_BUDGET {
         return None;
     }
     let mut low = 0;
@@ -170,7 +171,7 @@ fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> O
                 ..limits
             },
         );
-        if serialized_len(&candidate) < OUTPUT_BUDGET {
+        if canonical_size(&candidate) < OUTPUT_BUDGET {
             low = middle;
             best = candidate;
         } else {
@@ -178,10 +179,6 @@ fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> O
         }
     }
     Some(best)
-}
-
-fn serialized_len(digest: &Digest) -> usize {
-    serde_json::to_string(digest).map_or(usize::MAX, |json| json.len())
 }
 
 fn prepare_digest<'a>(review: &'a ReviewMeta, top_n: usize) -> PreparedDigest<'a> {
@@ -258,6 +255,22 @@ fn prepare_digest<'a>(review: &'a ReviewMeta, top_n: usize) -> PreparedDigest<'a
 }
 
 fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Digest {
+    let groups = digest_groups(prepared, limits);
+    let directories = digest_directories(prepared, limits);
+    let (top_files, omitted) = digest_files(prepared, limits);
+    Digest {
+        kemi: KEMI_CONTRACT_VERSION,
+        title: truncate(prepared.title, limits.strings),
+        totals: prepared.totals.clone(),
+        groups,
+        directories,
+        top_files,
+        top_files_omitted: omitted,
+        top_n,
+    }
+}
+
+fn digest_groups(prepared: &PreparedDigest<'_>, limits: Limits) -> Vec<DigestGroup> {
     let mut groups = Vec::new();
     let mut omitted_groups = 0usize;
     let mut omitted_group_files = 0usize;
@@ -293,7 +306,10 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
             del: omitted_group_del,
         });
     }
+    groups
+}
 
+fn digest_directories(prepared: &PreparedDigest<'_>, limits: Limits) -> Vec<DigestDirectory> {
     let mut directories: Vec<DigestDirectory> = prepared
         .directories
         .iter()
@@ -322,7 +338,10 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
             noise_files,
         });
     }
+    directories
+}
 
+fn digest_files(prepared: &PreparedDigest<'_>, limits: Limits) -> (Vec<DigestFile>, DigestOmitted) {
     let mut top_files: Vec<DigestFile> = prepared
         .ranked_files
         .iter()
@@ -350,17 +369,7 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
             .cmp(&left_total)
             .then_with(|| left.path.cmp(&right.path))
     });
-
-    Digest {
-        kemi: KEMI_CONTRACT_VERSION,
-        title: truncate(prepared.title, limits.strings),
-        totals: prepared.totals.clone(),
-        groups,
-        directories,
-        top_files,
-        top_files_omitted: omitted,
-        top_n,
-    }
+    (top_files, omitted)
 }
 
 fn root_directory(path: &str) -> &str {
