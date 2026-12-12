@@ -25,7 +25,9 @@ export function applyTheme() {
     THEME_LABELS[state.theme] || THEME_LABELS.auto;
   const next = THEME_LABELS[nextTheme(state.theme)] || "";
   dom.btnTheme.title = `Theme: ${current} (click for ${next})`;
-  dom.menuThemeLabel.textContent = `Theme: ${current}`;
+  for (const label of [dom.themeLabel, dom.menuThemeLabel]) {
+    label.textContent = `Theme: ${current}`;
+  }
   dom.menuTheme.title = `click for ${next}`;
   if (changed && !state.submitted) {
     state.cache.clear();

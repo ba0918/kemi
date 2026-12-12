@@ -73,6 +73,7 @@ export const dom = {
   chipFocus: /** @type {HTMLButtonElement} */ (must("#chip-focus")),
   chipSort: /** @type {HTMLButtonElement} */ (must("#chip-sort")),
   btnTheme: /** @type {HTMLButtonElement} */ (must("#btn-theme")),
+  themeLabel: must("#theme-label"),
   btnComments: /** @type {HTMLButtonElement} */ (must("#btn-comments")),
   commentCount: must("#comment-count"),
   updateBadge: /** @type {HTMLButtonElement} */ (must("#update-badge")),

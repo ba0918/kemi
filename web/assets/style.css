@@ -2906,9 +2906,6 @@ ul.files ul {
   height: 38px;
   font-size: 13px;
 }
-.desk-settings button:after {
-  content: attr(title);
-}
 .desk-verdict {
   display: grid;
   gap: 6px;
