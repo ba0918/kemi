@@ -255,16 +255,16 @@ fn push_atom(inline: &mut Inline, stack: &[usize], atom: Atom) {
 
 fn signature(inline: &Inline) -> Vec<Sig> {
     let mut signature = Vec::new();
-    let mut open: Vec<usize> = Vec::new();
+    let mut open: &[usize] = &[];
     for piece in &inline.pieces {
-        let shared = common_prefix(&open, &piece.wraps);
+        let shared = common_prefix(open, &piece.wraps);
         for index in open[shared..].iter().rev() {
             signature.push(Sig::Close(inline.wraps[*index].kind));
         }
         for index in &piece.wraps[shared..] {
             signature.push(Sig::Open(inline.wraps[*index].kind));
         }
-        open = piece.wraps.clone();
+        open = &piece.wraps;
         signature.push(match &piece.content {
             Content::Text(_) => Sig::Text,
             Content::Atom(atom) => Sig::Atom(atom.kind()),
@@ -340,23 +340,23 @@ pub(super) struct Sink<'s> {
 
 /// インラインを HTML にする。`marks` があれば、語の印を書式の中に入れる。
 pub(super) fn write(sink: &mut Sink<'_>, inline: &Inline, marks: Option<&WordMarks>) {
-    let mut open: Vec<usize> = Vec::new();
+    let mut open: &[usize] = &[];
     let mut offset = 0;
     let mut deleted = marks.map(|marks| marks.deleted.as_slice()).unwrap_or(&[]);
-    let inserted = marks.map(|marks| marks.inserted.as_slice()).unwrap_or(&[]);
+    let mut inserted = marks.map(|marks| marks.inserted.as_slice()).unwrap_or(&[]);
     for piece in &inline.pieces {
-        let shared = common_prefix(&open, &piece.wraps);
+        let shared = common_prefix(open, &piece.wraps);
         for index in open[shared..].iter().rev() {
             close_wrap(sink.out, &inline.wraps[*index]);
         }
         for index in &piece.wraps[shared..] {
             open_wrap(sink.out, &inline.wraps[*index]);
         }
-        open = piece.wraps.clone();
+        open = &piece.wraps;
         match &piece.content {
             Content::Text(text) => {
                 let end = offset + text.len();
-                write_text(sink.out, text, offset, inserted, &mut deleted);
+                write_text(sink.out, text, offset, &mut inserted, &mut deleted);
                 offset = end;
             }
             Content::Atom(atom) => write_atom(sink, atom),
@@ -375,27 +375,13 @@ fn write_text(
     out: &mut String,
     text: &str,
     start: usize,
-    inserted: &[(usize, usize)],
+    inserted: &mut &[(usize, usize)],
     deleted: &mut &[(usize, String)],
 ) {
     let end = start + text.len();
-    let mut boundaries = vec![start, end];
-    for (from, to) in inserted {
-        for point in [from, to] {
-            if *point > start && *point < end {
-                boundaries.push(*point);
-            }
-        }
-    }
-    for (at, _) in deleted.iter() {
-        if *at > start && *at < end {
-            boundaries.push(*at);
-        }
-    }
-    boundaries.sort_unstable();
-    boundaries.dedup();
-    for window in boundaries.windows(2) {
-        let (from, to) = (window[0], window[1]);
+    // 印は新側の順に並ぶ。書式の境界をまたぐ追加は、次の断片でも同じ範囲を使う。
+    let mut from = start;
+    while from < end {
         while let Some(((at, removed), rest)) = deleted.split_first() {
             if *at > from {
                 break;
@@ -403,8 +389,21 @@ fn write_text(
             write_deleted(out, removed);
             *deleted = rest;
         }
+        while let Some(((_, until), rest)) = inserted.split_first() {
+            if *until > from {
+                break;
+            }
+            *inserted = rest;
+        }
+        let (added, boundary) = match inserted.first() {
+            Some(&(a, b)) if a <= from => (true, b),
+            Some(&(a, _)) => (false, a),
+            None => (false, end),
+        };
+        let to = boundary
+            .min(end)
+            .min(deleted.first().map_or(end, |(at, _)| *at));
         let piece = &text[from - start..to - start];
-        let added = inserted.iter().any(|(a, b)| *a <= from && to <= *b);
         if added {
             out.push_str("<span class=\"kw-add\">");
             push_escaped(out, piece);
@@ -412,13 +411,7 @@ fn write_text(
         } else {
             push_escaped(out, piece);
         }
-    }
-    while let Some(((at, removed), rest)) = deleted.split_first() {
-        if *at >= end {
-            break;
-        }
-        write_deleted(out, removed);
-        *deleted = rest;
+        from = to;
     }
 }
 

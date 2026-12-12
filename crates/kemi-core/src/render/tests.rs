@@ -352,6 +352,18 @@ fn one_word_change_in_a_paragraph_with_the_same_structure_is_one_block_with_both
 }
 
 #[test]
+fn a_replacement_spanning_emphasis_keeps_each_added_piece_inside_its_formatting() {
+    let rendered = render_pair("old*brown*cat\n", "new*red*dog\n");
+    let html = &rendered.html;
+    assert!(
+        html.contains("<em><span class=\"kw-add\">red</span></em>"),
+        "{html}"
+    );
+    assert_eq!(html.matches("kw-del").count(), 1, "{html}");
+    assert_eq!(html.matches("kw-add").count(), 3, "{html}");
+}
+
+#[test]
 fn a_paragraph_whose_link_became_plain_text_is_shown_as_two_blocks() {
     let rendered = render_pair(
         "see [the docs](https://example.com) now\n",
