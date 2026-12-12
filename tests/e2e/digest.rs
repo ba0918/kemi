@@ -1,5 +1,33 @@
 use super::*;
 
+fn digest_manifest() -> String {
+    serde_json::json!({
+        "title": "digest のテスト",
+        "groups": [
+            {
+                "id": "g1",
+                "title": "最初",
+                "why": "理由",
+                "watch": "watch",
+                "diffs": [
+                    { "path": "src/a.rs", "old": "a\nb\n", "new": "a\nB\nc\n" },
+                    { "path": "src/sub/b.rs", "new": "x\n" },
+                    { "path": "Cargo.lock", "old": "x\n", "new": "y\n" }
+                ]
+            },
+            {
+                "id": "g2",
+                "title": "次",
+                "diffs": [
+                    { "path": "README.md", "old": "one\ntwo\n", "new": "one\n" }
+                ]
+            }
+        ],
+        "approval": []
+    })
+    .to_string()
+}
+
 #[test]
 fn digest_accepts_a_valid_bind_without_serving() {
     let dir = TempDir::new();

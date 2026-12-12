@@ -1,5 +1,109 @@
 use super::*;
 
+// ---- 見張りの通知（R-LIVE） ----
+
+/// `api/events` の SSE を読み、`update` を数える。
+struct Updates {
+    response: reqwest::Response,
+    buffer: String,
+}
+
+impl Updates {
+    async fn open(kemi: &Kemi) -> Self {
+        let response = open_events(&kemi.url).await;
+        assert_eq!(response.status(), 200);
+        Updates {
+            response,
+            buffer: String::new(),
+        }
+    }
+
+    /// `within` のあいだに届いた `update` の数。
+    async fn count(&mut self, within: std::time::Duration) -> usize {
+        let deadline = tokio::time::Instant::now() + within;
+        let mut count = 0;
+        loop {
+            count += self.drain();
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return count;
+            }
+            match tokio::time::timeout(remaining, self.response.chunk()).await {
+                Ok(Ok(Some(chunk))) => self.buffer.push_str(&String::from_utf8_lossy(&chunk)),
+                Ok(Ok(None) | Err(_)) | Err(_) => return count,
+            }
+        }
+    }
+
+    fn drain(&mut self) -> usize {
+        let needle = "event: update";
+        let mut count = 0;
+        while let Some(index) = self.buffer.find(needle) {
+            count += 1;
+            self.buffer.drain(..index + needle.len());
+        }
+        count
+    }
+
+    /// `update` が届くまで `change` を繰り返す。見張りの登録（変化の後の登録し直しも）は
+    /// 裏で進むので、登録の前の書き込みは取りこぼしうる。届いたら、続く通知が静まるまで待つ。
+    async fn after_repeating(&mut self, mut change: impl FnMut(usize)) -> bool {
+        for attempt in 0..30 {
+            change(attempt);
+            if self.count(std::time::Duration::from_millis(1000)).await > 0 {
+                self.settle(std::time::Duration::from_millis(800)).await;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `quiet` のあいだ `update` が届かなくなるまで待つ。通知が止まらない退行でテストが
+    /// 止まり続けないよう、全体に期限を設け、過ぎたら受けた数を出して落とす。
+    async fn settle(&mut self, quiet: std::time::Duration) {
+        const LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+        let deadline = tokio::time::Instant::now() + LIMIT;
+        let mut received = 0;
+        loop {
+            let count = self.count(quiet).await;
+            if count == 0 {
+                return;
+            }
+            received += count;
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "updates kept coming for {LIMIT:?} ({received} received)"
+            );
+        }
+    }
+}
+
+/// 差分のファイルを変えて `update` が届くのを確かめてから submit し、レビューの間に stderr に
+/// 出た行をすべて返す。
+#[cfg(target_os = "linux")]
+async fn stderr_of_a_review_that_sees_an_update(dir: &TempDir) -> Vec<String> {
+    let mut kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
+    let mut updates = Updates::open(&kemi).await;
+
+    let updated = updates
+        .after_repeating(|attempt| dir.write("a.txt", &format!("a3 {attempt}\n")))
+        .await;
+    assert!(updated, "changing a file in the diff sent no update");
+
+    let response = kemi
+        .post("api/submit", serde_json::json!({"verdict": "approved"}))
+        .await;
+    assert_eq!(response.status(), 200);
+    drop(updates);
+    let mut lines = kemi.preamble.clone();
+    for line in kemi.stderr.by_ref().lines() {
+        lines.push(line.unwrap());
+    }
+    let (status, _) = kemi.wait();
+    assert_eq!(status.code(), Some(0));
+    lines
+}
+
 #[tokio::test]
 async fn worktree_change_to_a_file_outside_the_startup_diff_sends_update() {
     let dir = TempDir::new();
