@@ -278,11 +278,9 @@ fn prepare_markdown(
 /// 一致するかの判定に使う。
 fn review_paths_of(state: &AppState, file: &FileEntry) -> ReviewPaths {
     let review = state.review.read().expect("review lock poisoned");
-    let other = review.other.as_ref().and_then(|other| other.meta.as_ref());
     let mut paths = ReviewPaths::default();
-    let group = std::iter::once(&review.startup)
-        .chain(other)
-        .flat_map(|meta| meta.groups.iter())
+    let group = review
+        .groups()
         .find(|group| group.id == file.group_id && group.files.iter().any(|f| f.id == file.id));
     if let Some(group) = group {
         for entry in &group.files {

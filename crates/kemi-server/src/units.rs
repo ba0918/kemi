@@ -3,29 +3,26 @@
 
 use std::sync::Arc;
 
-use kemi_core::domain::review::{FileEntry, GroupBy, ReviewMeta};
+use kemi_core::domain::review::{FileEntry, Group, GroupBy, ReviewMeta};
 use kemi_core::source::ReviewSource;
 use serde_json::{Value, json};
 
 use crate::{AppState, Event};
 
 /// もう片方の単位の作成の状態。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) enum BuildState {
     /// 最初の api/review を待っている。
     Waiting,
     Building,
-    Ready,
+    Ready(Arc<ReviewMeta>),
     Failed(String),
 }
 
 #[derive(Clone)]
 pub(crate) struct OtherUnit {
     pub unit: GroupBy,
-    /// 最後に作り終えたメタデータ。作り直している間や失敗した後も、コメントや見たの
-    /// ファイル id を引けるように残す。
-    pub meta: Option<Arc<ReviewMeta>>,
-    pub state: BuildState,
+    pub(crate) state: BuildState,
     /// 異なる表示世代の完成結果を現在へ混ぜない。初回凍結には当時の作成対象へ渡す。
     pub generation: u128,
 }
@@ -52,7 +49,6 @@ impl ReviewState {
             startup: Arc::new(startup),
             other: units.get(1).map(|unit| OtherUnit {
                 unit: *unit,
-                meta: None,
                 state: BuildState::Waiting,
                 generation: 1,
             }),
@@ -69,27 +65,35 @@ impl ReviewState {
             (Some(unit), _) if Some(unit) == self.startup_unit => {
                 Ok((self.startup_unit, self.startup.clone()))
             }
-            (Some(unit), Some(other)) if other.unit == unit => match (&other.state, &other.meta) {
-                (BuildState::Ready, Some(meta)) => Ok((Some(unit), meta.clone())),
-                _ => Err(Unavailable::NotReady),
+            (Some(unit), Some(other)) if other.unit == unit => match &other.state {
+                BuildState::Ready(meta) => Ok((Some(unit), meta.clone())),
+                BuildState::Waiting | BuildState::Building | BuildState::Failed(_) => {
+                    Err(Unavailable::NotReady)
+                }
             },
             _ => Err(Unavailable::NoSuchUnit),
         }
     }
 
-    /// どちらかの単位にあるファイルと、そのグループの title。
-    pub fn find_file(&self, id: &str) -> Option<(FileEntry, String)> {
-        let other = self.other.as_ref().and_then(|other| other.meta.as_ref());
+    pub(crate) fn groups(&self) -> impl Iterator<Item = &Group> {
+        let other = self.other.as_ref().and_then(|other| match &other.state {
+            BuildState::Ready(meta) => Some(meta),
+            BuildState::Waiting | BuildState::Building | BuildState::Failed(_) => None,
+        });
         std::iter::once(&self.startup)
             .chain(other)
             .flat_map(|meta| meta.groups.iter())
-            .find_map(|group| {
-                group
-                    .files
-                    .iter()
-                    .find(|file| file.id == id)
-                    .map(|file| (file.clone(), group.title.clone()))
-            })
+    }
+
+    /// どちらかの単位にあるファイルと、そのグループの title。
+    pub fn find_file(&self, id: &str) -> Option<(FileEntry, String)> {
+        self.groups().find_map(|group| {
+            group
+                .files
+                .iter()
+                .find(|file| file.id == id)
+                .map(|file| (file.clone(), group.title.clone()))
+        })
     }
 
     /// ページに渡す単位の一覧。コミット範囲以外は空。
@@ -99,7 +103,7 @@ impl ReviewState {
         };
         let (state, error) = match &other.state {
             BuildState::Waiting | BuildState::Building => ("building", None),
-            BuildState::Ready => ("ready", None),
+            BuildState::Ready(_) => ("ready", None),
             BuildState::Failed(reason) => ("failed", Some(reason.clone())),
         };
         json!([
@@ -116,7 +120,7 @@ pub(crate) fn start_if_waiting(state: &Arc<AppState>) {
         let Some(other) = review.other.as_mut() else {
             return;
         };
-        if other.state != BuildState::Waiting {
+        if !matches!(other.state, BuildState::Waiting) {
             return;
         }
         other.state = BuildState::Building;
@@ -169,18 +173,18 @@ fn spawn_build(state: Arc<AppState>, source: Arc<dyn ReviewSource>, generation: 
             return;
         }
         let built = match result {
-            Ok(Ok(meta)) => Ok(Arc::new(meta)),
-            Ok(Err(error)) => Err(error.to_string()),
-            Err(error) => Err(error.to_string()),
+            Ok(Ok(meta)) => BuildState::Ready(Arc::new(meta)),
+            Ok(Err(error)) => BuildState::Failed(error.to_string()),
+            Err(error) => BuildState::Failed(error.to_string()),
         };
-        with_initial_other(&state, generation, |other| record(other, &built));
+        with_initial_other(&state, generation, |other| other.state = built.clone());
         {
             let mut review = state.review.write().expect("review lock poisoned");
             let Some(other) = review.other.as_mut() else {
                 return;
             };
             if other.generation == generation {
-                record(other, &built);
+                other.state = built;
             }
         }
         let _ = state.events.send(Event::Unit);
@@ -197,7 +201,7 @@ pub(crate) fn start_initial_if_waiting(state: &Arc<AppState>) {
             initial
                 .other
                 .as_mut()
-                .filter(|other| other.state == BuildState::Waiting)
+                .filter(|other| matches!(other.state, BuildState::Waiting))
                 .map(|other| {
                     other.state = BuildState::Building;
                     (initial.source.clone(), initial.generation)
@@ -230,7 +234,7 @@ pub(crate) async fn refresh(state: &Arc<AppState>) -> Result<(), crate::ServerEr
             .clone()
     };
     let other_meta = if let Some(other) = &other
-        && other.state == BuildState::Ready
+        && matches!(other.state, BuildState::Ready(_))
     {
         let prepared = source.clone();
         let unit = other.unit;
@@ -270,9 +274,8 @@ pub(crate) async fn refresh(state: &Arc<AppState>) -> Result<(), crate::ServerEr
         let mut start = false;
         if let Some(current) = review.other.as_mut() {
             current.generation = generation;
-            current.meta = other_meta;
-            current.state = if current.meta.is_some() {
-                BuildState::Ready
+            current.state = if let Some(meta) = other_meta {
+                BuildState::Ready(meta)
             } else {
                 start = true;
                 BuildState::Building
@@ -299,17 +302,5 @@ fn with_initial_other(state: &AppState, generation: u128, change: impl FnOnce(&m
         && let Some(other) = initial.other.as_mut()
     {
         change(other);
-    }
-}
-
-/// 作成の結果（できたメタデータか、失敗の理由）を記録する。失敗してもレビューは
-/// 終えない（R-UNIT, R-SUBMIT）。
-fn record(other: &mut OtherUnit, built: &Result<Arc<ReviewMeta>, String>) {
-    match built {
-        Ok(meta) => {
-            other.meta = Some(Arc::clone(meta));
-            other.state = BuildState::Ready;
-        }
-        Err(reason) => other.state = BuildState::Failed(reason.clone()),
     }
 }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use kemi_core::session::{FrozenUnit, SessionCopy};
 use kemi_core::source::FileContent;
 
+use crate::units::BuildState;
 use crate::{AppState, Notice};
 
 pub(crate) struct FreezeInput {
@@ -94,19 +95,11 @@ async fn wait_for_input(
                 .lock()
                 .expect("initial review poisoned");
             let input = initial.as_ref()?;
-            if input
-                .other
-                .as_ref()
-                .is_none_or(|other| other.state == crate::units::BuildState::Ready)
-            {
-                return initial.take();
+            match input.other.as_ref().map(|other| &other.state) {
+                None | Some(BuildState::Ready(_)) => return initial.take(),
+                Some(BuildState::Failed(reason)) => Some(reason.clone()),
+                Some(BuildState::Waiting | BuildState::Building) => None,
             }
-            input.other.as_ref().and_then(|other| match &other.state {
-                crate::units::BuildState::Failed(reason) => Some(reason.clone()),
-                crate::units::BuildState::Waiting
-                | crate::units::BuildState::Building
-                | crate::units::BuildState::Ready => None,
-            })
         };
         if let Some(reason) = failed {
             state
@@ -141,7 +134,7 @@ async fn read_copy(
             review: input.startup.as_ref().clone(),
         }];
         if let Some(other) = &input.other
-            && let Some(meta) = &other.meta
+            && let BuildState::Ready(meta) = &other.state
         {
             units.push(FrozenUnit {
                 unit: Some(other.unit),
