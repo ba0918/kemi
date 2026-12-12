@@ -13,6 +13,9 @@ const FIELD_LIMIT: usize = 2_000;
 /// 余裕を持たせて、数値や構造の差で上限を越えないようにする。
 const OUTPUT_BUDGET: usize = 90_000;
 
+// DigestFile は値が最短でもキーと区切りで 64 バイトを超える。
+const MAX_RANKED_FILES: usize = OUTPUT_BUDGET / 64;
+
 /// 出力に残すグループ数の上限。超えた分は末尾の集約項目にまとめる。
 const GROUP_LIMIT: usize = 400;
 
@@ -96,7 +99,7 @@ struct PreparedDigest<'a> {
     totals: DigestTotals,
     groups: Vec<GroupStats<'a>>,
     directories: Vec<DigestDirectory>,
-    all_files: Vec<&'a FileEntry>,
+    ranked_files: Vec<&'a FileEntry>,
 }
 
 struct GroupStats<'a> {
@@ -106,7 +109,7 @@ struct GroupStats<'a> {
 }
 
 pub fn build_digest(review: &ReviewMeta, top_n: usize) -> Digest {
-    let prepared = prepare_digest(review);
+    let prepared = prepare_digest(review, top_n);
     let mut limits = Limits {
         strings: FIELD_LIMIT,
         groups: GROUP_LIMIT,
@@ -136,6 +139,13 @@ pub fn build_digest(review: &ReviewMeta, top_n: usize) -> Digest {
 /// 文字列の上限だけを二分探索し、予算に収まる最大の文字数を探す。
 /// 文字列をすべて空にしても収まらない場合は None。
 fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Option<Digest> {
+    if limits.top_files.min(prepared.totals.files) > MAX_RANKED_FILES {
+        return None;
+    }
+    let full = assemble(prepared, top_n, limits);
+    if serialized_len(&full) < OUTPUT_BUDGET {
+        return Some(full);
+    }
     let empty = assemble(
         prepared,
         top_n,
@@ -148,7 +158,7 @@ fn fit_strings(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> O
         return None;
     }
     let mut low = 0;
-    let mut high = limits.strings;
+    let mut high = limits.strings - 1;
     let mut best = empty;
     while low < high {
         let middle = (low + high).div_ceil(2);
@@ -174,7 +184,7 @@ fn serialized_len(digest: &Digest) -> usize {
     serde_json::to_string(digest).map_or(usize::MAX, |json| json.len())
 }
 
-fn prepare_digest(review: &ReviewMeta) -> PreparedDigest<'_> {
+fn prepare_digest<'a>(review: &'a ReviewMeta, top_n: usize) -> PreparedDigest<'a> {
     let mut totals = DigestTotals {
         files: 0,
         add: 0,
@@ -182,8 +192,8 @@ fn prepare_digest(review: &ReviewMeta) -> PreparedDigest<'_> {
         noise_files: 0,
     };
     let mut groups = Vec::new();
-    let mut directories: BTreeMap<String, DigestDirectory> = BTreeMap::new();
-    let mut all_files: Vec<&FileEntry> = Vec::new();
+    let mut directories: BTreeMap<&str, DigestDirectory> = BTreeMap::new();
+    let mut all_files = Vec::new();
 
     for group in &review.groups {
         let mut group_add = 0;
@@ -200,9 +210,9 @@ fn prepare_digest(review: &ReviewMeta) -> PreparedDigest<'_> {
 
             let directory = root_directory(&file.path);
             let entry = directories
-                .entry(directory.clone())
+                .entry(directory)
                 .or_insert_with(|| DigestDirectory {
-                    path: directory,
+                    path: directory.to_owned(),
                     files: 0,
                     add: 0,
                     del: 0,
@@ -215,7 +225,7 @@ fn prepare_digest(review: &ReviewMeta) -> PreparedDigest<'_> {
                 entry.noise_files += 1;
             }
 
-            all_files.push(file);
+            all_files.push((all_files.len(), file));
         }
         groups.push(GroupStats {
             group,
@@ -224,19 +234,26 @@ fn prepare_digest(review: &ReviewMeta) -> PreparedDigest<'_> {
         });
     }
 
-    all_files.sort_by(|left, right| {
-        let left_total = u64::from(left.add) + u64::from(left.del);
-        let right_total = u64::from(right.add) + u64::from(right.del);
-        right_total
-            .cmp(&left_total)
-            .then_with(|| left.path.cmp(&right.path))
-    });
+    // 同じパスが複数のコミットにあるときは、同点なら入力順を保つ。
+    let rank = |(index, file): &(usize, &'a FileEntry)| {
+        (
+            std::cmp::Reverse(u64::from(file.add) + u64::from(file.del)),
+            file.path.as_str(),
+            *index,
+        )
+    };
+    let keep = top_n.min(MAX_RANKED_FILES);
+    if keep < all_files.len() {
+        all_files.select_nth_unstable_by_key(keep, rank);
+        all_files.truncate(keep);
+    }
+    all_files.sort_unstable_by_key(rank);
     PreparedDigest {
         title: &review.title,
         totals,
         groups,
         directories: directories.into_values().collect(),
-        all_files,
+        ranked_files: all_files.into_iter().map(|(_, file)| file).collect(),
     }
 }
 
@@ -306,21 +323,8 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
         });
     }
 
-    let all_files = &prepared.all_files;
-    let omitted = DigestOmitted {
-        files: all_files.len().saturating_sub(limits.top_files),
-        add: all_files
-            .iter()
-            .skip(limits.top_files)
-            .map(|file| u64::from(file.add))
-            .sum(),
-        del: all_files
-            .iter()
-            .skip(limits.top_files)
-            .map(|file| u64::from(file.del))
-            .sum(),
-    };
-    let mut top_files: Vec<DigestFile> = all_files
+    let mut top_files: Vec<DigestFile> = prepared
+        .ranked_files
         .iter()
         .take(limits.top_files)
         .map(|file| DigestFile {
@@ -333,6 +337,11 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
             note: truncate(&file.note, limits.strings),
         })
         .collect();
+    let omitted = DigestOmitted {
+        files: prepared.totals.files - top_files.len(),
+        add: prepared.totals.add - top_files.iter().map(|file| file.add).sum::<u64>(),
+        del: prepared.totals.del - top_files.iter().map(|file| file.del).sum::<u64>(),
+    };
     // 文字列を切った後も「増減の合計の降順、同数はパス昇順」を保つ。
     top_files.sort_by(|left, right| {
         let left_total = left.add + left.del;
@@ -354,11 +363,8 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
     }
 }
 
-fn root_directory(path: &str) -> String {
-    match path.split_once('/') {
-        Some((directory, _)) => directory.to_string(),
-        None => ".".to_string(),
-    }
+fn root_directory(path: &str) -> &str {
+    path.split_once('/').map_or(".", |(directory, _)| directory)
 }
 
 /// 数と名詞を並べ、1 のときだけ単数形にする。名詞は s を足すだけで複数形になるものに限る。
@@ -368,10 +374,10 @@ fn count_label(count: usize, noun: &str) -> String {
 }
 
 fn truncate(value: &str, limit: usize) -> String {
-    if value.chars().count() <= limit {
+    let Some((end, _)) = value.char_indices().nth(limit) else {
         return value.to_string();
-    }
-    let mut truncated: String = value.chars().take(limit).collect();
+    };
+    let mut truncated = value[..end].to_owned();
     truncated.push('…');
     truncated
 }

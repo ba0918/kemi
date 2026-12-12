@@ -93,6 +93,14 @@ fn digest_top_files_sort_by_total_then_path() {
 }
 
 #[test]
+fn equal_totals_and_paths_keep_input_order_at_the_cutoff() {
+    let review = review_with(vec![file("a", 2, 1), file("a", 1, 2), file("b", 4, 0)]);
+    let digest = build_digest(&review, 2);
+    assert_eq!(digest.top_files[1].add, 2);
+    assert_eq!(digest.top_files_omitted.del, 2);
+}
+
+#[test]
 fn digest_top_files_limited_by_top_n() {
     let review = review_with(vec![
         file("a.rs", 1, 1),
