@@ -281,7 +281,10 @@ fn assemble(prepared: &PreparedDigest<'_>, top_n: usize, limits: Limits) -> Dige
         .directories
         .iter()
         .take(limits.directories)
-        .cloned()
+        .map(|directory| DigestDirectory {
+            path: truncate(&directory.path, limits.strings),
+            ..*directory
+        })
         .collect();
     if prepared.directories.len() > limits.directories {
         let mut files = 0;

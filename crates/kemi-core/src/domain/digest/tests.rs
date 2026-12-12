@@ -57,6 +57,24 @@ fn digest_directories_aggregate_at_root_level() {
 }
 
 #[test]
+fn long_directory_names_share_the_digest_budget_without_merging_distinct_roots() {
+    let prefix = "階".repeat(40_000);
+    let review = review_with(vec![
+        file(&format!("{prefix}a/f"), 3, 1),
+        file(&format!("{prefix}b/g"), 2, 0),
+    ]);
+    let digest = build_digest(&review, 2);
+    assert!(serde_json::to_vec(&digest).unwrap().len() < 100_000);
+    assert_eq!(digest.top_files.len(), 2);
+    assert_eq!(digest.directories.len(), 2);
+    assert_eq!(digest.directories[0].add, 3);
+    assert_eq!(digest.directories[1].add, 2);
+    for root in &digest.directories {
+        assert_eq!(root.path, format!("{}…", "階".repeat(2_000)));
+    }
+}
+
+#[test]
 fn digest_top_files_sort_by_total_then_path() {
     let mut b = file("b.rs", 1, 1);
     b.noise = true;
