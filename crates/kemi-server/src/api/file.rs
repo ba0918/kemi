@@ -105,31 +105,44 @@ fn prepare_file(
         Some((&old_lines, &new_lines)),
     );
 
-    if let (Some(from), Some(to)) = (query.from, query.to) {
+    let mut body = json!({
+        "id": id,
+        "binary": false,
+        "highlight": highlight_info,
+        "render": render_info,
+    });
+    // json! に組み立て済みの配列を渡すと、全行の Value をもう一度作る。
+    body["rows"] = if let (Some(from), Some(to)) = (query.from, query.to) {
         let from = from.min(rows.len());
         let to = to.min(rows.len()).max(from);
         let end = to.min(from + EXPAND_LIMIT);
-        let slice: Vec<Value> = rows[from..end]
+        let slice = rows[from..end]
             .iter()
             .map(|row| row_json(row, highlighted.as_ref()))
             .collect();
-        let next = if end < to { Some(end) } else { None };
-        return Ok(Json(json!({
-            "id": id,
-            "binary": false,
-            "rows": slice,
-            "next": next,
-            "comments": comments_for(state, id),
-            "highlight": highlight_info,
-            "render": render_info,
-        })));
-    }
+        body["next"] = json!((end < to).then_some(end));
+        Value::Array(slice)
+    } else {
+        body["old_total"] = json!(old_lines.len());
+        body["new_total"] = json!(new_lines.len());
+        body["context"] = json!(diff::DEFAULT_CONTEXT);
+        Value::Array(collapsed_rows(state, id, &rows, highlighted.as_ref()))
+    };
+    body["comments"] = Value::Array(comments_for(state, id));
+    Ok(Json(body))
+}
 
+fn collapsed_rows(
+    state: &AppState,
+    id: &str,
+    rows: &[Row],
+    highlighted: Option<&Highlighted>,
+) -> Vec<Value> {
     // 行コメントの付いた行は、変更の行と同じく畳まない。止まる場所と吹き出しは見えている
     // 行にしか置けないので、畳むと、展開したかどうかで止まる場所の数が変わり、コメント
     // 一覧からも移れなくなる（R-NAV, R-VIEW）。
     let (old_commented, new_commented) = commented_lines(state, id);
-    let display = diff::collapse(&rows, diff::DEFAULT_CONTEXT, |row| {
+    let display = diff::collapse(rows, diff::DEFAULT_CONTEXT, |row| {
         row.old
             .as_ref()
             .is_some_and(|line| old_commented.contains(&line.number))
@@ -138,21 +151,10 @@ fn prepare_file(
                 .as_ref()
                 .is_some_and(|line| new_commented.contains(&line.number))
     });
-    let rows_json = display
-        .iter()
-        .map(|row| display_row_json(row, &rows, highlighted.as_ref()))
-        .collect::<Vec<_>>();
-    Ok(Json(json!({
-        "id": id,
-        "binary": false,
-        "old_total": old_lines.len(),
-        "new_total": new_lines.len(),
-        "context": diff::DEFAULT_CONTEXT,
-        "rows": rows_json,
-        "comments": comments_for(state, id),
-        "highlight": highlight_info,
-        "render": render_info,
-    })))
+    display
+        .into_iter()
+        .map(|row| display_row_json(&row, rows, highlighted))
+        .collect()
 }
 
 /// 描画表示の可否（`kemi_core::render::render_info`）を応答の JSON にする。理由の文言は
