@@ -729,14 +729,38 @@ export function setWrap(wrap) {
 }
 
 /**
- * @param {MouseEvent} event
+ * 枠内は掴んだ位置を保ち、枠外は押した位置に本文の中央を合わせてからドラッグする。
+ * @param {PointerEvent} event
  */
-export function scrollToRulerPosition(event) {
-  const rect = dom.ruler.getBoundingClientRect();
-  const total = rowOffsets().at(-1) || 0;
-  const ratio = (event.clientY - rect.top) / Math.max(1, rect.height);
-  dom.viewport.scrollTop = Math.max(0, ratio * total - dom.viewport.clientHeight / 2);
-  scheduleRender();
+export function startRulerDrag(event) {
+  if (event.button !== 0 || !event.isPrimary || dom.rulerView.hidden) return;
+  const { ruler, rulerView, viewport } = dom;
+  const track = ruler.getBoundingClientRect();
+  const thumb = rulerView.getBoundingClientRect();
+  const travel = track.height - thumb.height;
+  if (travel <= 0) return;
+
+  event.preventDefault();
+  ruler.setPointerCapture(event.pointerId);
+  if (event.clientY < thumb.top || event.clientY > thumb.bottom) {
+    const ratio = (event.clientY - track.top) / track.height;
+    viewport.scrollTop = ratio * viewport.scrollHeight - viewport.clientHeight / 2;
+  }
+  const start = viewport.scrollTop;
+  /** @param {PointerEvent} move */
+  function onMove(move) {
+    if (move.pointerId !== event.pointerId) return;
+    const delta = (move.clientY - event.clientY) / travel;
+    viewport.scrollTop = start + delta * (viewport.scrollHeight - viewport.clientHeight);
+  }
+  /** @param {PointerEvent} end */
+  function onEnd(end) {
+    if (end.pointerId !== event.pointerId) return;
+    ruler.removeEventListener("pointermove", onMove);
+    ruler.removeEventListener("lostpointercapture", onEnd);
+  }
+  ruler.addEventListener("pointermove", onMove);
+  ruler.addEventListener("lostpointercapture", onEnd);
 }
 
 /** 窓の幅が変わると折返しの高さも変わる。帯を描き直し、本文は renderDiff が測り直す。 */

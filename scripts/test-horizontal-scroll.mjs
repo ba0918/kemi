@@ -237,6 +237,25 @@ try {
   assert.ok(largeEnd.count<100);
   assert.ok(largeEnd.left>0);
   assert.ok(largeEnd.range>largeStart.range);
+  page = await attachToPage(browser);
+  const track = await evaluate(`document.querySelector('#ruler').getBoundingClientRect().toJSON()`);
+  const thumb = await evaluate(`document.querySelector('#ruler-view').getBoundingClientRect().toJSON()`);
+  const grip = {x:track.left+6, y:thumb.top+1, button:'left', clickCount:1};
+  const scroll = () => evaluate(`document.querySelector('#diff-viewport').scrollTop`);
+  await input({type:'mousePressed', ...grip});
+  assert.equal(await scroll(), largeEnd.top, '枠を掴んだ瞬間に本文が飛ばない');
+  const outside = {...grip, x:grip.x-40, y:track.bottom+5};
+  await input({type:'mouseMoved', ...outside, buttons:1});
+  assert.equal(await scroll(), await evaluate(`document.querySelector('#diff-viewport').scrollHeight - document.querySelector('#diff-viewport').clientHeight`), '帯から外れても末尾までドラッグできる');
+  await input({type:'mouseReleased', ...outside});
+  await input({type:'mouseMoved', ...grip});
+  const middle = {...grip, y:track.top+track.height/2};
+  await input({type:'mousePressed', ...middle});
+  assert.ok(Math.abs(await scroll() / await evaluate(`document.querySelector('#diff-viewport').scrollHeight`) - 0.5) < 0.01, '枠外を押すとその位置に移る');
+  await input({type:'mouseMoved', ...grip, y:track.top, buttons:1});
+  await input({type:'mouseReleased', ...grip, y:track.top});
+  assert.equal(await scroll(), 0, '続けて先頭までドラッグできる');
+  page.close();
   // 全行の展開の途中で表示中のファイルを選び直す（ツリーで同じファイルを押す）。読み終えた 1 つ目の折りたたみは
   // 表示にもキャッシュにも開いた形で入り、取得中だった 2 つ目は閉じたまま残る。選び直しても同じ形が出る。
   await browser('click','[data-file-id="twofold"]');

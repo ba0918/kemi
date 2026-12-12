@@ -535,7 +535,13 @@ button:disabled {
   flex: 0 0 12px;
   background: var(--panel);
   border-left: 1px solid var(--line-soft);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+#ruler:active {
+  cursor: grabbing;
 }
 
 #ruler-canvas {

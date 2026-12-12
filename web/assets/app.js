@@ -11,7 +11,7 @@ import {
   expandSkip,
   onResize,
   scheduleRender,
-  scrollToRulerPosition,
+  startRulerDrag,
   setMode,
   setWrap,
   showCollapsed,
@@ -350,7 +350,7 @@ dom.tree.addEventListener("keydown", onTreeKey);
 dom.tree.addEventListener("focusin", onTreeFocusIn);
 dom.navPrev.addEventListener("click", () => void navigate(-1));
 dom.navNext.addEventListener("click", () => void navigate(1));
-dom.ruler.addEventListener("click", scrollToRulerPosition);
+dom.ruler.addEventListener("pointerdown", startRulerDrag);
 dom.viewport.addEventListener("scroll", scheduleRender);
 dom.viewport.addEventListener("wheel", onCodeWheel, { passive: false });
 dom.horizontal.addEventListener("scroll", onHorizontalScroll);
