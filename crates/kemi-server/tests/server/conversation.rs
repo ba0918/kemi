@@ -421,13 +421,13 @@ async fn resolving_changes_only_through_the_page_and_is_kept() {
 #[tokio::test]
 async fn writing_a_message_is_notified_over_sse() {
     let (server, _sink) = TestServer::with_recording_session().await;
-    let mut events = server.get("api/events").await;
+    let mut events = server.events().await;
 
     server
         .post("api/message", json!({"body": "start with the tests"}))
         .await;
 
-    let notified = next_sse_event(&mut events, "message").await;
+    let notified = events.next("message").await;
     assert_eq!(notified["body"], "start with the tests");
     assert_eq!(notified["author"], "reviewer");
 }
@@ -436,13 +436,13 @@ async fn writing_a_message_is_notified_over_sse() {
 async fn writing_a_reply_is_notified_over_sse_with_its_thread() {
     let (server, _sink) = TestServer::with_recording_session().await;
     server.add_comment_with_body(11, "first").await;
-    let mut events = server.get("api/events").await;
+    let mut events = server.events().await;
 
     server
         .comment(json!({"op": "reply", "id": "c1", "body": "and the caller"}))
         .await;
 
-    let notified = next_sse_event(&mut events, "thread").await;
+    let notified = events.next("thread").await;
     assert_eq!(notified["id"], "c1");
     assert_eq!(notified["replies"][0]["body"], "and the caller");
 }
@@ -564,7 +564,7 @@ async fn received_events_are_not_returned_again() {
     let (_, first) = server.wait(Some(5_000)).await;
     assert_eq!(handed_events(&first).len(), 1);
 
-    let (status, second) = server.wait(Some(100)).await;
+    let (status, second) = server.wait(Some(0)).await;
 
     assert_eq!(status, 200);
     assert_eq!(second["timeout"], true);
@@ -640,31 +640,24 @@ async fn a_runtime_error_ends_the_waiting_request_with_its_reason_and_serve_retu
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_hand_racing_the_timeout_is_returned_by_the_next_wait() {
+async fn a_hand_racing_the_timeout_is_delivered_exactly_once_across_two_waits() {
     let server = AgentServer::start().await;
-    for round in 0..8u32 {
+    for round in 0..8 {
         server
             .page
             .add_comment_with_body(11, &format!("round {round}"))
             .await;
-        let waiting = tokio::spawn(wait_like_the_cli(
-            server.agent_port,
-            server.agent_token.clone(),
-            Some(40),
-        ));
-        // 時間切れの前後に散らして渡す。
-        tokio::time::sleep(Duration::from_millis(30 + u64::from(round) * 3)).await;
-        server.page.hand().await;
-        let (_, first) = waiting.await.unwrap();
-
-        let mut seen = handed_events(&first).len();
-        if seen == 0 {
-            assert_eq!(first["timeout"], true);
-            let (_, next) = server.wait(Some(5_000)).await;
-            seen = handed_events(&next).len();
-        }
-
-        assert_eq!(seen, 1, "round {round}");
+        let ((status, first), _) = tokio::join!(server.wait(Some(0)), server.page.hand());
+        let (next_status, next) = server.wait(Some(0)).await;
+        assert_eq!((status, next_status), (200, 200));
+        let mut events = handed_events(&first);
+        events.extend(handed_events(&next));
+        assert_eq!(events.len(), 1, "round {round}");
+        assert_eq!(
+            events[0]["comments"][0]["comment"]["body"],
+            format!("round {round}")
+        );
+        assert_ne!(first["timeout"] == true, next["timeout"] == true);
     }
 }
 
@@ -874,30 +867,17 @@ async fn a_write_with_variants_is_a_shape_error_outside_a_live_review() {
 #[tokio::test]
 async fn the_status_goes_from_not_connected_to_waiting_to_working() {
     let server = AgentServer::start().await;
-    let mut events = server.page.get("api/events").await;
+    let mut events = server.page.events().await;
     assert_eq!(server.agent_status().await, "not-connected");
 
-    let waiting = {
-        let url = server.agent_url(&server.agent_token, "wait");
-        tokio::spawn(async move {
-            http()
-                .post(url)
-                .json(&json!({ "timeout_ms": 300 }))
-                .send()
-                .await
-                .unwrap()
-                .json::<Value>()
-                .await
-                .unwrap()
-        })
-    };
-    let notified = next_sse_event(&mut events, "agent").await;
+    let (status, answer) = server.wait(Some(0)).await;
+    assert_eq!(status, 200);
+    assert_eq!(answer["timeout"], true);
+    let notified = events.next("agent").await;
     assert_eq!(notified["status"], "waiting");
     assert_eq!(notified["called"], true);
 
-    waiting.await.unwrap();
-
-    let notified = next_sse_event(&mut events, "agent").await;
+    let notified = events.next("agent").await;
     assert_eq!(notified["status"], "working");
     assert_eq!(server.agent_status().await, "working");
     assert!(server.sink.last_state().channel.called);
@@ -915,7 +895,7 @@ async fn working_for_ten_minutes_without_the_agent_turns_into_no_response_and_re
     let server = AgentServer::start_with_clock(clock).await;
     server.wait(Some(0)).await;
     assert_eq!(server.agent_status().await, "working");
-    let mut events = server.page.get("api/events").await;
+    let mut events = server.page.events().await;
 
     let ten_minutes = u64::try_from(UNRESPONSIVE_AFTER_MILLIS).unwrap();
     now.fetch_add(ten_minutes - 1, Ordering::SeqCst);
@@ -929,7 +909,7 @@ async fn working_for_ten_minutes_without_the_agent_turns_into_no_response_and_re
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(60)).await;
     tokio::time::resume();
-    let notified = next_sse_event(&mut events, "agent").await;
+    let notified = events.next("agent").await;
     assert_eq!(notified["status"], "no-response");
 }
 

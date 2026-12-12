@@ -1036,24 +1036,63 @@ impl TestServer {
     }
 }
 
-/// SSE を開き、`event: <name>` の行の後の data を 1 つ読む。
-async fn next_sse_event(response: &mut reqwest::Response, name: &str) -> Value {
-    let needle = format!("event: {name}\ndata: ");
-    let mut buffer = String::new();
-    let deadline = tokio::time::Instant::now() + WAIT_LIMIT;
-    loop {
-        if let Some(start) = buffer.find(&needle) {
-            let rest = &buffer[start + needle.len()..];
-            if let Some(end) = rest.find('\n') {
-                return serde_json::from_str(&rest[..end]).unwrap();
-            }
+struct Events {
+    response: reqwest::Response,
+    pending: Vec<u8>,
+}
+
+impl TestServer {
+    async fn events(&self) -> Events {
+        Events {
+            response: self.get("api/events").await,
+            pending: Vec::new(),
         }
-        let chunk = tokio::time::timeout_at(deadline, response.chunk())
-            .await
-            .unwrap_or_else(|_| panic!("no {name} event in {buffer:?}"))
-            .unwrap()
-            .expect("the event stream ended");
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+    }
+}
+
+impl Events {
+    async fn next(&mut self, name: &str) -> Value {
+        self.read(name, false).await
+    }
+
+    async fn expect_next(&mut self, name: &str) -> Value {
+        self.read(name, true).await
+    }
+
+    async fn read(&mut self, name: &str, strict: bool) -> Value {
+        let prefix = format!("event: {name}\ndata: ");
+        let deadline = tokio::time::Instant::now() + WAIT_LIMIT;
+        loop {
+            // HTTP のチャンクはイベントの途中でも UTF-8 の途中でも切れ、複数の通知も入る。
+            while let Some(end) = self.pending.windows(2).position(|pair| pair == b"\n\n") {
+                let event = &self.pending[..end];
+                if strict && event.starts_with(b"event:") {
+                    assert!(
+                        event.starts_with(prefix.as_bytes()),
+                        "expected {name}, got {}",
+                        String::from_utf8_lossy(event)
+                    );
+                }
+                let data = event
+                    .strip_prefix(prefix.as_bytes())
+                    .map(|bytes| serde_json::from_slice(bytes).expect("event data is JSON"));
+                self.pending.drain(..end + 2);
+                if let Some(data) = data {
+                    return data;
+                }
+            }
+            let chunk = tokio::time::timeout_at(deadline, self.response.chunk())
+                .await
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "no {name} event: {}",
+                        String::from_utf8_lossy(&self.pending)
+                    )
+                })
+                .unwrap()
+                .expect("the event stream ended");
+            self.pending.extend_from_slice(&chunk);
+        }
     }
 }
 

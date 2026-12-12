@@ -1072,20 +1072,17 @@ async fn explanation_notifications_do_not_emit_code_updates_or_conversation_even
         .json()
         .await
         .unwrap();
-    let mut sse = server.page.get("api/events").await;
+    let mut sse = server.page.events().await;
     assert_eq!(server.agent_post("explain",json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(),200);
-    let notification = next_sse_event(&mut sse, "explanation").await;
+    let notification = sse.expect_next("explanation").await;
     assert_eq!(notification["revision"], 1);
     assert_eq!(
         notification["base_display_version"],
         context["diff_display_version"]
     );
-    server.agent_post("context", json!({})).await;
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), sse.chunk())
-            .await
-            .is_err()
-    );
+    // 次の更新を区切りにして、間に別の通知が混ざらないことを確認する。
+    explain_revision(&server, 2, "second").await;
+    assert_eq!(sse.expect_next("explanation").await["revision"], 2);
     assert!(server.sink.last_state().channel.events.is_empty());
 }
 
