@@ -40,7 +40,7 @@ async fn what_one_wait_returned_is_not_returned_by_the_next_wait() {
     let first = run_agent(&dir.path, &state.path, &["wait", &id], "");
     assert_eq!(first.status.code(), Some(0), "{first:?}");
 
-    let second = run_agent(&dir.path, &state.path, &["wait", &id, "--timeout", "1"], "");
+    let second = run_agent(&dir.path, &state.path, &["wait", &id, "--timeout", "0"], "");
 
     assert_eq!(second.status.code(), Some(3), "{second:?}");
     assert!(second.stdout.is_empty());
