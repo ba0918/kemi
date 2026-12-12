@@ -2,7 +2,7 @@
 
 use kemi_core::domain::agent::{AgentEvent, HandedComment};
 use kemi_core::domain::review::{Comment, CommentTarget, Message, PageTarget, Reply};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// R-SUBMIT の契約に合わせたコメントの JSON。`content_hash` は出さない。ページへのコメントの
 /// 画像のパスは出さない（submit と画面への応答では `null`）。
@@ -27,35 +27,37 @@ fn comment_json_with(comment: &Comment, with_image: bool) -> serde_json::Value {
         "quote": [],
         "body": comment.body,
         "page": null,
-        "target_type":match &comment.target {CommentTarget::File(_)=>"file",CommentTarget::Page(_)=>"page",CommentTarget::Explanation(_)=>"explanation"},
-        "explanation":null,
+        "explanation": null,
         "replies": comment.replies.iter().map(reply_json).collect::<Vec<_>>(),
         "resolved": comment.resolved,
         "outdated": comment.outdated,
         "suggestion": null,
     });
-    if let CommentTarget::Page(page) = &comment.target {
-        value["page"] = page_json(page);
-        if with_image {
-            value["page"]["image"] = json!(page.image);
+    match &comment.target {
+        CommentTarget::Page(page) => {
+            value["target_type"] = json!("page");
+            value["page"] = page_json(page);
+            if with_image {
+                value["page"]["image"] = json!(page.image);
+            }
         }
-    }
-    if let CommentTarget::Explanation(target) = &comment.target {
-        value["group_id"] = json!(null);
-        value["group_title"] = json!(null);
-        value["explanation"] = json!(target);
-    }
-    if let Some(file) = comment.file() {
-        value["path"] = json!(file.path);
-        value["side"] = json!(file.side.as_str());
-        value["start_line"] = json!(file.start_line);
-        value["end_line"] = json!(file.end_line);
-        value["quote"] = json!(file.quote);
-        value["suggestion"] = json!(
-            file.suggestion
-                .as_ref()
-                .map(|suggestion| json!({ "replacement": suggestion.replacement }))
-        );
+        CommentTarget::Explanation(target) => {
+            value["target_type"] = json!("explanation");
+            value["group_id"] = Value::Null;
+            value["group_title"] = Value::Null;
+            value["explanation"] = json!(target);
+        }
+        CommentTarget::File(file) => {
+            value["target_type"] = json!("file");
+            value["path"] = json!(file.path);
+            value["side"] = json!(file.side.as_str());
+            value["start_line"] = json!(file.start_line);
+            value["end_line"] = json!(file.end_line);
+            value["quote"] = json!(file.quote);
+            if let Some(suggestion) = &file.suggestion {
+                value["suggestion"] = json!({ "replacement": suggestion.replacement });
+            }
+        }
     }
     value
 }
