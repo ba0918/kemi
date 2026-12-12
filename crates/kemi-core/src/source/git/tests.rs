@@ -378,36 +378,11 @@ fn worktree_deleted_file_shows_delete() {
     assert_eq!(content.new, None);
 }
 
-#[test]
-fn worktree_rename_is_detected_among_many_changes() {
-    let repo = TempRepo::new();
-    let body: String = (1..=20).map(|n| format!("line{n}\n")).collect();
-    repo.write("a000.txt", &body);
-    for index in 0..300 {
-        repo.write(&format!("m{index:03}.txt"), "one\n");
-    }
-    repo.add_and_commit("base");
-
-    repo.git(&["mv", "a000.txt", "zzz.txt"]);
-    for index in 0..300 {
-        repo.write(&format!("m{index:03}.txt"), "one\ntwo\n");
-    }
-
-    let source = source(&repo, GitMode::Worktree);
-    let review = source.review().unwrap();
-
-    assert_eq!(review.groups[0].files.len(), 301);
-    let entry = find_file(&review, "zzz.txt");
-    assert_eq!(entry.status, Status::Rename);
-    assert_eq!(entry.old_path.as_deref(), Some("a000.txt"));
-    assert_eq!((entry.add, entry.del), (0, 0));
-}
-
 /// 変更が多いとパスで分けて並列に引く。まとめた一覧も、1 回の `git diff` と同じ
 /// git の出力の順（パスのバイト列の順、R-VIEW）にする。`a.rs` と `a/` のように、
 /// 構成要素ごとの比較とバイト列の比較で前後が入れ替わるパスを含める。
 #[test]
-fn worktree_with_many_changes_lists_files_in_the_order_git_diff_prints() {
+fn worktree_with_many_changes_preserves_renames_and_git_diff_order() {
     let repo = TempRepo::new();
     let body: String = (1..=20).map(|n| format!("line{n}\n")).collect();
     repo.write("a000.txt", &body);
@@ -439,6 +414,30 @@ fn worktree_with_many_changes_lists_files_in_the_order_git_diff_prints() {
 
     assert_eq!(listed.len(), 303);
     assert_eq!(listed, expected);
+    let entry = find_file(&review, "src/a-renamed.txt");
+    assert_eq!(entry.status, Status::Rename);
+    assert_eq!(entry.old_path.as_deref(), Some("a000.txt"));
+    assert_eq!((entry.add, entry.del), (0, 0));
+}
+
+#[test]
+fn worktree_with_only_additions_has_no_regular_paths_to_split() {
+    let repo = TempRepo::new();
+    repo.write("base", "unchanged\n");
+    repo.add_and_commit("base");
+    for index in 0..256 {
+        repo.write(&format!("added{index}"), "new\n");
+    }
+    repo.git(&["add", "."]);
+
+    let review = source(&repo, GitMode::Worktree).review().unwrap();
+    let files = &review.groups[0].files;
+    assert_eq!(files.len(), 256);
+    assert!(
+        files
+            .iter()
+            .all(|file| file.status == Status::Add && file.add == 1)
+    );
 }
 
 #[test]
