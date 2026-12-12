@@ -1806,7 +1806,7 @@ const SIDE_PANE_KEY_STEP = 20;
  * @returns {number}
  */
 export function sidePaneDefaultWidth(view) {
-  return view === "explanation" ? 280 : 330;
+  return view === "explanation" ? 260 : 286;
 }
 
 /**

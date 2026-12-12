@@ -20,14 +20,17 @@ export const dom = {
   explanationStatus: must('#explanation-status'),
   explanationUpdate: /** @type {HTMLButtonElement} */ (must('#explanation-update')),
   explanationReturn: /** @type {HTMLButtonElement} */ (must('#explanation-return')),
-  titleBlock: must(".title-block"),
+  detailsTitle: must("#details-title"),
+  displayOptions: must("#display-options"),
+  menuDetails: must("#menu-details"),
+  finishMenu: must("#finish-menu"),
+  finishSummary: must("#finish-summary"),
+  btnFinish: /** @type {HTMLButtonElement} */ (must("#btn-finish")),
   title: must("#review-title"),
   subtitle: must("#review-subtitle"),
   unitSwitch: must("#unit-switch"),
   meta: must("#review-meta"),
   notes: must("#review-notes"),
-  btnNotes: /** @type {HTMLButtonElement} */ (must("#btn-notes")),
-  btnTitle: /** @type {HTMLButtonElement} */ (must("#btn-title")),
   btnMore: /** @type {HTMLButtonElement} */ (must("#btn-more")),
   viewMenu: must("#view-menu"),
   menuWrap: /** @type {HTMLButtonElement} */ (must("#menu-wrap")),
@@ -81,6 +84,7 @@ export const dom = {
   railHand: /** @type {HTMLButtonElement} */ (must("#rail-hand")),
   railHandCount: must("#rail-hand-count"),
   railHandNote: must("#rail-hand-note"),
+  railHandInfo: must("#rail-hand-info"),
   cvClose: /** @type {HTMLButtonElement} */ (must("#cv-close")),
   agentStatus: must("#agent-status"),
   cvHeadUnread: must("#cv-head-unread"),
@@ -101,10 +105,6 @@ export const dom = {
   btnHand: /** @type {HTMLButtonElement} */ (must("#btn-hand")),
   handCount: must("#hand-count"),
   handNote: must("#hand-note"),
-  handFloatBar: must("#hand-float-bar"),
-  handFloat: /** @type {HTMLButtonElement} */ (must("#hand-float")),
-  handFloatCount: must("#hand-float-count"),
-  handFloatNote: must("#hand-float-note"),
   submitApproved: /** @type {HTMLButtonElement} */ (must("#btn-approve")),
   submitChanges: /** @type {HTMLButtonElement} */ (must("#btn-changes")),
   modal: must("#modal"),
@@ -152,9 +152,6 @@ export function textEl(tag, className, text) {
   element.textContent = text;
   return element;
 }
-
-export const FILE_ICON =
-  '<svg class="fi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/></svg>';
 
 export const DIR_ICON =
   '<svg class="fi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 3.5h4l1.5 2h7.5v7h-13z"/></svg>';

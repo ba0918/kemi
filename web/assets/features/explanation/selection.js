@@ -53,11 +53,9 @@ export function setupExplanationSelection() {
       area.right,
       (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth),
     );
-    const hand = dom.handFloatBar.getBoundingClientRect();
     const bottom = Math.min(
       area.bottom,
       (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight),
-      state.narrow && hand.height ? hand.top : Infinity,
     );
     const rect = Array.from(range.getClientRects())
       .filter((r) => r.width > 0 && r.right > left && r.left < right && r.bottom > top && r.top < bottom)

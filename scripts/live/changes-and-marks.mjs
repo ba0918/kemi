@@ -108,8 +108,8 @@ export async function changeRowsAreElementsThatLeadToThePage(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/changing.html')`);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(`document.querySelector('${frame}').style.width === '390px' && document.querySelector('${livePane} .lv-notice').hidden && document.querySelector('${refPane}').dataset.reference === 'none'`);
+    await browser('click', '.lv-widths button[data-width="768"]');
+    await waitFor(`document.querySelector('${frame}').style.width === '768px' && document.querySelector('${livePane} .lv-notice').hidden && document.querySelector('${refPane}').dataset.reference === 'none'`);
     await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
     await writeFile(join(dev.dir, 'changing.css'), `${changingCss('rgb(214, 69, 69)')}.buy { color: rgb(20, 20, 20); border: 4px solid rgb(0, 150, 0); }\n`);
@@ -136,7 +136,7 @@ export async function changeRowsAreElementsThatLeadToThePage(repository) {
     const chosen = await evaluate(`document.querySelector('.lv-compare-select').selectedOptions[0].textContent`);
     assert.ok(chosen.includes(name), `the heading name ${JSON.stringify(name)} is in the choice ${JSON.stringify(chosen)}`);
     await chooseAuto();
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await browser('click', '.lv-widths button[data-width="390"]');
     await waitForSnapshot(kemi, startSnapshot);
     await chooseCompare('now');
     await waitFor(`(${changeList}?.querySelector('.lv-changes-vs')?.textContent ?? ${JSON.stringify(name)}) !== ${JSON.stringify(name)}`);
@@ -218,12 +218,11 @@ export async function removedRowsLeadToTheSnapshot(repository) {
     await waitFor(`${shifted} === 0 && Math.abs(${refFrameNow}.getBoundingClientRect().height - document.querySelector('${refView}').clientHeight) <= 1`);
     console.log('PASS ずらした形の間も比べる相手をホイールで動かせ、見比べ方を変えると元の形に戻る');
 
-    // 読み込み直すと表示幅は既定に戻る。取った幅に合わせると、自動はその幅で取ったものを選ぶ。
-    const at390 = `document.querySelector('.lv-widths button[data-width="390"]').click(); true`;
+    // 開始時も同じ幅なので、要素を足した時点を明示的に選ぶ。
     await browser('set', 'viewport', '390', '844');
     await browser('open', kemi.url);
     await waitFor(visible(livePane));
-    await evaluate(at390);
+    await chooseReference(kemi, recordedSnapshot(1));
     await waitForSnapshot(kemi, recordedSnapshot(1), `${removedRow} !== null`);
     await pressRemovedRow();
     await waitForPixels(refView, shots, 'removed-narrow', belowTheButton, isGlow);
@@ -236,7 +235,7 @@ export async function removedRowsLeadToTheSnapshot(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitFor(visible(livePane));
-    await evaluate(at390);
+    await chooseReference(kemi, recordedSnapshot(1));
     await waitForSnapshot(kemi, recordedSnapshot(1), `${removedRow} !== null && ${endRow} !== null`);
     await chooseCompare('overlay');
     await waitFor(`${removedRow} !== null`);
@@ -290,6 +289,10 @@ export async function wideTargetsAreRevealedSideways(repository) {
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/tall.html')`);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
+    await browser('click', '.lv-widths button[data-width="1280"]');
+    await waitFor(notRecorded);
+    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await waitForSnapshot(kemi, recordedSnapshot(1));
     await browser('click', '.lv-zoom button[data-zoom="full"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.transform === 'scale(1)' && ${liveView}.scrollWidth > ${liveView}.clientWidth`);
     await writeFile(join(dev.dir, 'tall.html'), farPage(false));
@@ -550,9 +553,7 @@ export async function marksFollowTheChanges(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
 
     let regions = changingRegions(false);
@@ -670,9 +671,7 @@ export async function marksCanBeHidden(repository) {
     // 兄弟を足し、ページの中身が差し替わったことを開始時との一覧で見てから、幅 390px で取る。
     await writeFile(join(dev.dir, 'changing.html'), changingPage(['one', 'two', 'inserted', 'three', 'four']));
     await waitFor(`${mainRows}.some((item) => item.dataset.kind === 'added' && item.textContent.includes('inserted'))`);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
     await writeFile(join(dev.dir, 'changing.html'), changingPage());
     await writeFile(join(dev.dir, 'changing.css'), changingCss('rgb(250, 200, 0)'));
@@ -713,9 +712,7 @@ export async function marksAreDrawnUnderAStrictStylePolicy(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
     await writeFile(join(dev.dir, 'changing.css'), changingCss('rgb(250, 200, 0)'));
     await waitFor(`${changeList}?.dataset.main === '1'`);
@@ -735,9 +732,7 @@ export async function snapshotsAreTakenUnderTrustedTypes(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
     await writeFile(join(dev.dir, 'changing.css'), changingCss('rgb(250, 200, 0)'));
     await waitFor(`${changeList}?.dataset.main === '1'`);
@@ -764,9 +759,7 @@ export async function removedMarksSurviveReparsing(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0'`);
     await writeFile(join(dev.dir, 'table.html'), tablePage(['one', 'two', 'four']));
     await waitFor(`${changeList}?.dataset.main === '1'`);
@@ -790,9 +783,7 @@ export async function scrollingMakesNoChangeAndMarksStay(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0' && ${changeList}.dataset.shifted === '0'`);
 
     // 並べる表示の比べる相手は、見えている高さで描いて中でスクロールする（動いているページと同じ見え方）。

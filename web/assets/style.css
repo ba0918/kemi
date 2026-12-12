@@ -7,29 +7,29 @@
 :root {
   color-scheme: light;
   --bg: #ffffff;
-  --panel: #f5f6f8;
-  --panel-2: #eceef2;
-  --ink: #1b1f24;
-  --ink-2: #555e6a;
-  --ink-3: #7c8490;
-  --line: #d6dae0;
-  --line-soft: #e8ebef;
-  --ai: #3b4ea8;
-  --ai-soft: #e9ecfa;
+  --panel: #f6f8fc;
+  --panel-2: #edf1f8;
+  --ink: #1d263c;
+  --ink-2: #46546c;
+  --ink-3: #56657c;
+  --line: #dbe1eb;
+  --line-soft: #e9edf4;
+  --ai: #374fae;
+  --ai-soft: #e8edff;
   --ai-ink: #ffffff;
-  --add-bg: #e8f7ec;
+  --add-bg: #e9f8ef;
   --add-gut: #cdeed6;
   --add-mark: #a9e5b9;
   --add-ink: #1a7f37;
-  --del-bg: #fdeceb;
+  --del-bg: #ffedef;
   --del-gut: #f8d3cf;
   --del-mark: #f5bdb6;
   --del-ink: #c62a2a;
-  --note-bg: #fff6d6;
-  --note-line: #e0ac2b;
-  --note-ink: #7a5200;
-  --star: #7b4fd0;
-  --star-soft: #f1eafd;
+  --note-bg: #fff8e5;
+  --note-line: #e4bf65;
+  --note-ink: #805008;
+  --star: #6643b4;
+  --star-soft: #f5f2ff;
   --accent: var(--ai);
   --accent-soft: var(--ai-soft);
   --focus: var(--star);
@@ -53,7 +53,7 @@
   --panel-2: #1e232b;
   --ink: #e4e8ee;
   --ink-2: #9aa3ae;
-  --ink-3: #737c88;
+  --ink-3: #a5b2c4;
   --line: #2c323b;
   --line-soft: #20252d;
   --ai: #8b9cf0;
@@ -81,7 +81,7 @@
   --panel-2: #e4ddc8;
   --ink: #073642;
   --ink-2: #586e75;
-  --ink-3: #7f8f90;
+  --ink-3: #53676c;
   --line: #d3cbb7;
   --line-soft: #e4ddc8;
   --ai: #3d58a8;
@@ -109,7 +109,7 @@
   --panel-2: #0d4250;
   --ink: #eee8d5;
   --ink-2: #93a1a1;
-  --ink-3: #74878a;
+  --ink-3: #9fb2b5;
   --line: #0f4a58;
   --line-soft: #0d4250;
   --ai: #7d95e0;
@@ -190,68 +190,29 @@ button:disabled {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 12px 18px;
+  gap: 12px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--bg);
   position: relative;
   z-index: 20;
+  flex-wrap: nowrap;
 }
 
 .brand {
   flex-shrink: 0;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 850;
+  letter-spacing: -1px;
   white-space: nowrap;
-}
-
-.title-block {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.title {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.title-row {
-  display: flex;
+  background: none;
+  border: none;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.notes-button {
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  gap: 6px;
+  font-size: 20px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--bg);
-  color: var(--ink-2);
-  font: 600 11px/1 var(--sans);
 }
 
-.notes-button:hover {
-  background: var(--panel-2);
-  color: var(--ink);
-}
-
-.subtitle {
-  color: var(--ink-2);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 集計値は常に短く、常に意味がある。狭いときに縮むのは題のブロックの側。 */
 .meta {
   display: flex;
   flex-shrink: 0;
@@ -265,30 +226,6 @@ button:disabled {
   color: var(--ink-2);
   font-weight: 600;
   margin-right: 4px;
-}
-
-/* 自由記述の meta は上部バーに並べず、題の横の i から開く。長さに上限が無いので、
-   バーの 1 行に押し込むとどこかが必ず … で切れる。位置は開くときに JS が題の下へ置く。 */
-.review-notes {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 10px 14px;
-  max-width: min(720px, calc(100vw - 36px));
-  grid-template-columns: max-content 1fr;
-  column-gap: 14px;
-  row-gap: 6px;
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-  font-size: 13px;
-}
-
-/* 閉じているときの display: none はブラウザ既定の [popover] の規則に任せる。 */
-.review-notes:popover-open {
-  display: grid;
 }
 
 .review-notes dt {
@@ -474,7 +411,7 @@ button:disabled {
 /* 列は、左のペイン（ファイルツリー・説明の目次・ページのツリーのどれか 1 つ）、その境界、本文、会話パネル。
    左のペインの幅と開閉は features/side-pane.js が見方ごとに入れる。 */
 .layout {
-  --side-width: 330px;
+  --side-width: 286px;
   display: grid;
   grid-template-columns: var(--side-width) 8px minmax(0, 1fr) auto;
   flex: 1;
@@ -621,48 +558,47 @@ button:disabled {
   pointer-events: none;
 }
 
-.navpill {
-  position: absolute;
-  right: 30px;
-  bottom: 18px;
-  z-index: 6;
+#nav {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
+  padding: 7px;
   font-size: 12.5px;
-  box-shadow: var(--shadow-float);
+  justify-content: center;
+  color: var(--ink);
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
-.navpill button {
+#nav button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
+  height: 29px;
   padding: 0 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   color: inherit;
+  font-weight: 550;
 }
 
-.navpill button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bg) 18%, transparent);
+#nav button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
-.navpill .pos {
+#nav .pos {
   padding: 0 8px;
   opacity: 0.8;
   font-variant-numeric: tabular-nums;
 }
 
-.navpill kbd {
+#nav kbd {
   background: transparent;
-  color: inherit;
-  border-color: color-mix(in srgb, var(--bg) 40%, transparent);
+  color: var(--ink-2);
+  border-color: var(--line);
 }
 
 #toast {
@@ -700,6 +636,7 @@ kbd {
   overflow-y: auto;
   padding: 12px 10px 48px;
   background: var(--panel);
+  padding-top: 12px;
 }
 
 /* 配置の計算をグループの中に閉じ込める。コミットごとで数万項目あるとき、1 項目の札の
@@ -854,7 +791,7 @@ ul.files ul {
 .file {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   padding: 5px 8px 5px 20px;
   background: none;
@@ -863,6 +800,8 @@ ul.files ul {
   color: var(--ink-2);
   font-size: 13px;
   text-align: left;
+  min-height: 36px;
+  flex-wrap: wrap;
 }
 
 .file:hover {
@@ -874,16 +813,17 @@ ul.files ul {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+  box-shadow: inset 3px 0 var(--accent);
 }
 
 .file .fname {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min(68px, 75%);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono);
-  font-size: 12.5px;
+  font: 13px var(--sans);
+  font-weight: inherit;
 }
 
 .file.seen .fname {
@@ -964,6 +904,7 @@ ul.files ul {
   white-space: nowrap;
   display: inline-flex;
   gap: 4px;
+  margin-left: auto;
 }
 
 .st .p {
@@ -984,10 +925,6 @@ ul.files ul {
   height: 14px;
   flex: 0 0 auto;
   color: var(--ink-3);
-}
-
-.file.active .fi {
-  color: var(--accent);
 }
 
 /* ツリーの項目の小さな丸い札（重要とノイズ）。 */
@@ -1021,7 +958,7 @@ ul.files ul {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 16px;
+  padding: 9px 15px;
 }
 
 .group-header .gh-title {
@@ -1081,9 +1018,10 @@ ul.files ul {
   border-top: 1px solid var(--line-soft);
   border-left: 3px solid var(--focus);
   background: var(--focus-bg);
-  padding: 5px 13px;
+  padding: 9px 15px;
   color: var(--ink);
   line-height: 1.6;
+  font-size: 13px;
 }
 
 .group-header .gh-watch b {
@@ -1096,7 +1034,7 @@ ul.files ul {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 20px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   font-family: var(--mono);
   font-size: 13px;
@@ -2330,13 +2268,13 @@ ul.files ul {
 
 /* ---------- 会話パネル（R-VIEW） ---------- */
 
-/* 右の列。開くと覚えた幅、畳むと細い帯。列なので、開いても差分の上に重ならない。 */
+/* 右の列。開くと覚えた幅、畳むと細い帯。 */
 .conversation {
   position: relative;
   display: flex;
   min-height: 0;
   border-left: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--bg);
   font-size: 13.5px;
 }
 
@@ -2344,7 +2282,7 @@ ul.files ul {
    少ないほうは差分に残す。 */
 .conversation[data-open="true"] {
   width: min(
-    var(--cv-width, 440px),
+    var(--cv-width, 366px),
     60vw,
     max((100vw - var(--side-width)) / 2, 100vw - var(--side-width) - 360px)
   );
@@ -2353,11 +2291,6 @@ ul.files ul {
 .conversation[data-open="false"] .cv-panel,
 .conversation[data-open="false"] .cv-resizer,
 .conversation[data-open="true"] .cv-rail-col {
-  display: none;
-}
-
-/* 狭い画面でだけ使う、画面の下に浮かぶ「Hand to agent」。広い画面では隠す（R-NARROW）。 */
-.hand-float {
   display: none;
 }
 
@@ -2399,14 +2332,21 @@ ul.files ul {
   font-size: 11.5px;
 }
 
-/* 畳んだ帯の案内は、ボタンの左にいつも出す（R-AGENT-STATE）。差分やページを覆う面を小さくするため、
-   中身の幅に詰めた小さな札にし、差分の右端の変更の目印（#ruler、幅 11px）の左に、右下に浮かぶ変更の移動
-   （.navpill）に重ならない高さで置く。 */
+#rail-hand-info {
+  margin: 3px;
+  padding: 0;
+  font-size: 16px;
+}
+
+.rail-hand-note:not(:popover-open) {
+  display: none;
+}
+
+/* ライブの入力欄を操作できるよう、案内の下端を入力欄より上に置く。 */
 .rail-hand-note {
-  position: absolute;
-  right: calc(100% + 18px);
+  position: fixed;
+  inset: auto 54px auto auto;
   bottom: max(64px, var(--lv-compose-clearance, 0px));
-  z-index: 7;
   width: max-content;
   max-width: 220px;
   margin: 0;
@@ -2504,9 +2444,10 @@ ul.files ul {
 .cv-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
 }
 
 
@@ -2521,14 +2462,14 @@ ul.files ul {
 .cv-filter {
   display: flex;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .cv-filter button {
-  padding: 0 10px;
+  padding: 5px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--bg);
   color: var(--ink-2);
   font-size: 12px;
@@ -2554,20 +2495,19 @@ ul.files ul {
   color: var(--ink-3);
 }
 
-/* 発言と書き込み。吹き出しにせず、名前と本文の行にする。自分の書き込みは背景で見分ける。 */
+/* 発言と書き込み。吹き出しにせず、名前と本文の行にする。名前の前に発言者の印を付ける。 */
 .cv-post {
-  padding: 6px 14px;
+  padding: 12px 16px;
   line-height: 1.55;
-}
-
-.cv-post[data-author="reviewer"] {
-  background: var(--panel-2);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .cv-who {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-2);
+  margin-bottom: 6px;
 }
 
 .cv-post[data-author="agent"] .cv-who,
@@ -2582,12 +2522,15 @@ ul.files ul {
   gap: 2px;
   width: calc(100% - 24px);
   margin: 6px 12px;
-  padding: 5px 10px;
+  padding: 12px;
   border: 1px solid var(--note-line);
   border-radius: 8px;
   background: var(--bg);
   color: var(--ink);
   text-align: left;
+  border-color: var(--line);
+  border-left: 3px solid var(--note-line);
+  line-height: 1.5;
 }
 
 .cv-card:hover {
@@ -2656,6 +2599,7 @@ ul.files ul {
   background: var(--note-bg);
   color: var(--note-ink);
   font-size: 13px;
+  line-height: 1.65;
 }
 
 .cv-thread-top {
@@ -2740,7 +2684,7 @@ ul.files ul {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 12px 10px;
+  padding: 14px;
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
@@ -2754,6 +2698,7 @@ ul.files ul {
   color: var(--ink);
   font: inherit;
   resize: vertical;
+  min-height: 76px;
 }
 
 .cv-actions {
@@ -2874,6 +2819,276 @@ ul.files ul {
   line-height: 18px;
 }
 
+
+.topbar .btn,
+#btn-comments {
+  height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+.brand:before {
+  content: "≋";
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--ai-ink);
+  background: var(--accent);
+  font: 700 18px monospace;
+  border-radius: 7px;
+}
+.desk-title {
+  white-space: nowrap;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#review-views {
+  margin-left: auto;
+  gap: 2px;
+  background: var(--panel);
+  border: none;
+  padding: 3px;
+  border-radius: 9px;
+}
+#review-views button {
+  padding: 6px 11px;
+  font-size: 13px;
+  min-height: 32px;
+}
+#review-views #explanation-return:not(.has-return) {
+  padding-left: 11px;
+}
+#review-views button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--accent);
+  box-shadow: 0 1px 4px #17275324;
+}
+#btn-comments {
+  gap: 7px;
+}
+#comment-count {
+  background: var(--note-bg);
+  color: var(--note-ink);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.desk-pop {
+  position: fixed;
+  inset: 54px 12px auto auto;
+  margin: 0;
+  overflow-wrap: anywhere;
+  max-height: 70dvh;
+  overflow: auto;
+  width: min(302px, calc(100vw - 16px));
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 12px;
+  box-shadow: 0 10px 35px #14203a25;
+  font-size: 14px;
+}
+.desk-pop:popover-open {
+  display: grid;
+  gap: 10px;
+}
+.desk-pop small {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.desk-pop .meta {
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--ink-2);
+}
+.desk-settings button,
+.desk-verdict button.btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 7px;
+  height: 38px;
+  font-size: 13px;
+}
+.desk-settings button:after {
+  content: attr(title);
+}
+.desk-verdict {
+  display: grid;
+  gap: 6px;
+}
+.desk-verdict button.btn {
+  justify-content: center;
+}
+.desk-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+body:not([data-review-view="code"]) .desk-code {
+  display: none;
+}
+.desk-code .tools {
+  margin-left: auto;
+}
+.desk-code .tools button:after {
+  font-size: 12px;
+}
+#btn-unified:after {
+  content: "Unified";
+}
+#btn-split:after {
+  content: "Split";
+}
+#btn-wrap:after {
+  content: "Wrap";
+}
+#chip-focus:after {
+  content: "Important only";
+}
+#chip-sort:after {
+  content: "By size";
+}
+.desk-code .chip {
+  border-radius: 7px;
+}
+.file .badge-focus {
+  font-size: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.file .badge-focus:before {
+  content: "★";
+  font-size: 14px;
+  color: var(--star);
+}
+.file:has(.badge-noise) .st {
+  font-size: 11px;
+}
+.cv-head .agent-status {
+  font-size: 12px;
+  flex: 1;
+  min-width: 80px;
+  white-space: normal;
+}
+.cv-post .cv-who:before {
+  content: "Y";
+  display: inline-grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  margin-right: 7px;
+}
+.cv-post[data-author="agent"] .cv-who:before {
+  content: "A";
+  background: var(--accent-soft);
+}
+body:not([data-review-view="code"]) #nav {
+  display: none !important;
+}
+#explanation-document .explanation-section-head h2 {
+  letter-spacing: -0.5px;
+  font-size: 25px;
+}
+#explanation-document .part-markdown {
+  font-size: 16px;
+  line-height: 1.8;
+}
+#live-band {
+  padding: 8px 12px;
+}
+.lv-stage .lv-toolbar button {
+  min-height: 32px;
+}
+.topbar > :is(.desk-title, .lv-topmeta) {
+  min-width: 0;
+  flex: 1;
+}
+.topbar > :is(.btn, .iconbtn, .update-badge) {
+  flex-shrink: 0;
+}
+#display-options {
+  grid-template-columns: minmax(0, 1fr);
+}
+.review-notes:not(:empty) {
+  display: grid;
+  margin: 0;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.review-notes:empty {
+  display: none;
+}
+@media (min-width: 1181px) {
+  #display-options {
+    right: 186px;
+  }
+}
+@media (max-width: 1180px) {
+  .desk-title,
+  #btn-comments > span:not(#comment-count) {
+    display: none;
+  }
+  .topbar {
+    gap: 8px;
+    padding: 9px 12px;
+  }
+  .desk-code .tools button:after {
+    display: none;
+  }
+}
+@media (max-width: 970px) {
+  .topbar .lv-top-agent {
+    display: none;
+  }
+  .brand:before,
+  #review-views svg,
+  .progress .bar {
+    display: none;
+  }
+  #review-views button {
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .topbar {
+    gap: 6px;
+  }
+  .topbar .btn {
+    padding: 0 8px;
+  }
+  #update-badge {
+    font-size: 0;
+  }
+  #update-badge:after {
+    content: "Update";
+    font-size: 12px;
+  }
+}
+@media (min-width: 720px) and (max-width: 1000px) {
+  .layout {
+    position: relative;
+  }
+  #conversation[data-open="true"] {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 12;
+    width: min(var(--cv-width, 366px), 70vw);
+    box-shadow: var(--shadow-float);
+  }
+}
+
 /* ---------- 狭い画面（R-NARROW） ---------- */
 
 /* 狭い画面でだけ使う要素。常に DOM にあり、広い画面では出さない。 */
@@ -2885,119 +3100,88 @@ ul.files ul {
    explanation.css と live.css にもそれぞれ 1 つある）。JS は同じ文字列を matchMedia で見る（app.js）。
    広い画面の規則はこの外にあり、ここでは上書きするだけで変えない。 */
 @media (max-width: 719.98px) {
-  /* 上部バーは 2 段。既存の要素を order で並べ替え、.spacer を段の区切りにする。
-     1 段目: kemi、title、ツリーを開く操作、会話パネルの入口、更新バッジ、「…」。
-     2 段目: グループ単位の切り替え、見たの進捗、承認と変更要求。入りきらなければ
-     進捗を数字だけにし（views/header.js が印を付ける）、それでも入らなければ折り返す。 */
   .topbar {
     flex-wrap: wrap;
+    padding: 7px 10px;
     gap: 6px;
-    padding: 8px 10px;
   }
-
-  .tools {
-    display: contents;
-  }
-
   .brand {
-    order: 1;
+    order: 0;
+    margin-right: auto;
+    font-size: 18px;
   }
-
-  .title-block {
-    order: 2;
-    flex: 1 1 0;
-  }
-
-  .title-block .title,
-  .subtitle,
-  .notes-button,
-  .meta,
-  .tools .seg[aria-label="Display mode"],
-  #btn-wrap,
-  #chip-focus,
-  #chip-sort,
-  #btn-theme {
+  #btn-view {
     display: none;
   }
-
-  /* title を押すと subtitle と meta のシートが開く。 */
-  #btn-title {
-    display: block;
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-    text-align: left;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  #btn-tree,
+  #btn-more,
+  #btn-comments,
+  #update-badge,
+  #btn-finish {
+    order: 1;
+    min-height: 36px;
   }
-
-  #btn-tree {
+  #review-views {
     order: 3;
-    display: inline-flex;
+    width: 100%;
+    margin: 0;
+  }
+  #review-views button {
+    min-height: 34px;
+  }
+  .desk-code {
+    padding: 5px 10px;
+    justify-content: space-between;
+  }
+  .desk-code:has(#unit-switch[hidden]) {
+    display: none;
+  }
+  #nav {
+    padding: 4px;
+    font-size: 12px;
+  }
+  #nav button {
+    height: 36px;
+    padding: 0 5px;
+  }
+  body[data-review-view="page"] .lv-toolbar {
+    justify-content: center;
+  }
+  body .lv-toolbar .lv-tools .lv-tool {
+    min-height: 36px;
+    padding: 0 6px;
+  }
+  .lv-band .lv-band-agent {
+    font-size: 0;
+  }
+  .lv-band .lv-band-agent:before {
+    display: inline-block;
+  }
+  #main #live-band {
+    padding: 6px;
+  }
+  #explanation-document .explanation-section-head h2 {
+    font-size: 21px;
   }
 
-  #btn-comments {
-    order: 4;
-  }
-
-  #update-badge {
-    order: 5;
-  }
-
+  #btn-tree,
   #btn-more {
-    order: 6;
     display: inline-flex;
   }
 
-  .topbar > .spacer {
-    order: 7;
-    flex: 0 0 100%;
-    height: 0;
-  }
-
-  .unit-switch {
-    order: 8;
+  .desk-code .tools {
+    display: none;
   }
 
   .unit-button {
     padding: 3px 7px;
   }
 
-  .progress {
-    order: 9;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .progress[data-compact] .bar {
-    display: none;
-  }
-
-  #btn-approve {
-    order: 10;
-    margin-left: auto;
-  }
-
-  #btn-changes {
-    order: 11;
-  }
-
-  .topbar .btn {
-    padding: 0 8px;
-    font-size: 13px;
-  }
-
   /* 「…」のメニュー: 表示の操作を R-VIEW の並びで文字ラベル付きに出す小さな覆い。 */
   #view-menu:popover-open {
     display: grid;
     inset: auto;
-    top: 46px;
+    top: 49px;
     right: 10px;
     margin: 0;
     min-width: 220px;
@@ -3185,7 +3369,8 @@ ul.files ul {
   /* ファイルヘッダは 2 行。1 行目はパスで、収まらなければ先頭を省略記号で切って末尾を
      見せる（箱を RTL にし、文字は view が LTR で隔離している）。2 行目に操作。 */
   .file-header {
-    padding: 8px 12px;
+    padding: 7px 10px;
+    gap: 5px;
   }
 
   .file-header .path {
@@ -3224,24 +3409,12 @@ ul.files ul {
     padding: 12px 12px 48px 32px;
   }
 
-  /* 差分と描画表示の下は、画面の下に浮かぶ「Hand to agent」とその案内（.hand-float）の分を空け、終わりの行を
-     その上まで送れるようにする。高さは案内の行数で変わるので、features/narrow.js が測って入れる。 */
-  #diff-viewport {
-    padding-bottom: calc(58px + var(--hand-float-height, 0px));
-  }
-
   /* 移動の操作は 1 行に収める。キーの表示は 320px で入りきらないので出さない。 */
-  .navpill {
-    right: 14px;
-    bottom: 14px;
-    max-width: calc(100vw - 28px);
-  }
-
-  .navpill button {
+  #nav button {
     white-space: nowrap;
   }
 
-  .navpill kbd {
+  #nav kbd {
     display: none;
   }
 
@@ -3249,35 +3422,30 @@ ul.files ul {
     right: 14px;
     z-index: 31;
   }
-
-  /* 画面の下に浮かぶ「Hand to agent」（R-AGENT-STATE）。右下の変更の移動（.navpill、高さ約 36px）のすぐ上に置き、
-     重ならないようにする。 */
-  .hand-float {
-    position: fixed;
-    right: 14px;
-    bottom: 58px;
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+}
+@media (max-width: 410px) {
+  .topbar {
+    padding: 6px;
     gap: 4px;
-    max-width: calc(100vw - 28px);
   }
-
-  .hand-float[data-conversation-open="true"] {
+  .brand {
+    font-size: 16px;
+  }
+  #btn-comments,
+  #btn-tree,
+  #btn-more {
+    padding: 0 6px;
+  }
+  #btn-finish {
+    font-size: 12px;
+  }
+  #update-badge:not([hidden]) {
+    order: 4;
+    width: 100%;
+  }
+}
+@media (max-width: 355px) {
+  body .lv-toolbar .lv-tool svg {
     display: none;
-  }
-
-  .hand-float .hand-note {
-    margin: 0;
-    padding: 4px 8px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-    box-shadow: var(--shadow-tip);
-  }
-
-  #hand-float {
-    box-shadow: var(--shadow-float);
   }
 }

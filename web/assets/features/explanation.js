@@ -155,8 +155,7 @@ export function openExplanationEditor(request) {
   input.focus({ preventScroll: true });
   form.scrollIntoView({ block: "nearest" });
   if (state.narrow) {
-    const hand = dom.handFloatBar.getBoundingClientRect();
-    const bottom = Math.min(area.getBoundingClientRect().bottom, hand.height ? hand.top : Infinity);
+    const bottom = area.getBoundingClientRect().bottom;
     const covered = form.getBoundingClientRect().bottom - bottom + 12;
     if (covered > 0) {
       area.scrollTop += covered;

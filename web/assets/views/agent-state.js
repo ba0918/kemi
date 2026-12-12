@@ -1,6 +1,5 @@
 // @ts-check
-// エージェントの状態（会話パネルの見出しと畳んだ帯）と「Hand to agent」の 3 つ（書く欄の並び・
-// 畳んだ帯・狭い画面の浮かぶ操作）、新着の数（R-AGENT-STATE、R-AGENT-HAND）。要素は
+// エージェントの状態と「Hand to agent」、新着の数（R-AGENT-STATE、R-AGENT-HAND）。要素は
 // index.html に 1 つずつあり、ここでは中身と押せるかどうかだけを合わせる。
 
 import { button, copyText, dom, textEl } from "../dom.js";
@@ -20,15 +19,18 @@ export function renderAgentState() {
   dom.railStatus.title = label;
   const count = agent.unhanded > 0 ? ` ${agent.unhanded}` : "";
   const control = handControl(agent, state.submitted);
-  for (const hand of [dom.btnHand, dom.railHand, dom.handFloat]) {
+  for (const hand of [dom.btnHand, dom.railHand]) {
     hand.disabled = control.disabled;
     hand.dataset.handNote = control.note ?? "";
   }
-  for (const note of [dom.handNote, dom.railHandNote, dom.handFloatNote]) {
+  for (const note of [dom.handNote, dom.railHandNote]) {
     renderHandNote(note, control);
   }
+  dom.railHandInfo.hidden = control.note === null;
+  if (dom.railHandInfo.hidden && dom.railHandNote.matches(":popover-open")) {
+    dom.railHandNote.hidePopover();
+  }
   dom.handCount.textContent = count;
-  dom.handFloatCount.textContent = count;
   dom.railHandCount.textContent = count;
   dom.railHand.setAttribute("aria-label", `Hand to agent${count ? ` (${agent.unhanded})` : ""}`);
   const unread = unreadCount(state.allComments, state.messages, state.conversation.read);

@@ -42,7 +42,7 @@ kemi --worktree
 1. Read the changes in the browser that opens. If it does not open, use the
    review URL printed in the terminal.
 2. Select lines and add comments or suggested replacements.
-3. Press **Approve** or **Request changes** to finish.
+3. Open **Finish review**, choose **Approve** or **Request changes**, then confirm.
 
 kemi prints one JSON result to stdout and exits. To save it, keep the output
 file outside the repository so it does not become part of the review:
@@ -111,7 +111,7 @@ kemi wait <id>
 kemi reply <id> < writes.json
 ```
 
-Write comments in the page, then press **Hand to agent** to send them together.
+Write comments in the page, then open **Conversation** and press **Hand to agent** to send them together.
 The button becomes available once the agent has called `kemi wait`. Replies
 appear in the conversation panel. The review stays open until you press
 **Approve** or **Request changes**.

@@ -354,22 +354,22 @@ try {
   assert.equal(await topRow(), topBefore);
   console.log('PASS 幅をまたぐと引き出しは閉じ、選択と下書きと上端の行は残る');
 
-  // (9) 390px の上部バーは 2 段。1 段目に kemi・title・ツリー・会話パネルの開閉・更新バッジ、
-  //     2 段目にグループ単位の切り替え（左端）・見たの進捗・Approve・Request changes。
+  // (9) 共通操作、見方のタブ、コード固有の操作を分ける。
   await browser('set', 'viewport', ...NARROW);
   await waitFor(narrowApplied);
-  const bar = await evaluate(`JSON.stringify(Object.fromEntries(['.brand', '#btn-title', '#btn-tree', '#btn-comments', '#btn-more', '#unit-switch', '#progress', '#btn-approve', '#btn-changes'].map(s => {
+  const bar = await evaluate(`JSON.stringify(Object.fromEntries(['.brand', '#btn-finish', '#btn-tree', '#btn-comments', '#btn-more', '#unit-switch', '#progress', '#review-views'].map(s => {
     const box = document.querySelector(s).getBoundingClientRect();
     return [s, { top: box.top, bottom: box.bottom, left: box.left, right: box.right, mid: (box.top + box.bottom) / 2 }];
   })))`).then(JSON.parse);
   const firstRowBottom = Math.max(bar['.brand'].bottom, bar['#btn-tree'].bottom, bar['#btn-more'].bottom);
-  for (const key of ['.brand', '#btn-title', '#btn-tree', '#btn-comments', '#btn-more']) {
+  for (const key of ['.brand', '#btn-finish', '#btn-tree', '#btn-comments', '#btn-more']) {
     assert.ok(bar[key].mid < firstRowBottom && bar[key].right <= 390, `${key} should be on the first row: ${JSON.stringify(bar[key])}`);
   }
-  for (const key of ['#unit-switch', '#progress', '#btn-approve', '#btn-changes']) {
+  for (const key of ['#review-views', '#unit-switch', '#progress']) {
     assert.ok(bar[key].top >= firstRowBottom - 1 && bar[key].right <= 390, `${key} should be below the first row: ${JSON.stringify(bar[key])}`);
   }
-  assert.ok(bar['#unit-switch'].left <= bar['#progress'].left, 'the unit switch should be at the left of the second row');
+  assert.ok(bar['#unit-switch'].top >= bar['#review-views'].bottom);
+  assert.ok(bar['#unit-switch'].left <= bar['#progress'].left);
   assert.equal(await evaluate(`document.querySelector('#update-badge').hidden`), true);
   assert.equal(await isShown('#review-subtitle'), false);
   assert.equal(await isShown('#review-meta'), false);
@@ -381,7 +381,7 @@ try {
   await browser('click', '#btn-more');
   await waitFor(menuOpen);
   const menuItems = await evaluate(`Array.from(document.querySelectorAll('#view-menu button')).map(b => ({ id: b.id, label: b.textContent.trim() }))`);
-  assert.deepEqual(menuItems.map(item => item.id), ['menu-wrap', 'menu-focus', 'menu-sort', 'menu-theme', 'menu-comments']);
+  assert.deepEqual(menuItems.map(item => item.id), ['menu-wrap', 'menu-focus', 'menu-sort', 'menu-theme', 'menu-comments', 'menu-details']);
   for (const item of menuItems) {
     assert.notEqual(item.label, '', `${item.id} should carry a text label`);
   }
@@ -395,15 +395,20 @@ try {
   await waitFor(`(() => { const bar = document.querySelector('#progress .bar'); return bar === null || getComputedStyle(bar).display === 'none' || bar.getClientRects().length === 0; })()`);
   assert.equal(await isShown('#progress-text'), true);
   assert.match(await evaluate(`document.querySelector('#progress-text').textContent`), /^Seen \d+ \/ \d+$/);
+  await browser('click', '#btn-finish');
+  assert.equal(await isShown('#btn-approve'), true);
+  assert.equal(await isShown('#btn-changes'), true);
   assert.equal(await evaluate(`document.querySelector('#btn-approve').textContent.trim()`), 'Approve');
   assert.equal(await evaluate(`document.querySelector('#btn-changes').textContent.trim()`), 'Request changes');
   assert.equal(await evaluate(`document.querySelector('#btn-changes').getBoundingClientRect().right <= 320`), true);
+  await browser('press', 'Escape');
   await browser('set', 'viewport', ...NARROW);
   await waitFor(narrowApplied);
   console.log('PASS 320px では見たの進捗が数字だけになり、送信ボタンの文言は変わらない');
 
   // (12) title のシートと会話パネルのシートが開いて閉じる。
-  await browser('click', '#btn-title');
+  await browser('click', '#btn-more');
+  await browser('click', '#menu-details');
   await waitFor(`document.querySelector('#title-sheet').matches(':popover-open')`);
   const sheetBox = await rect('#title-sheet');
   assert.deepEqual([sheetBox.left, sheetBox.top, sheetBox.width, sheetBox.height].map(Math.round), [0, 0, 390, 844]);
@@ -423,17 +428,19 @@ try {
   await waitFor(`document.querySelector('#conversation').dataset.open === 'false'`);
   console.log('PASS title のシートと会話パネルのシートが開いて閉じる');
 
-  // (13) 1280px ではsubtitleとmetaが上部に出て、狭い画面専用の操作が見えない。
+  // (13) 1280px では View に subtitle と meta が出て、狭い画面専用の操作が見えない。
   await browser('set', 'viewport', ...WIDE);
   await waitFor(wideApplied);
+  await browser('click', '#btn-view');
   assert.equal(await isShown('#review-meta'), true);
   assert.ok(await evaluate(`document.querySelectorAll('#review-meta span').length`) > 0);
   assert.equal(await evaluate(`document.querySelector('#review-subtitle').hidden || getComputedStyle(document.querySelector('#review-subtitle')).display !== 'none'`), true);
-  for (const selector of ['#btn-tree', '#btn-title', '#btn-more', '#view-menu', '#title-sheet', '#drawer-scrim', '#hand-float']) {
+  for (const selector of ['#btn-tree', '#btn-more', '#view-menu', '#title-sheet', '#drawer-scrim']) {
     assert.equal(await isShown(selector), false, `${selector} should be hidden on a wide screen`);
   }
+  await browser('press', 'Escape');
   assert.equal(await isShown('#btn-split'), true);
-  console.log('PASS 1280px ではsubtitleとmetaが上部に出て、狭い画面専用の操作が見えない');
+  console.log('PASS 1280px では View に subtitle と meta が出て、狭い画面専用の操作が見えない');
 
   // (18) 1280px では行番号の押し下げとホバーで範囲が作れ、ホバーした行に `+` が出る。
   await browser('press', 'Escape');
@@ -589,16 +596,16 @@ try {
   await waitFor(drawerOpen);
   await selectFile('src/dir0/file0.txt');
   await waitFor(`${drawerClosed} && document.querySelectorAll('[data-kemi-row]').length > 0`);
-  // 差分の終わりまで送ると、最後の行は画面の下に浮かぶ「Hand to agent」とその案内の上に見える。
+  // 差分の終わりまで送ると、最後の行はナビゲーションの上に見える。
   await evaluate(`(() => { const v = document.querySelector('#diff-viewport'); v.scrollTop = v.scrollHeight; return true; })()`);
   await waitFor(`(() => { const v = document.querySelector('#diff-viewport'); return Math.ceil(v.scrollTop + v.clientHeight) >= v.scrollHeight; })()`);
   const lastRowBottom = await evaluate(`Math.max(...Array.from(document.querySelectorAll('#diff-content [data-kemi-row]')).map(r => r.getBoundingClientRect().bottom))`);
-  assert.equal(await isShown('#hand-float-bar'), true);
-  const handStack = await rect('#hand-float-bar');
-  assert.ok(lastRowBottom <= handStack.top, `the last row (bottom ${lastRowBottom}) should be above the floating hand (top ${handStack.top})`);
+  assert.equal(await isShown('#nav'), true);
+  const nav = await rect('#nav');
+  assert.ok(lastRowBottom <= nav.top, `last row ${lastRowBottom} overlaps navigation ${nav.top}`);
   await evaluate(`document.querySelector('#diff-viewport').scrollTop = 0; true`);
   await waitFor(`${newNumber(2)} !== undefined`);
-  console.log('PASS 390px で差分の終わりまで送ると、最後の行が浮かぶ「Hand to agent」の上に見える');
+  console.log('PASS 390px で差分の終わりまで送ると、最後の行がナビゲーションの上に見える');
   await tap(newNumber(2));
   await tap(newNumber(3));
   assert.deepEqual(await selectedNumbers(), ['2', '3']);
@@ -609,6 +616,7 @@ try {
   await evaluate(`document.querySelector('#diff-content .editor button[type="submit"]').click(); true`);
   await waitFor(`document.querySelector('#comment-count').textContent === '1'`);
   assert.deepEqual(await selectedNumbers(), []);
+  await browser('click', '#btn-finish');
   await browser('click', '#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
   await browser('click', '#modal-ok');

@@ -158,11 +158,14 @@ try {
   await evaluate(`window.__kemiCopied = []; navigator.clipboard.writeText = async (text) => { window.__kemiCopied.push(text); }; true`);
   assert.equal(await evaluate(panelClosed), true);
   assert.equal(await evaluate(`${visible('#rail-hand')} && document.querySelector('#rail-hand').disabled`), true, 'the folded rail shows Hand to agent, not pressable');
-  // 畳んだ帯でも、案内と写す操作はボタンのそばに出たまま（ポインタを乗せなくても）。
+  assert.equal(await evaluate(visible('#rail-hand-note')), false, 'the note leaves the review unobstructed');
+  await browser('click', '#rail-hand-info');
   await waitFor(`${visible('#rail-hand-note')} && document.querySelector('#rail-hand-note .hand-command')?.textContent === ${JSON.stringify(`kemi wait ${kemi.id}`)}`);
   await browser('click', '#rail-hand-note .hand-copy');
   await waitFor(`window.__kemiCopied.length === 1`);
   assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(window.__kemiCopied)`)), [`kemi wait ${kemi.id}`]);
+  await browser('press', 'Escape');
+  await waitFor(`!${visible('#rail-hand-note')}`);
   console.log('PASS kemi wait の前は、畳んだ帯に「Hand to agent」が押せないまま出て、そばの kemi wait <id> を写す操作で写したものがこのレビューの id のコマンド');
   await evaluate(`${chipC1}.click(); true`);
   await waitFor(`${panelOpen} && ${threadOpen('rename this line')}`);
@@ -372,6 +375,7 @@ try {
   console.log('PASS 幅 390px でも会話パネルのシートを開いて閉じられる');
 
   // (6) 未渡しを残して submit を押すと、確認に件数が出て、submit の JSON にそのコメントが入る。
+  await browser('click', '#btn-finish');
   await browser('click', '#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#unhanded-notice') !== null`);
   const notice = await evaluate(`document.querySelector('#unhanded-notice').textContent`);
@@ -469,8 +473,12 @@ try {
   // 表示色の明暗を切り替えて行を読み直しても、開いたままのスレッドの対象の行の前後が見える。
   // 描き直した後の並びだと分かるよう、切り替える前の並びに印を付けておく。
   await evaluate(`document.querySelector('#cv-thread-body .cv-context').dataset.before = '1'; true`);
+  await browser('click', '#btn-view');
   await browser('click', '#btn-theme');
+  await browser('press', 'Escape');
+  await browser('click', '#btn-view');
   await browser('click', '#btn-theme');
+  await browser('press', 'Escape');
   await waitFor(`document.documentElement.dataset.theme === 'dark'`);
   const freshLines = `Array.from(document.querySelectorAll('#cv-thread-body .cv-context:not([data-before]) .cv-line'))`;
   await waitFor(`${freshLines}.some(l => l.textContent === 'line 2') && ${freshLines}.some(l => l.textContent === 'line 4')`);
@@ -589,6 +597,7 @@ try {
   console.log('PASS 返事済みの間に渡すと、返事済みのまま受け取り待ちの行が出る');
 
   const opened = `(document.querySelector('#cv-thread-body [data-kemi-hand-line]')?.dataset.kemiHandLine ?? null)`;
+  await evaluate(`document.querySelector('#cv-items .cv-card[data-id="c4"]').scrollIntoView({block:'center'}); true`);
   await browser('click', '#cv-items .cv-card[data-id="c4"]');
   await waitFor(`${threadOpen('fourth thread')} && ${opened} === 'pending'`);
   console.log('PASS 開いたスレッドの末尾にも、そのスレッドの行が出る');
@@ -627,6 +636,7 @@ try {
   const pressable = `(${visible('#rail-hand')} && !document.querySelector('#rail-hand').disabled) || (${visible('#btn-hand')} && !document.querySelector('#btn-hand').disabled)`;
   assert.equal(await evaluate(`${visible('#rail-hand')} || ${visible('#btn-hand')}`), true, 'Hand to agent is shown');
   assert.equal(await evaluate(pressable), false, 'Hand to agent cannot be pressed');
+  await browser('click', '#btn-finish');
   await browser('click', '#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
   assert.equal(await evaluate(`document.querySelector('#unhanded-notice') === null`), true, 'no unhanded count without kemi wait');
@@ -652,6 +662,7 @@ try {
   await browser('open', alone.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
   await waitFor(`${visible('#rail-hand')} && document.querySelector('#rail-hand').disabled`);
+  await browser('click', '#rail-hand-info');
   await waitFor(visible('#rail-hand-note'));
   assert.equal(await evaluate(`document.querySelector('#rail-hand-note .hand-command') === null`), true, 'no command to copy');
   console.log('PASS エージェントがつながれないレビューでも「Hand to agent」は押せないまま出て、写すコマンドは無く、つながれないことを言う');
@@ -692,36 +703,35 @@ try {
   await close();
 }
 
-// (15) 狭い画面の浮かぶ「Hand to agent」（R-AGENT-STATE、R-NARROW）: 幅 390px の worktree のレビューで、会話パネルの
-// シートを閉じたまま、画面の下に浮かぶ「Hand to agent」で渡せ、kemi wait がその 1 回分を返す。
-const floatFixture = await makeFixture();
-const floatState = await temporaryDirectory('kemi-agent-float-state-');
-const floatKemi = await startKemi(floatFixture, floatState);
+// (15) 狭い画面では会話のシートから渡す（R-AGENT-STATE）。
+const phoneFixture = await makeFixture();
+const phoneState = await temporaryDirectory('kemi-agent-float-state-');
+const phoneKemi = await startKemi(phoneFixture, phoneState);
 try {
-  const floatFile = (await getJson(floatKemi.url, 'api/review')).groups[0].files[0].id;
-  await postJson(floatKemi.url, 'api/comment', { op: 'add', file_id: floatFile, side: 'new', start_line: 3, end_line: 3, body: 'from the phone' });
+  const floatFile = (await getJson(phoneKemi.url, 'api/review')).groups[0].files[0].id;
+  await postJson(phoneKemi.url, 'api/comment', { op: 'add', file_id: floatFile, side: 'new', start_line: 3, end_line: 3, body: 'from the phone' });
   // 開く前に決めた幅は効かず、既定の幅（1280px 前後）で開くことがある。広い画面で開くと会話パネルが開いた
   // ままになり、狭い画面で読み込んだ状態にならない。そこで一度開いて幅を決めてから開き直し、狭い画面で読み込んだ
   // 状態から始める。
-  await browser('open', floatKemi.url);
+  await browser('open', phoneKemi.url);
   await browser('set', 'viewport', '390', '844');
-  await browser('open', floatKemi.url);
+  await browser('open', phoneKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0 && ${panelClosed}`);
-  await waitFor(`matchMedia('(max-width: 719.98px)').matches && ${visible('#hand-float-bar')} && ${visible('#hand-float')} && document.querySelector('#hand-float').disabled`);
-  const waiting = agentCommand(floatFixture, floatState, ['wait', floatKemi.id, '--timeout', '30']);
-  await waitFor(`${statusIs('waiting')} && !document.querySelector('#hand-float').disabled`);
-  const rect = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('#hand-float').getBoundingClientRect())`));
-  assert.ok(rect.bottom > 844 - 80 && rect.bottom <= 844, `the button floats at the bottom: ${JSON.stringify(rect)}`);
-  await browser('click', '#hand-float');
+  assert.equal(await evaluate(visible('#btn-hand')), false);
+  await browser('click', '#btn-comments');
+  await waitFor(`${visible('#btn-hand')} && document.querySelector('#btn-hand').disabled`);
+  const waiting = agentCommand(phoneFixture, phoneState, ['wait', phoneKemi.id, '--timeout', '30']);
+  await waitFor(`${statusIs('waiting')} && !document.querySelector('#btn-hand').disabled`);
+  await browser('click', '#btn-hand');
   const waited = await waiting;
   assert.equal(waited.code, 0, waited.stderr);
   const handed = JSON.parse(waited.stdout).events.filter((event) => event.type === 'handed');
   assert.equal(handed[0].comments[0].comment.body, 'from the phone');
-  assert.equal(await evaluate(panelClosed), true, 'the sheet stays closed');
-  console.log('PASS 幅 390px で会話パネルのシートを閉じたまま、画面の下に浮かぶ「Hand to agent」で渡すと kemi wait がその 1 回分を返す');
+  assert.equal(await evaluate(panelOpen), true, 'the sheet stays open after handoff');
+  console.log('PASS 幅 390px で会話パネルのシートを開いて「Hand to agent」で渡すと kemi wait がその 1 回分を返す');
 } finally {
   await browser('set', 'viewport', '1280', '800').catch(() => {});
-  await stopKemi(floatKemi, 'SIGTERM');
+  await stopKemi(phoneKemi, 'SIGTERM');
   await close();
 }
 

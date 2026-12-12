@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isVisible, visible } from '../lib/browser.mjs';
+import { visible } from '../lib/browser.mjs';
 import { temporaryDirectory } from '../lib/fixture.mjs';
 import { postJson } from '../lib/kemi.mjs';
 import { pixelAt } from '../lib/png.mjs';
@@ -143,7 +143,7 @@ export async function pageViewShowsFramedPagesWidthsAndNarrowScreens(repository)
       await browser('fill', '.lv-width-input', width);
       await browser('press', 'Enter');
       await waitFor(`${visible('.lv-width-error')} && document.querySelector('.lv-width-error').textContent.includes('320') && document.querySelector('.lv-width-error').textContent.includes('3840')`);
-      assert.equal(await evaluate(`document.querySelector('.lv-widths button[aria-pressed="true"]')?.dataset.width`), '1280', `${width} must not be taken`);
+      assert.equal(await evaluate(`document.querySelector('.lv-widths button[aria-pressed="true"]')?.dataset.width`), '390', `${width} must not be taken`);
     }
     await browser('fill', '.lv-width-input', '1024');
     await browser('press', 'Enter');
@@ -178,7 +178,7 @@ export async function pageViewShowsFramedPagesWidthsAndNarrowScreens(repository)
 }
 
 /** 上部バーのコード用の操作と数（R-PAGE-MODE）。ページの見方の間は見えない。 */
-const CODE_TOPBAR = ['.tools .seg[aria-label="Display mode"]', '#btn-wrap', '#chip-focus', '#chip-sort', '#review-meta', '#progress'];
+const CODE_TOPBAR = ['.tools .seg[aria-label="Display mode"]', '#btn-wrap', '#chip-focus', '#chip-sort', '#progress'];
 const codeTopbarShown = (shown) => CODE_TOPBAR.map((selector) => `${shown ? '' : '!'}${visible(selector)}`).join(' && ');
 
 /**
@@ -194,7 +194,7 @@ export async function modeTabsSwitchTheTopbar(repository) {
     await waitFor(`${visible('#live-stage')} && document.body.dataset.liveView === 'page'`);
     await waitFor(codeTopbarShown(false));
     const top = '.topbar .lv-topmeta';
-    await waitFor(`${visible(top)} && document.querySelector('${top}').textContent.includes('/rich.html') && document.querySelector('${top}').textContent.includes('1280')`);
+    await waitFor(`${visible(top)} && document.querySelector('${top}').textContent.includes('/rich.html') && document.querySelector('${top}').textContent.includes('390')`);
     await waitFor(`${visible('.topbar .lv-top-agent')} && document.querySelector('.topbar .lv-top-agent').dataset.kemiAgentState === document.querySelector('#agent-status').dataset.kemiAgentState && document.querySelector('.topbar .lv-top-agent').textContent === document.querySelector('#agent-status').textContent`);
     const files = (await reviewJson(kemi)).groups.flatMap((group) => group.files).length;
     assert.ok(files > 0);
@@ -342,14 +342,15 @@ export async function measuringInTheNarrowReferenceSideShowsNothing(repository) 
       }).observe(stage, { attributes: true, attributeFilter: ['data-measuring'] });
       return true;
     })()`);
-    const hand = `['#hand-float', '#rail-hand', '#btn-hand'].map((id) => document.querySelector(id)).find((button) => ${isVisible('button')})`;
     for (const [view, n] of [['explanation', 1], ['code', 2]]) {
       await browser('click', `.lv-view button[data-review-view="${view}"]`);
       await waitFor(`document.body.dataset.reviewView === '${view}' && !${visible('#live-stage')}`);
       await postJson(kemi.url, 'api/message', { body: `please look from the ${view} view` });
       const waiting = startWaiting(kemi, repository, state);
-      await waitFor(`${hand} !== undefined && !${hand}.disabled`);
-      await evaluate(`${hand}.click(); true`);
+      await browser('click', '#btn-comments');
+      await waitFor(`${visible('#btn-hand')} && !document.querySelector('#btn-hand').disabled`);
+      await browser('click', '#btn-hand');
+      await browser('click', '#cv-close');
       assert.equal((await waiting).code, 0, 'kemi wait returns what was handed');
       await waitForOption(kemi, handedSnapshot(n));
     }
@@ -382,7 +383,9 @@ export async function pageSurroundingsMatchTheReviewWithoutRepaintingThePage(rep
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
     for (let count = 0; count < 3 && await evaluate('document.documentElement.dataset.theme') !== 'dark'; count++) {
+      await browser('click', '#btn-view');
       await browser('click', '#btn-theme');
+      await browser('press', 'Escape');
     }
     const layout = await evaluate(`(() => {
       const pane = document.querySelector('${livePane}');
@@ -400,48 +403,50 @@ export async function pageSurroundingsMatchTheReviewWithoutRepaintingThePage(rep
 }
 
 /**
- * 狭い画面の道具と「エージェントに渡す」（R-PAGE-VIEW の狭い画面、R-AGENT-STATE、R-NARROW）: 幅 390px のページの見方では、
- * 道具と「Hand to agent」が画面の下の 1 つの浮かぶツールバーにあり、全モード共通の浮かぶ「Hand to agent」は出ない。
- * `kemi wait` の前は、そのそばに `kemi wait <id>` を写す操作が出る。道具を切り替えて場所を置ける。コードの見方では
- * 全モード共通の浮かぶ「Hand to agent」だけ。幅 1280px ではどちらの浮かぶものも見えない。
+ * 狭い画面では全ての道具を操作でき、会話のシートから渡せる。
  */
-export async function narrowToolsFloatWithHand(repository) {
+export async function narrowToolsAndConversation(repository) {
   await withLiveReview({ repository, page: 'rich.html', viewportAfter: ['1280', '800'] }, async ({ kemi }) => {
     await browser('set', 'viewport', '1280', '844');
     await browser('open', kemi.url);
     await waitFor(`document.querySelector('${livePane} .lv-notice').hidden && ${visible('.lv-tools')}`);
-    assert.equal(await evaluate(`${visible('.lv-toolbar .lv-hand')} || ${visible('#hand-float')}`), false, 'nothing floats on a wide screen');
-    console.log('PASS 幅 1280px では、ページの見方の浮かぶ「Hand to agent」も全モード共通のものも見えない');
 
-    await browser('set', 'viewport', '390', '844');
-    await waitFor(`${visible(livePane)} && ${visible('.lv-toolbar .lv-hand')} && ${visible('.lv-tools')}`);
+    for (const width of ['320', '390']) {
+      await browser('set', 'viewport', width, '844');
+      await waitFor(visible('.lv-tools'));
+      assert.equal(await evaluate(`(() => {
+        const tools = [...document.querySelectorAll('.lv-tools .lv-tool')];
+        return tools.length === 4 && tools.every(tool => {
+          const r = tool.getBoundingClientRect();
+          return r.left >= 0 && r.right <= innerWidth && tool.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+        });
+      })()`), true, `all four tools are reachable at ${width}px`);
+    }
     const bar = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('.lv-toolbar').getBoundingClientRect())`));
-    const hand = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('.lv-toolbar .lv-hand').getBoundingClientRect())`));
     assert.ok(bar.bottom > 844 - 80 && bar.bottom <= 844, `the tools float at the bottom: ${JSON.stringify(bar)}`);
-    assert.ok(hand.top >= bar.top && hand.bottom <= bar.bottom, `Hand to agent is in the floating toolbar: ${JSON.stringify(hand)}`);
-    assert.equal(await evaluate(visible('#hand-float')), false, 'the floating button of every mode is not shown twice');
-    // kemi wait の前は、浮かぶ「Hand to agent」のそばに kemi wait <id> を写す操作が出る（R-AGENT-STATE）。
+    await browser('click', '#btn-comments');
+    await waitFor(visible('#btn-hand'));
     const commands = `Array.from(document.querySelectorAll('.hand-command')).filter((item) => item.getClientRects().length > 0).map((item) => item.textContent)`;
-    assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${commands})`)), [`kemi wait ${kemi.id}`], 'the command to copy is shown beside the floating Hand to agent');
+    assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${commands})`)), [`kemi wait ${kemi.id}`], 'the command to copy is shown beside the Hand to agent');
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('.hand-copy')).filter((item) => item.getClientRects().length > 0).length`), 1, 'the command can be copied');
+    await browser('click', '#cv-close');
     await chooseTool('pen');
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]'`);
-    console.log('PASS 幅 390px のページの見方では、道具と「Hand to agent」が画面の下の浮かぶツールバーにあり、道具を切り替えて場所を置ける');
+    console.log('PASS 幅 320px と 390px で全ての道具を操作でき、会話から渡せる');
 
     await browser('click', '#live-compose .lv-compose-cancel');
     await browser('click', '.topbar .lv-view button[data-view="code"]');
-    await waitFor(`document.body.dataset.liveView === 'code' && ${visible('#hand-float')} && !${visible('.lv-toolbar .lv-hand')}`);
-    console.log('PASS 幅 390px のコードの見方では、全モード共通の浮かぶ「Hand to agent」だけが出る');
+    await waitFor(`document.body.dataset.liveView === 'code' && !${visible('.lv-tools')}`);
   });
 }
 
 /**
- * 狭い画面のページの見方（R-PAGE-VIEW の狭い画面、R-NARROW の `--live` の 1 段目のタブ、R-PAGE-MODE）: 幅 390px で開くと、
+ * 狭い画面のページの見方（R-PAGE-VIEW の狭い画面、R-NARROW の `--live` の 2 段目のタブ、R-PAGE-MODE）: 幅 390px で開くと、
  * ページの見方の操作の帯が 1 行に収まり、その行にエージェントの状態があり、見たの進捗が見えず、重ねて透かす操作が無い。
  * 帯の「…」のメニューに比べる相手の選択・手で取る操作・枠に合わせると等倍・モックのファイルがある。上部バーの「…」の
- * メニューには表示の操作のうちテーマだけがある。1 段目のタブでコードの見方に切り替わる。
+ * メニューには表示の操作のうちテーマだけがある。2 段目のタブでコードの見方に切り替わる。
  */
 export async function narrowPageViewFitsOneRow(repository) {
   const band = '#live-band';
@@ -466,15 +471,15 @@ export async function narrowPageViewFitsOneRow(repository) {
     await waitFor(visible('#view-menu'));
     assert.deepEqual(
       JSON.parse(await evaluate(`JSON.stringify(Array.from(document.querySelectorAll('#view-menu .menu-item')).filter((item) => item.getClientRects().length > 0).map((item) => item.id))`)),
-      ['menu-theme'],
+      ['menu-theme', 'menu-details'],
     );
     await browser('press', 'Escape');
     console.log('PASS 幅 390px のページの見方では、上部バーの「…」のメニューに表示の操作のうちテーマだけがある');
 
     await waitFor(visible('.topbar .lv-view button[data-view="code"] .lv-modetab-short'));
     await browser('click', '.topbar .lv-view button[data-view="code"]');
-    await waitFor(`document.body.dataset.liveView === 'code' && ${visible('#progress')}`);
-    console.log('PASS 幅 390px で上部バーの 1 段目のタブを押すと、コードの見方に切り替わる');
+    await waitFor(`document.body.dataset.liveView === 'code' && ${visible('#btn-finish')}`);
+    console.log('PASS 幅 390px で上部バーの 2 段目のタブを押すと、コードの見方に切り替わる');
   });
 }
 

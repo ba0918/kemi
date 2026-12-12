@@ -26,7 +26,6 @@ import { state } from "../state.js";
 import { renderConversation } from "../views/conversation.js";
 import { renderHeader } from "../views/header.js";
 import { buildShell, buildTopbar, renderCompareOptions } from "../views/live.js";
-import { handToAgent } from "./agent.js";
 import { refresh } from "./files.js";
 import {
   forgetFailures,
@@ -100,10 +99,9 @@ export function startLive(info) {
     tab.dataset.reviewView = view;
     dom.viewSwitch.append(tab);
   }
-  dom.titleBlock.before(topbar.meta, topbar.agent);
+  dom.title.before(topbar.meta, topbar.agent);
   mirrorAgentState(topbar.agent);
   mirrorAgentState(shell.bandAgent);
-  mirrorHand(shell.hand);
   const menu = shell.menu;
   // 狭い画面の帯のメニューは、帯のすぐ下に開く。
   menu.addEventListener("beforetoggle", () => {
@@ -235,32 +233,6 @@ function mirrorDrawer(pageTree) {
   };
   new MutationObserver(copy).observe(dom.tree, { attributes: true, attributeFilter: ["data-drawer"] });
   copy();
-}
-
-/**
- * 狭い画面の道具のツールバーの「Hand to agent」は、全モード共通の浮かぶもの（views/conversation.js が描く）の押せる・
- * 押せないと文言を写し、押すと同じく渡す。そばの案内は全モード共通のものをそのままツールバーの上に出すので、
- * その高さを `--lv-hand-note-height` に入れ、見る対象の下をその分も空ける（書く欄の操作を覆わせない）。
- * @param {HTMLButtonElement} target
- */
-function mirrorHand(target) {
-  new ResizeObserver(() => {
-    document.body.style.setProperty("--lv-hand-note-height", `${dom.handFloatNote.getBoundingClientRect().height}px`);
-  }).observe(dom.handFloatNote);
-  const source = dom.handFloat;
-  const copy = () => {
-    target.disabled = source.disabled;
-    target.textContent = source.textContent;
-  };
-  new MutationObserver(copy).observe(source, {
-    attributes: true,
-    attributeFilter: ["disabled"],
-    childList: true,
-    characterData: true,
-    subtree: true,
-  });
-  copy();
-  target.addEventListener("click", () => void handToAgent());
 }
 
 /**

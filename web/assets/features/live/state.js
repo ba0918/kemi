@@ -17,7 +17,7 @@ import { state } from "../../state.js";
  */
 
 /** 表示幅の既定。 */
-const DEFAULT_WIDTH = 1280;
+const DEFAULT_WIDTH = 390;
 
 export const live = {
   /** @type {LiveInfo | null} */

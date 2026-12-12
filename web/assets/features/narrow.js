@@ -33,23 +33,14 @@ export function applyNarrow(narrow) {
   closeSheet();
   dom.titleSheet.hidePopover();
   dom.viewMenu.hidePopover();
-  dom.notes.hidePopover();
+  dom.displayOptions.hidePopover();
+  dom.finishMenu.hidePopover();
+  dom.railHandNote.hidePopover();
   recomputeDisplay(anchor);
   renderHeader();
   renderDiff();
   renderFloating();
   refreshRendered();
-}
-
-/**
- * 狭い画面で画面の下に浮かぶ「Hand to agent」とその案内（R-AGENT-STATE）の高さを `--hand-float-height` に入れる。
- * 差分と描画表示の下をその分空け、終わりの行を浮かぶものの上まで送れるようにする（R-NARROW）。案内の行数は
- * 状態で変わるので測る。
- */
-export function reserveHandFloatSpace() {
-  new ResizeObserver(() => {
-    document.body.style.setProperty("--hand-float-height", `${dom.handFloatBar.getBoundingClientRect().height}px`);
-  }).observe(dom.handFloatBar);
 }
 
 /**

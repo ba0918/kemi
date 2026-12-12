@@ -1530,9 +1530,9 @@ test("clampSidePaneWidth_never_goes_below_the_minimum_on_a_small_layout", () => 
 });
 
 test("sidePaneDefaultWidth_gives_the_file_tree_more_room_than_the_explanation_contents", () => {
-  assert.equal(sidePaneDefaultWidth("explanation"), 280);
-  assert.equal(sidePaneDefaultWidth("code"), 330);
-  assert.equal(sidePaneDefaultWidth("page"), 330);
+  assert.equal(sidePaneDefaultWidth("explanation"), 260);
+  assert.equal(sidePaneDefaultWidth("code"), 286);
+  assert.equal(sidePaneDefaultWidth("page"), 286);
 });
 
 test("sidePaneKeyWidth_moves_by_20px_with_arrows_and_jumps_to_the_ends_with_home_and_end", () => {

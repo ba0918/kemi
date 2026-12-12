@@ -11,7 +11,7 @@ export function renderHeader() {
   const review = state.review;
   const title = review ? review.title : "kemi";
   dom.title.textContent = title;
-  dom.btnTitle.textContent = title;
+  dom.detailsTitle.textContent = title;
   dom.sheetTitle.textContent = title;
   const subtitle = review ? review.subtitle : "";
   dom.subtitle.textContent = subtitle || "";
@@ -20,7 +20,7 @@ export function renderHeader() {
   dom.sheetSubtitle.hidden = !subtitle;
   dom.meta.textContent = "";
   dom.notes.textContent = "";
-  // 狭い画面では subtitle と meta を title から開くシートに入れる（R-NARROW）。同じ中身を
+  // 狭い画面では subtitle と meta を表示設定から開くシートに入れる（R-NARROW）。同じ中身を
   // シートにも描き、どちらを見せるかは CSS の狭い画面の規則が決める。
   dom.sheetMeta.textContent = "";
   dom.sheetNotes.textContent = "";
@@ -35,7 +35,6 @@ export function renderHeader() {
       }
     }
   }
-  dom.btnNotes.hidden = dom.notes.childElementCount === 0;
   renderUnitSwitch();
   renderProgress();
   dom.commentCount.textContent = String(state.allComments.length);
@@ -107,24 +106,7 @@ export function renderProgress() {
   dom.progress.hidden = !state.review || progress.total === 0 || state.live !== null || state.view !== 'code';
   dom.progressBar.style.width = `${progress.total ? (progress.seen / progress.total) * 100 : 0}%`;
   dom.progressText.textContent = `Seen ${progress.seen} / ${progress.total}`;
-  fitProgress();
-}
-
-/**
- * 狭い画面の 2 段目に進捗と送信のボタンが入りきらないときは、進捗を数字だけにする
- * （R-NARROW）。幅を測らず、バー付きで並べてみて送信のボタンが下の段へ折れたかで決める。
- * 広い画面の上部バーは折れないので、ここで印が付くことは無い。
- */
-export function fitProgress() {
-  delete dom.progress.dataset.compact;
-  if (dom.progress.hidden) {
-    return;
-  }
-  const progress = dom.progress.getBoundingClientRect();
-  const submit = dom.submitChanges.getBoundingClientRect();
-  if (submit.top >= progress.bottom) {
-    dom.progress.dataset.compact = "";
-  }
+  dom.finishSummary.textContent = `${dom.progressText.textContent} · Comments ${state.allComments.length}`;
 }
 
 export function renderUpdateBadge() {
@@ -133,13 +115,7 @@ export function renderUpdateBadge() {
 
 /** 送信後は承認と変更要求のボタンを押せなくする（R-SUBMIT）。 */
 export function renderSubmitButtons() {
+  dom.btnFinish.disabled = state.submitted;
   dom.submitApproved.disabled = state.submitted;
   dom.submitChanges.disabled = state.submitted;
-}
-
-/** 開いた meta の箱を、題の左端に揃えて題のブロックの下へ置く。 */
-export function placeNotes() {
-  const anchor = dom.titleBlock.getBoundingClientRect();
-  dom.notes.style.top = `${Math.round(anchor.bottom + 8)}px`;
-  dom.notes.style.left = `${Math.round(anchor.left)}px`;
 }

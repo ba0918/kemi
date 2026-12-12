@@ -189,7 +189,9 @@ try {
   await evaluate(`document.querySelector('#diff-viewport').scrollTop=0`);
   await browser('wait','--fn',`document.querySelector('#diff-content').textContent.includes('NEW_END')`);
   const beforeTheme=await snapshot();
+  await browser('click', '#btn-view');
   await browser('click','#btn-theme');
+  await browser('press', 'Escape');
   await browser('wait','--fn',`!document.querySelector('[data-focus-key="file-highlight"]').disabled`);
   const afterTheme=await snapshot();
   assert.ok(afterTheme.range<beforeTheme.range,'テーマ変更で未表示の最大幅を捨てる');
@@ -211,7 +213,9 @@ try {
   assert.ok(resized.range<beforeHighlight.range);
   assert.equal(resized.left,resized.range);
   await browser('click','#btn-wrap');
+  await browser('click', '#btn-view');
   await browser('click','#btn-theme');
+  await browser('press', 'Escape');
   await browser('set','viewport','1280','720');
   await browser('click','#btn-wrap');
   assert.ok((await snapshot()).left>0);
@@ -254,6 +258,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('#diff-content').textContent.includes('fold one 9')`), true, 'キャッシュにも同じ形で入っている');
   console.log('PASS 全行の展開の途中で表示中のファイルを選び直しても、読み終えた折りたたみは表示とキャッシュの両方で開いた形');
   // 残った折りたたみの「Show N lines」は、その 1 つだけを開く。
+  await evaluate(`document.querySelector('#diff-content .expand-button').scrollIntoView({block:'center'});true`);
   await browser('click','#diff-content .expand-button');
   await browser('wait','--fn',`document.querySelector('#diff-content').textContent.includes('fold two 24')`);
   assert.equal(await evaluate(`document.querySelectorAll('#diff-content .expand-button').length`), 0);

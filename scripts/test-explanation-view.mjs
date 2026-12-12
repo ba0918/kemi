@@ -125,7 +125,7 @@ if (!process.argv.includes('--navigation') && !process.argv.includes('--live-nav
   assert.deepEqual(failures.sort(), ['Label collision','Outside canvas','Route intrusion'].sort());
   // 描けなかった図の理由と元の JSON は、写せるようにドラッグで選べる。
   const original = `Array.from(document.querySelectorAll('pre')).find(e=>{try{return JSON.parse(e.textContent).title==='Label collision'}catch{return false}})`;
-  const span = await evaluate(`(()=>{const pre=${original};pre.scrollIntoView({block:'start'});const r=document.createRange();r.setStart(pre.firstChild,0);r.setEnd(pre.firstChild,12);const b=r.getBoundingClientRect();return {x:Math.round(b.left+1),y:Math.round(b.top+b.height/2),end:Math.round(b.right-1)}})()`);
+  const span = await evaluate(`(()=>{const pre=${original};pre.scrollIntoView({block:'start'});const r=document.createRange();r.setStart(pre.firstChild,0);r.setEnd(pre.firstChild,12);const b=r.getClientRects()[0];return {x:Math.round(b.left+1),y:Math.round(b.top+b.height/2),end:Math.round(b.right-1)}})()`);
   await browser('mouse', 'move', String(span.x), String(span.y)); await browser('mouse', 'down'); await browser('mouse', 'move', String(span.end), String(span.y)); await browser('mouse', 'up');
   assert.ok((await evaluate(`getSelection().toString()`)).length > 0, 'the original JSON of a failed diagram can be selected by dragging');
   const failedFrame = await evaluate(`(()=>{const pre=${original},surface=pre.closest('.part-diagram-surface'),reason=surface.querySelector('.part-failure');return {height:parseFloat(getComputedStyle(surface).height),limit:parseFloat(getComputedStyle(document.documentElement).fontSize)*22.5,scrolls:surface.scrollHeight>surface.clientHeight,inset:reason.getBoundingClientRect().left-surface.getBoundingClientRect().left}})()`);
@@ -267,7 +267,9 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--live-nav
   const setTheme = async name => {
     for (let attempt = 0; attempt < 6; attempt++) {
       if ((await evaluate(`document.querySelector('#btn-theme').title`)).startsWith(`Theme: ${name} `)) return;
+      await browser('click', '#btn-view');
       await browser('click', '#btn-theme');
+      await browser('press', 'Escape');
     }
     throw new Error(`theme ${name} not reached`);
   };
@@ -312,7 +314,7 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--live-nav
   const codeOnly = ['#btn-unified','#btn-split','#btn-wrap','#chip-focus','#chip-sort'];
   const shown = selectors => evaluate(`${JSON.stringify(selectors)}.map(s=>{const e=document.querySelector(s);return !!e && e.getClientRects().length>0})`);
   assert.deepEqual(await shown(codeOnly), codeOnly.map(()=>false), 'the explanation view does not offer the Code-only display controls');
-  assert.deepEqual(await shown(['#btn-theme','#btn-approve','#btn-changes']), [true,true,true], 'the explanation view keeps the theme and the verdict buttons');
+  assert.deepEqual(await shown(['#btn-view','#btn-finish']), [true,true], 'display and verdict menus remain available');
   await browser('find','role','button','click','--name','Code','--exact');
   await wait(`document.body.dataset.reviewView==='code'`);
   assert.deepEqual(await shown(codeOnly), codeOnly.map(()=>true), 'the Code view offers its display controls');
@@ -543,7 +545,7 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--navigati
     assert.equal(restored.explanation.base_display_version,initial.diff_display_version);
     await wait(`document.body.textContent.includes('Explanation for a different display version')`);
     console.log('PASS: actual live process suspend/resume keeps explanation revision/base and displays the new scan mismatch');
-    // 説明の初期表示と Page/Code 往復でも、会話を閉じたまま一つの手渡し操作を使える。
+    // 狭い画面では、見方を切り替えても会話を開いたときだけ渡す操作が出る。
     await stopKemi(running);
     const handSections=[{id:'handoff',title:'Handoff explanation',blocks:[{id:'question',part:{type:'text',body:'Explain before handing'},references:[]}]}];
     await writeFile(join(root,'initial-explanation.json'),JSON.stringify({sections:handSections}));
@@ -551,10 +553,13 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--navigati
     await browser('open',running.url);
     await wait(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Explanation' && e.getAttribute('aria-pressed')==='true')`);
     const visibleHand=`Array.from(document.querySelectorAll('button')).filter(e=>e.textContent.includes('Hand to agent') && e.checkVisibility())`;
-    assert.equal(await evaluate(`${visibleHand}.length`),1,'initial live Explanation has one visible hand control with Conversation closed');
+    assert.equal(await evaluate(`${visibleHand}.length`),0);
     for(const view of ['Page','Explanation','Code','Explanation']) {
       await browser('find','role','button','click','--name',view,...(view==='Code'?[]:['--exact']));
-      assert.equal(await evaluate(`${visibleHand}.length`),1,`${view} has exactly one visible hand control`);
+      assert.equal(await evaluate(`${visibleHand}.length`),0,`${view} leaves the page clear`);
+      await browser('click','#btn-comments');
+      assert.equal(await evaluate(`${visibleHand}.length`),1);
+      await browser('click','#cv-close');
     }
     await selectText(`document.querySelector('[data-explanation-block="question"] .part-markdown p').firstChild`, 0, 7);
     await browser('press','c');
@@ -563,13 +568,14 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--navigati
     await wait(`document.body.textContent.includes('A question to hand from Explanation')`);
     const handId=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint') && name.slice(0,-9)!==id).slice(0,-9);
     const waiting=cli('wait',handId,'--timeout','30');
+    await browser('click','#btn-comments');
     await wait(`${visibleHand}.some(e=>!e.disabled)`);
     await browser('find','role','button','click','--name','Hand to agent');
     const handed=JSON.parse(await waiting).events.filter(e=>e.type==='handed').flatMap(e=>e.comments.map(c=>c.comment));
     assert.equal(handed.length,1);
     assert.equal(handed[0].target_type,'explanation');
     assert.equal(handed[0].body,'A question to hand from Explanation');
-    console.log('PASS: 390px initial live Explanation and Page/Code switches keep one Hand with Conversation closed; real wait receives the explanation comment');
+    console.log('PASS: at 390px all views offer handoff in Conversation; wait receives the explanation comment');
   } finally {
     await close();
     if (running) await stopKemi(running);

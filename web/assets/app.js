@@ -17,7 +17,7 @@ import {
   showCollapsed,
   toggleOriginReason,
 } from "./features/display.js";
-import { applyNarrow, closeDrawer, reserveHandFloatSpace, toggleComments, toggleDrawer } from "./features/narrow.js";
+import { applyNarrow, closeDrawer, toggleComments, toggleDrawer } from "./features/narrow.js";
 import { navigate } from "./features/navigation.js";
 import { setupSidePane } from "./features/side-pane.js";
 import {
@@ -90,7 +90,7 @@ import {
 import { renderConversation } from "./views/conversation.js";
 import { renderNotice } from "./views/file-header.js";
 import { onTreeFocusIn, onTreeKey, renderTree } from "./views/tree.js";
-import { placeNotes, renderHeader, renderUpdateBadge } from "./views/header.js";
+import { renderHeader, renderUpdateBadge } from "./views/header.js";
 import { closeModal, closeOverlay, keepFocusInModal, keyHelpBody, openNotice, runModalAction } from "./views/overlay.js";
 import { dom } from "./dom.js";
 import { currentEntry, displayWrap, state } from "./state.js";
@@ -105,6 +105,10 @@ function handleKey(event) {
     // 送信後は完了画面だけを出す。ファイルの移動や見たの切り替えはしない。
     return;
   }
+  // メニュー内のキー操作で背後のファイルや入力欄を操作しない。Escape はブラウザが処理する。
+  if (document.querySelector(".topbar :popover-open, #rail-hand-note:popover-open")) {
+    return;
+  }
   if (event.key === "Escape") {
     if (!dom.modal.hidden) {
       closeModal();
@@ -112,10 +116,6 @@ function handleKey(event) {
     }
     if (!dom.overlay.hidden && !dom.overlayCard.classList.contains("finish")) {
       closeOverlay();
-      return;
-    }
-    if (dom.viewMenu.matches(":popover-open") || dom.titleSheet.matches(":popover-open")) {
-      // 狭い画面のメニューとシートはブラウザが閉じる。下の入力欄まで閉じない。
       return;
     }
     // 狭い画面のシートは重ねた覆いなので閉じる。広い画面の会話パネルは列なので閉じない。
@@ -276,7 +276,6 @@ async function boot() {
 const narrowQuery = window.matchMedia("(max-width: 719.98px)");
 state.narrow = narrowQuery.matches;
 narrowQuery.addEventListener("change", (event) => applyNarrow(event.matches));
-reserveHandFloatSpace();
 document.addEventListener("keydown", handleKey);
 document.addEventListener("compositionstart", startComposition);
 document.addEventListener("compositionend", endComposition);
@@ -300,11 +299,14 @@ dom.btnWrap.addEventListener("click", () => setWrap(!displayWrap()));
 dom.chipFocus.addEventListener("click", toggleFocusOnly);
 dom.chipSort.addEventListener("click", toggleSortBySize);
 dom.btnTheme.addEventListener("click", stepTheme);
-dom.notes.addEventListener("beforetoggle", placeNotes);
+dom.menuDetails.addEventListener("click", () => {
+  dom.viewMenu.hidePopover();
+  dom.btnMore.focus();
+  dom.titleSheet.showPopover();
+});
 dom.updateBadge.addEventListener("click", () => void live.refreshFromBadge());
 dom.btnHand.addEventListener("click", () => void handToAgent());
 dom.railHand.addEventListener("click", () => void handToAgent());
-dom.handFloat.addEventListener("click", () => void handToAgent());
 dom.btnComments.addEventListener("click", toggleConversation);
 dom.cvRail.addEventListener("click", openConversation);
 dom.cvClose.addEventListener("click", closeConversation);
@@ -319,8 +321,16 @@ dom.cvReplyText.addEventListener("input", keepReplyDraft);
 dom.cvNewer.addEventListener("click", showNewest);
 dom.cvItems.addEventListener("scroll", onConversationScroll);
 dom.cvThreadBody.addEventListener("scroll", onConversationScroll);
-dom.submitApproved.addEventListener("click", () => openConfirm("approved"));
-dom.submitChanges.addEventListener("click", () => openConfirm("changes_requested"));
+for (const [button, verdict] of /** @type {const} */ ([
+  [dom.submitApproved, "approved"],
+  [dom.submitChanges, "changes_requested"],
+])) {
+  button.addEventListener("click", () => {
+    dom.finishMenu.hidePopover();
+    dom.btnFinish.focus();
+    openConfirm(verdict);
+  });
+}
 dom.modalCancel.addEventListener("click", closeModal);
 dom.modalOk.addEventListener("click", runModalAction);
 dom.modal.addEventListener("keydown", keepFocusInModal);

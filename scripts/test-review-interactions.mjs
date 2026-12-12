@@ -53,6 +53,9 @@ try {
 
   // ほかの理由で操作できなくしてある要素は、ダイアログを閉じても操作できなくしたまま残す。
   await evaluate(`document.querySelector('#overlay').inert = true; true`);
+  assert.equal(await evaluate(`document.querySelector('#btn-changes').checkVisibility()`), false);
+  await browser('click', '#btn-finish');
+  assert.equal(await evaluate(`document.querySelector('#btn-approve').checkVisibility() && document.querySelector('#modal').hidden`), true);
   await browser('click', '#btn-changes');
   await wait(`!document.querySelector('#modal').hidden`);
   assert.equal(await evaluate(`document.activeElement?.id`), 'modal-cancel', 'opening the dialog focuses its safe choice');
@@ -63,7 +66,7 @@ try {
   console.log('PASS the confirmation dialog takes the focus and keeps Tab inside it');
   await browser('press', 'Escape');
   await wait(`document.querySelector('#modal').hidden`);
-  assert.equal(await evaluate(`document.activeElement?.id`), 'btn-changes', 'closing the dialog returns the focus to the button that opened it');
+  assert.equal(await evaluate(`document.activeElement?.id`), 'btn-finish', 'closing the dialog returns focus to the visible trigger');
   assert.equal(await evaluate(`Array.from(document.body.children).some(e => e.inert && e.id !== 'overlay')`), false, 'closing the dialog makes the page usable again');
   assert.equal(await evaluate(`document.querySelector('#overlay').inert`), true, 'closing the dialog keeps an element that was already inert');
   await evaluate(`document.querySelector('#overlay').inert = false; true`);
@@ -88,6 +91,7 @@ try {
   assert.ok(helpClose.right < 24 && helpClose.top < 24, `the × sits at the top right (${JSON.stringify(helpClose)})`);
   await browser('click', '#modal-close');
   await wait(`document.querySelector('#modal').hidden`);
+  await browser('click', '#btn-finish');
   await browser('click', '#btn-changes');
   await wait(`!document.querySelector('#modal').hidden`);
   const confirm = await evaluate(`({ok: document.querySelector('#modal-ok').checkVisibility(), back: document.querySelector('#modal-cancel').textContent, focus: document.activeElement?.id})`);
@@ -95,7 +99,7 @@ try {
   uniform(await evaluate(closeOf('#modal-close')), 'confirmation');
   await browser('mouse', 'move', '4', '4'); await browser('mouse', 'down'); await browser('mouse', 'up');
   await wait(`document.querySelector('#modal').hidden`);
-  assert.equal(await evaluate(`document.activeElement?.id`), 'btn-changes', 'the backdrop closes the dialog and returns the focus');
+  assert.equal(await evaluate(`document.activeElement?.id`), 'btn-finish', 'the backdrop closes the dialog and returns the focus');
   if (await evaluate(`document.querySelector('#conversation').dataset.open !== 'true'`)) await browser('click', '#btn-comments');
   await wait(`document.querySelector('#conversation').dataset.open === 'true'`);
   uniform(await evaluate(closeOf('#cv-close')), 'conversation panel');

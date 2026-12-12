@@ -29,7 +29,6 @@ import {
   handedSnapshot,
   waitForSnapshot,
   waitForOption,
-  notRecorded,
   STAGE_SCALE,
   stageScale,
   settled,
@@ -122,6 +121,8 @@ export async function toolsAndTheHintStartTheFirstComment(repository) {
   await withLiveReview({ repository, page: 'tall.html' }, async ({ kemi: tall }) => {
     await browser('open', tall.url);
     await waitFor(`document.querySelector('${livePane} .lv-notice').hidden && ${visible('.lv-tools')}`);
+    await browser('click', '.lv-widths button[data-width="1280"]');
+    await waitFor(`${liveScale} < 1`);
     assert.equal(await evaluate(`document.querySelector('.lv-tools button[aria-pressed="true"]')?.dataset.tool`), 'element');
     await browser('click', '.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1`);
@@ -184,7 +185,7 @@ export async function closingTheComposeBoxRestoresTheFrame(repository) {
 
 /**
  * 会話パネルを畳んだときの渡す案内（R-AGENT-STATE、R-PAGE-COMMENT）: 案内は書く欄を覆わず、コマンドを写せ、場所の×も押せる。
- * 書く欄を閉じると案内は畳んだ帯の位置に戻る。
+ * 書く欄を閉じると案内も閉じる。
  */
 export async function foldedHandNoteLeavesTheComposeControlsClickable(repository) {
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi }) => {
@@ -194,6 +195,8 @@ export async function foldedHandNoteLeavesTheComposeControlsClickable(repository
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]' && !document.querySelector('#rail-hand-note').hidden`);
+    await browser('click', '#rail-hand-info');
+    await waitFor(visible('#rail-hand-note'));
     const layout = await evaluate(`(() => {
       const note = document.querySelector('#rail-hand-note').getBoundingClientRect();
       const compose = document.querySelector('#live-compose').getBoundingClientRect();
@@ -208,8 +211,7 @@ export async function foldedHandNoteLeavesTheComposeControlsClickable(repository
     await waitFor(`document.querySelector('#rail-hand-note .hand-copy').textContent === 'Copied'`);
     await browser('click', '#live-compose .lv-place-remove');
     await waitFor(`${draftNumbers} === '[]' && document.querySelector('#live-compose').hidden`);
-    const after = await evaluate(`document.querySelector('#rail-hand-note').getBoundingClientRect().bottom`);
-    assert.ok(after > layout.noteBottom, 'the note returns to the folded rail position when the compose box closes');
+    assert.equal(await evaluate(visible('#rail-hand-note')), false);
     console.log('PASS 会話を畳んだ案内はコメント欄を覆わず、コマンドを写せ、場所の×も押せる');
   });
 }
@@ -380,7 +382,8 @@ export async function commentImagesKeepTheLayoutOfTheViewport(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px'`);
+    await browser('click', '.lv-widths button[data-width="1280"]');
+    await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px' && document.querySelector('${livePane} .lv-notice').hidden`);
     // 枠の高さが、動いているページの画面の高さ（vh の 100）。
     const height = Number(await evaluate(`document.querySelector('${livePane} .lv-frame').clientHeight`));
     // 青い帯の終わりの少し上から、橙の帯の途中まで。幅は 600px より狭い。
@@ -977,6 +980,10 @@ export async function draftsStayWhileSaving(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
+    await browser('click', '.lv-widths button[data-width="1280"]');
+    await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px'`);
+    await browser('click', '.lv-band .lv-record-now');
+    await waitForSnapshot(kemi, recordedSnapshot(1));
     await browser('click', '.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
@@ -1207,9 +1214,7 @@ export async function placesMakeNoChange(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0' && ${changeList}?.dataset.shifted === '0'`);
     await chooseTool('element');
     await clickInPane(livePane, 100, 150);
@@ -1323,6 +1328,8 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitFor(`document.querySelector('${livePane} .lv-notice').hidden && ${visible('.lv-tools')}`);
+    await browser('click', '.lv-widths button[data-width="1280"]');
+    await waitFor(`${liveScale} < 1`);
     await settled(`${livePane} .lv-frame`);
     // 押す場所はページのスクロールの位置から決まるので、スクロールしたことをページが知らせるのを待つ。
     await nextPageMessage('scroll', () => wheel(6000));

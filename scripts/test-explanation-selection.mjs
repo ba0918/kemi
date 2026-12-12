@@ -236,7 +236,7 @@ try {
   await browser('press','c');
   await wait(`document.activeElement.tagName==='TEXTAREA'`);
   await frames();
-  const narrow=await evaluate(`(()=>{const f=${editor}.getBoundingClientRect(),d=document.querySelector('[aria-label="Explanation"][role="region"]'),r=d.getBoundingClientRect(),hand=document.querySelector('#hand-float-bar').getBoundingClientRect(),v=visualViewport;return {bottom:f.bottom,limit:Math.min(r.bottom,hand.height?hand.top:Infinity,v.offsetTop+v.height),inside:f.left>=v.offsetLeft && f.right<=v.offsetLeft+v.width}})()`);
+  const narrow=await evaluate(`(()=>{const f=${editor}.getBoundingClientRect(),d=document.querySelector('[aria-label="Explanation"][role="region"]'),r=d.getBoundingClientRect(),v=visualViewport;return {bottom:f.bottom,limit:Math.min(r.bottom,v.offsetTop+v.height),inside:f.left>=v.offsetLeft && f.right<=v.offsetLeft+v.width}})()`);
   assert.ok(narrow.inside,'the editor stays inside the viewport at 390px');
   assert.ok(narrow.bottom<=narrow.limit+1,`the editor is not hidden behind the hand bar (${narrow.bottom} / ${narrow.limit})`);
   await browser('find','label','Comment on Selection review','fill','Narrow question');await browser('find','role','button','click','--name','Add comment','--exact');

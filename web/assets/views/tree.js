@@ -2,7 +2,7 @@
 // 左のファイルツリー（グループ見出し、ディレクトリ、ファイルの項目）と、その部分描き。
 
 import { actions } from "../actions.js";
-import { DIR_ICON, FILE_ICON, button, dom, el, focusKeyWithin, restoreFocusKey, svgIcon, textEl } from "../dom.js";
+import { DIR_ICON, button, dom, el, focusKeyWithin, restoreFocusKey, svgIcon, textEl } from "../dom.js";
 import { commentsOf, currentEntry, currentUnit, groupProgressFor, state } from "../state.js";
 import {
   buildTree,
@@ -361,7 +361,6 @@ function treeItem(entry, label, items) {
   const letter = statusLetter(entry.file.status);
   item.append(
     el("span", "chk"),
-    svgIcon(FILE_ICON),
     textEl("span", "fname", label),
   );
   const comments = commentsOf(entry).length;

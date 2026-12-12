@@ -371,6 +371,7 @@ try {
     `re-rendering keeps at most one mouseleave listener on #rendered-doc: ${await evaluate('window.__kemiLeaveListeners')}`,
   );
   console.log('PASS 描画表示を描き直しても、離れたときに + を隠すリスナーは溜まらない');
+  await browser('click', '#btn-finish');
   await browser('click', '#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
   await browser('click', '#modal-ok');

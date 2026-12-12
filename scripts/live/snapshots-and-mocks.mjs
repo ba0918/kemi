@@ -82,25 +82,23 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     await waitForSnapshot(kemi, startSnapshot);
     console.log('PASS 渡す前のレビューで、開始時のスナップショットが既定の比べる相手になる');
 
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await browser('click', '.lv-widths button[data-width="1280"]');
     await waitFor(notRecorded);
     await browser('click', `${refPane} .lv-empty .lv-record`);
     await waitForSnapshot(kemi, recordedSnapshot(1));
     assert.equal(
-      await evaluate(`document.querySelector('${refPane} .lv-frame').style.width === document.querySelector('${livePane} .lv-frame').style.width && document.querySelector('${livePane} .lv-frame').style.width === '390px'`),
+      await evaluate(`document.querySelector('${refPane} .lv-frame').style.width === document.querySelector('${livePane} .lv-frame').style.width && document.querySelector('${livePane} .lv-frame').style.width === '1280px'`),
       true,
     );
-    // 手で取ると比べる相手がその時点に切り替わり、選んだ時点は今の幅で探すので、1280 では記録されていない。
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    // 手で取った時点は 390px では記録されていない。自動に戻すと開始時のものがある。
+    await browser('click', '.lv-widths button[data-width="390"]');
     await waitFor(notRecorded);
     await chooseAuto();
     await waitForSnapshot(kemi, startSnapshot);
-    assert.equal(await evaluate(`document.querySelector('${refPane} .lv-frame').style.width`), '1280px');
+    assert.equal(await evaluate(`document.querySelector('${refPane} .lv-frame').style.width`), '390px');
     console.log('PASS 390 と 1280 で取ってから幅を切り替えると、動いているページと比べる相手が同じ幅で描かれ、無い幅では記録されていない旨と取る操作が出る');
 
     // 画素の比較は 390 で（縮めずに描ける幅）。
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitForSnapshot(kemi, recordedSnapshot(1));
     // スナップショットが描かれたことを、1 段目の SVG の青い円で見る。
     const before = await waitForPixels(`${refPane} .lv-frame`, shots, 'snapshot', [0, 0, 390, 80], isBlue);
     const now = await shot(`${livePane} .lv-frame`, shots, 'live');
@@ -132,9 +130,9 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     const pages = `Array.from(document.querySelectorAll('#page-tree .lv-page')).map((row) => row.dataset.page + ':' + Array.from(row.querySelectorAll('.lv-width-tag')).map((tag) => tag.dataset.width).join(','))`;
     await waitFor(`JSON.stringify(${pages}) === JSON.stringify(['/other.html:1280', '/rich.html:390,1280'])`);
     await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
-    await waitForSnapshot(kemi, startSnapshot, `document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/rich.html'`);
+    await waitForSnapshot(kemi, recordedSnapshot(1), `document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/rich.html'`);
     await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-width-tag[data-width="390"]');
-    await waitForSnapshot(kemi, recordedSnapshot(1), `document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
+    await waitForSnapshot(kemi, startSnapshot, `document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     console.log('PASS スナップショットを持つ 2 つのページがツリーに表示幅と並び、押すとそのページ・その幅に移る');
 
     await postJson(kemi.url, 'api/message', { body: 'please look' });
@@ -157,9 +155,7 @@ export async function snapshotsCarryTheirResources(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
-    await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await browser('click', '.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1));
     const colors = (image) => Object.fromEntries(RESOURCE_BOXES.map(({ name, left, top }) => [name, pixelAt(image, left + 40, top + 40)]));
     const drawn = Object.fromEntries(RESOURCE_BOXES.filter(({ name }) => name !== 'poster').map(({ name, color }) => [name, color]));
@@ -409,7 +405,10 @@ export async function compareModesScaleAndReload(repository) {
     await waitFor(`!${visible('.lv-compare-select')} && !${visible(refPane)}`);
     console.log('PASS 開いた直後は見る対象だけで比べる相手の選択が見えず、並べる・重ねるに切り替えると見え、見る対象だけに戻すと見えない');
 
+    await browser('click', '.lv-widths button[data-width="1280"]');
     await waitFor(`${liveScale} < 1`);
+    await browser('click', '.lv-band .lv-record-now');
+    await waitForSnapshot(kemi, recordedSnapshot(1));
     await browser('click', '.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1 && document.querySelector('${livePane} .lv-viewport').scrollWidth > document.querySelector('${livePane} .lv-viewport').clientWidth`);
     const middle = await evaluate(`(() => { const r = document.querySelector('${livePane} .lv-viewport').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), height: Math.floor(r.height) }; })()`);
@@ -424,7 +423,7 @@ export async function compareModesScaleAndReload(repository) {
     await waitFor(`${liveScale} < 1`);
     console.log('PASS 等倍にすると倍率が 1 と出て、枠の中でスクロールしてページの下端まで見られ、枠に合わせると縮む');
 
-    // 等倍で横と縦にスクロールしたまま重ねても、比べる相手（開始時のスナップショット。ページは変えていない）が重なる。
+    // 等倍で横と縦にスクロールしたまま重ねても、同じ幅で取ったスナップショットが重なる。
     await browser('click', '.lv-zoom button[data-zoom="full"]');
     await chooseCompare('overlay');
     await waitFor(`document.querySelector('${refPane}').dataset.reference === 'snapshot'`);
@@ -467,7 +466,7 @@ export async function referenceNamesHeadingsAndNotices(repository) {
       await postJson(kemi.url, 'api/message', { body });
       await handInThePage(kemi, repository, state);
     }
-    const handed = (await getJson(kemi.url, 'api/snapshots')).snapshots.filter((snapshot) => snapshot.kind === 'handed' && snapshot.width === 1280);
+    const handed = (await getJson(kemi.url, 'api/snapshots')).snapshots.filter((snapshot) => snapshot.kind === 'handed' && snapshot.width === 390);
     assert.equal(handed.length, 2);
     await chooseCompare('side');
     const second = `document.querySelector('.lv-compare-select option[value="${handed[1].id}"]')`;

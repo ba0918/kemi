@@ -23,7 +23,7 @@ import {
   measuringInTheNarrowReferenceSideShowsNothing,
   otherReviewsLoadNoPageFiles,
   pageSurroundingsMatchTheReviewWithoutRepaintingThePage,
-  narrowToolsFloatWithHand,
+  narrowToolsAndConversation,
   narrowPageViewFitsOneRow,
   crossingTheNarrowWidthFollowsTheShownPage,
 } from './live/relay-and-view.mjs';
@@ -118,7 +118,7 @@ const SCENES = [
   foldedHandNoteLeavesTheComposeControlsClickable,
   pageSurroundingsMatchTheReviewWithoutRepaintingThePage,
   narrowPageViewFitsOneRow,
-  narrowToolsFloatWithHand,
+  narrowToolsAndConversation,
   crossingTheNarrowWidthFollowsTheShownPage,
   changeListFollowsThePage,
   changeRowsAreElementsThatLeadToThePage,
