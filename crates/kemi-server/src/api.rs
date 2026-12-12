@@ -46,7 +46,6 @@ use self::rendered::{render_file, repository_image, review_image};
 use self::review_json::{current_explanation_json, review_json};
 use self::snapshot::{SNAPSHOT_BODY_LIMIT, get_snapshot, list_snapshots, take_snapshot};
 use self::submit::submit_api;
-use crate::freeze::start_freeze;
 use crate::session::persist;
 use crate::units::{self, Unavailable};
 use crate::{AppState, Event, Notice, ServerError, stop_with_error};
@@ -430,7 +429,8 @@ async fn review(
     // 起動時の単位を返した後に、もう片方を裏で作り始める（R-UNIT, R-SERVE）。
     units::start_if_waiting(&state);
     // 応答を返した後に、写しの凍結を裏で始める（R-SESSION）。
-    start_freeze(&state);
+    units::start_initial_if_waiting(&state);
+    crate::freeze::start_if_ready(&state);
     Ok(Json(body))
 }
 

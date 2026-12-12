@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use kemi_core::session::{FrozenUnit, SessionCopy};
@@ -17,36 +16,40 @@ pub(crate) struct FreezeInput {
     pub startup_unit: Option<kemi_core::domain::review::GroupBy>,
     pub startup: Arc<kemi_core::domain::review::ReviewMeta>,
     pub other: Option<crate::units::OtherUnit>,
-    pub generation: u128,
     pub token: String,
 }
 
-/// 最初の `api/review` の応答の後に、凍結のタスクを裏で始める（R-SESSION）。
-/// 起動は待たせない。1 度だけ始める。
-pub(crate) fn start_freeze(state: &Arc<AppState>) {
-    // 復元は同じセッションの続きで、写しは既にディスクにある。作り直しても内容は
-    // 同じで、読み直しと再圧縮と書き直しの分だけ払うことになる（R-SESSION）。
-    let Some(sink) = &state.session_sink else {
-        return;
+/// 初回の一覧応答と、もう片方の単位の作成完了のどちらが先でも、両方が
+/// そろった側だけが初回の入力を取り出す。更新後の表示版は使わない。
+pub(crate) fn start_if_ready(state: &Arc<AppState>) {
+    let input = {
+        let mut initial = state
+            .initial_review
+            .lock()
+            .expect("initial review poisoned");
+        if let Some(other) = initial.as_ref().and_then(|input| input.other.as_ref())
+            && matches!(other.state, BuildState::Waiting | BuildState::Building)
+        {
+            return;
+        }
+        initial.take()
     };
-    if !sink.needs_copy() {
-        return;
+    if let Some(input) = input {
+        tokio::spawn(freeze(state.clone(), input));
     }
-    if state.freeze_started.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    crate::units::start_initial_if_waiting(state);
-    let state = state.clone();
-    tokio::spawn(async move { freeze(state).await });
 }
 
-/// 両グループ単位のメタデータと内容がそろったら写しを保存する。そろわない間は待ち、
-/// 読み取りに失敗したら数回試してから復元不可の印を付ける。
-async fn freeze(state: Arc<AppState>) {
+async fn freeze(state: Arc<AppState>, input: FreezeInput) {
     let mut shutdown = state.stopping.shutdown.subscribe();
-    let Some(input) = wait_for_input(&state, &mut shutdown).await else {
+    if *shutdown.borrow() {
         return;
-    };
+    }
+    if let Some(other) = &input.other
+        && let BuildState::Failed(reason) = &other.state
+    {
+        mark_unresumable(&state, reason);
+        return;
+    }
     let last_error = match read_copy(&input, &mut shutdown).await {
         Ok(Some(copy)) => {
             // 読み取りの間に submit の停止が始まっていたら、消したセッションを
@@ -63,63 +66,19 @@ async fn freeze(state: Arc<AppState>) {
         Err(error) => error,
     };
 
-    if *shutdown.borrow() {
-        return;
-    }
-    if let Some(sink) = &state.session_sink {
-        let _gate = state.persist.lock().expect("persist poisoned");
-        let reason = format!("cannot read the review contents: {last_error}");
-        if let Err(error) = sink.mark_unresumable(&reason) {
-            state.notices.notify(Notice::SessionNotSaved(error));
-        }
-    }
+    mark_unresumable(
+        &state,
+        &format!("cannot read the review contents: {last_error}"),
+    );
 }
 
-/// 凍結の入力（初回の両方の単位）がそろうまで待つ。止まるか凍結できないなら None。
-async fn wait_for_input(
-    state: &AppState,
-    shutdown: &mut tokio::sync::watch::Receiver<bool>,
-) -> Option<FreezeInput> {
-    loop {
-        if *shutdown.borrow() {
-            state
-                .initial_review
-                .lock()
-                .expect("initial review poisoned")
-                .take();
-            return None;
-        }
-        let failed = {
-            let mut initial = state
-                .initial_review
-                .lock()
-                .expect("initial review poisoned");
-            let input = initial.as_ref()?;
-            match input.other.as_ref().map(|other| &other.state) {
-                None | Some(BuildState::Ready(_)) => return initial.take(),
-                Some(BuildState::Failed(reason)) => Some(reason.clone()),
-                Some(BuildState::Waiting | BuildState::Building) => None,
-            }
-        };
-        if let Some(reason) = failed {
-            state
-                .initial_review
-                .lock()
-                .expect("initial review poisoned")
-                .take();
-            let _gate = state.persist.lock().expect("persist poisoned");
-            if let Some(sink) = &state.session_sink
-                && let Err(error) = sink.mark_unresumable(&reason)
-            {
-                state.notices.notify(Notice::SessionNotSaved(error));
-            }
-            return None;
-        }
-        // 現在版の他方の単位を待つと、更新後のメタデータを初回写しに混ぜることになる。
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(50)) => {}
-            _ = shutdown.changed() => {state.initial_review.lock().expect("initial review poisoned").take();return None;},
-        }
+fn mark_unresumable(state: &AppState, reason: &str) {
+    let _gate = state.persist.lock().expect("persist poisoned");
+    if !*state.stopping.shutdown.borrow()
+        && let Some(sink) = &state.session_sink
+        && let Err(error) = sink.mark_unresumable(reason)
+    {
+        state.notices.notify(Notice::SessionNotSaved(error));
     }
 }
 

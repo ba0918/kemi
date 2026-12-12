@@ -301,10 +301,14 @@ async fn unit_background_first_review_does_not_wait_for_the_other_unit() {
 async fn unit_failure_keeps_review_and_retries() {
     let (repo, base) = range_repo();
     let fail = Arc::new(AtomicBool::new(true));
-    let server = TestServer::start_source(Arc::new(UnitFailureSource {
-        inner: Arc::new(range_source(&repo, &base, "HEAD", GroupBy::File)),
-        fail: fail.clone(),
-    }))
+    let sink = Arc::new(RecordingSink::default());
+    let server = TestServer::start_with_session(
+        Arc::new(UnitFailureSource {
+            inner: Arc::new(range_source(&repo, &base, "HEAD", GroupBy::File)),
+            fail: fail.clone(),
+        }),
+        sink.clone(),
+    )
     .await;
 
     let review = server.get_json("api/review").await;
@@ -312,6 +316,14 @@ async fn unit_failure_keeps_review_and_retries() {
 
     let reason = failed["units"][1]["error"].as_str().unwrap();
     assert!(!reason.is_empty());
+    let reasons = eventually(
+        "the incomplete initial copy being marked unresumable",
+        async || sink.unusable.lock().unwrap().clone(),
+        |reasons| !reasons.is_empty(),
+    )
+    .await;
+    assert_eq!(reasons, [reason]);
+    assert!(sink.copies.lock().unwrap().is_empty());
     let file_id = review["groups"][0]["files"][0]["id"].as_str().unwrap();
     let file = http()
         .get(format!("{}api/file/{file_id}", server.url))

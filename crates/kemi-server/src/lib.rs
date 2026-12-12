@@ -463,8 +463,6 @@ pub(crate) struct AppState {
     pub events: broadcast::Sender<Event>,
     pub(crate) agent: AgentChannel,
     pub(crate) stopping: Stopping,
-    /// 凍結のタスクを 1 度だけ始めるための印（R-SESSION）。
-    pub freeze_started: std::sync::atomic::AtomicBool,
     /// `--live` の中継の情報。トークンの URL で cookie を入れ、`api/review` に添える。
     pub live: Option<Arc<live::LiveInfo>>,
     pub(crate) clock: Clock,

@@ -212,7 +212,6 @@ fn initial_session_state(
             startup_unit: review_state.startup_unit,
             startup: review_state.startup.clone(),
             other: review_state.other.clone(),
-            generation,
             token: display.current,
         });
     Ok(InitialSessionState {
@@ -288,7 +287,6 @@ async fn run_servers(
             stop: Mutex::new(None),
             submit_state: Mutex::new(SubmitState::Open),
         },
-        freeze_started: std::sync::atomic::AtomicBool::new(false),
         live: live.as_ref().map(|(_, info, _)| info.clone()),
         clock: params.clock,
     });

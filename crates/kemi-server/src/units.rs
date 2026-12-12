@@ -115,7 +115,7 @@ impl ReviewState {
 
 /// 最初の api/review の後に、もう片方の単位を作り始める。既に始めていれば何もしない。
 pub(crate) fn start_if_waiting(state: &Arc<AppState>) {
-    let generation = {
+    let (generation, source) = {
         let mut review = state.review.write().expect("review lock poisoned");
         let Some(other) = review.other.as_mut() else {
             return;
@@ -124,17 +124,18 @@ pub(crate) fn start_if_waiting(state: &Arc<AppState>) {
             return;
         }
         other.state = BuildState::Building;
-        other.generation
+        // 別の一覧要求が初回の単位も作り始めないよう、両方を更新してからロックを放す。
+        with_initial_other(state, other.generation, |initial| {
+            initial.state = BuildState::Building
+        });
+        (other.generation, state.sources.current())
     };
-    with_initial_other(state, generation, |other| {
-        other.state = BuildState::Building
-    });
-    spawn_build(state.clone(), state.sources.current(), generation);
+    spawn_build(state.clone(), source, generation);
 }
 
 /// 失敗した単位を作り直す。失敗していなければ false。
 pub(crate) fn retry(state: &Arc<AppState>, unit: GroupBy) -> bool {
-    let generation = {
+    let (generation, source) = {
         let mut review = state.review.write().expect("review lock poisoned");
         let Some(other) = review.other.as_mut() else {
             return false;
@@ -143,10 +144,10 @@ pub(crate) fn retry(state: &Arc<AppState>, unit: GroupBy) -> bool {
             return false;
         }
         other.state = BuildState::Building;
-        other.generation
+        (other.generation, state.sources.current())
     };
     let _ = state.events.send(Event::Unit);
-    spawn_build(state.clone(), state.sources.current(), generation);
+    spawn_build(state.clone(), source, generation);
     true
 }
 
@@ -159,9 +160,6 @@ fn spawn_build(state: Arc<AppState>, source: Arc<dyn ReviewSource>, generation: 
                 None => return,
             }
         };
-        with_initial_other(&state, generation, |other| {
-            other.state = BuildState::Building
-        });
         let result = tokio::task::spawn_blocking(move || source.review_unit(unit)).await;
         let _gate = state.persist.lock().expect("persist poisoned");
         if *state.stopping.shutdown.borrow() {
@@ -178,6 +176,7 @@ fn spawn_build(state: Arc<AppState>, source: Arc<dyn ReviewSource>, generation: 
             Err(error) => BuildState::Failed(error.to_string()),
         };
         with_initial_other(&state, generation, |other| other.state = built.clone());
+        crate::freeze::start_if_ready(&state);
         {
             let mut review = state.review.write().expect("review lock poisoned");
             let Some(other) = review.other.as_mut() else {
@@ -204,7 +203,7 @@ pub(crate) fn start_initial_if_waiting(state: &Arc<AppState>) {
                 .filter(|other| matches!(other.state, BuildState::Waiting))
                 .map(|other| {
                     other.state = BuildState::Building;
-                    (initial.source.clone(), initial.generation)
+                    (initial.source.clone(), other.generation)
                 })
         })
     };
@@ -298,8 +297,8 @@ fn with_initial_other(state: &AppState, generation: u128, change: impl FnOnce(&m
         .lock()
         .expect("initial review poisoned");
     if let Some(initial) = initial.as_mut()
-        && initial.generation == generation
         && let Some(other) = initial.other.as_mut()
+        && other.generation == generation
     {
         change(other);
     }
