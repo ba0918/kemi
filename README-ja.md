@@ -1,4 +1,4 @@
-# kemi
+# ![kemi](web/assets/kemi-logo.svg)
 
 [English](README.md) | 日本語
 

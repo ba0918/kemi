@@ -201,16 +201,12 @@ button:disabled {
 
 .brand {
   flex-shrink: 0;
-  font-weight: 850;
-  letter-spacing: -1px;
-  white-space: nowrap;
-  background: none;
-  border: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 20px;
-  padding: 0;
+}
+
+.brand img {
+  display: block;
+  width: auto;
+  height: 26px;
 }
 
 .meta {
@@ -2827,17 +2823,6 @@ ul.files ul {
   font-weight: 600;
   border-radius: 7px;
 }
-.brand:before {
-  content: "≋";
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  color: var(--ai-ink);
-  background: var(--accent);
-  font: 700 18px monospace;
-  border-radius: 7px;
-}
 .desk-title {
   white-space: nowrap;
   font-size: 14px;
@@ -3053,7 +3038,6 @@ body:not([data-review-view="code"]) #nav {
   .topbar .lv-top-agent {
     display: none;
   }
-  .brand:before,
   #review-views svg,
   .progress .bar {
     display: none;
@@ -3106,9 +3090,7 @@ body:not([data-review-view="code"]) #nav {
     gap: 6px;
   }
   .brand {
-    order: 0;
     margin-right: auto;
-    font-size: 18px;
   }
   #btn-view {
     display: none;
@@ -3427,9 +3409,6 @@ body:not([data-review-view="code"]) #nav {
   .topbar {
     padding: 6px;
     gap: 4px;
-  }
-  .brand {
-    font-size: 16px;
   }
   #btn-comments,
   #btn-tree,

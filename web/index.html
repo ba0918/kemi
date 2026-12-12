@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>kemi</title>
+    <link rel="icon" type="image/svg+xml" href="assets/kemi-mark.svg" />
     <link rel="stylesheet" href="assets/parts.css" />
     <link rel="stylesheet" href="assets/explanation.css" />
     <link rel="stylesheet" href="assets/style.css" />
@@ -55,7 +56,10 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">kemi</div>
+      <picture class="brand">
+        <source media="(max-width: 970px)" srcset="assets/kemi-mark.svg" />
+        <img src="assets/kemi-logo.svg" alt="kemi" />
+      </picture>
       <b class="desk-title" id="review-title"></b>
       <button
         class="iconbtn narrow-only"
