@@ -1,6 +1,10 @@
 //! 保存形式の DTO と旧版の読み替え、写しの符号化（R-SESSION）。ドメイン型に serde を付けず、保存形式の変更をここに閉じ込める。
 
+mod channel;
 mod legacy;
+mod payload;
+
+pub(super) use payload::{decode_copy, encode_copy};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,13 +13,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{
-    CopyStatus, FrozenUnit, SessionCopy, SessionInfo, SessionMode, SessionState, encoding,
-    validate_additional,
-};
-use crate::domain::agent::{
-    AgentEvent, Channel, Handed, HandedComment, HandedReply, ReplyRef, Unhanded,
-};
+use super::{CopyStatus, SessionInfo, SessionMode, SessionState, validate_additional};
+use crate::domain::agent::{AgentEvent, HandedComment};
 use crate::domain::conversation_content::ConversationContent;
 use crate::domain::display_version::{DisplayVersions, known_generation};
 use crate::domain::explanation::{ExplanationHistory, canonical_size, nullable, validate_version};
@@ -23,10 +22,10 @@ use crate::domain::live::LivePage;
 use crate::domain::parts::Part;
 use crate::domain::parts_validation::validate_parts;
 use crate::domain::review::{
-    Approval, Author, Comment, CommentTarget, ExplanationTarget, FileEntry, FileTarget, Group,
-    GroupBy, Message, PageTarget, Place, PlaceElement, PlaceKind, Point, Rect, Reply, ReviewMeta,
-    Side, Status, Suggestion,
+    Author, Comment, CommentTarget, ExplanationTarget, FileTarget, Message, PageTarget, Place,
+    PlaceElement, PlaceKind, Point, Rect, Reply, Side, Suggestion,
 };
+use channel::{ChannelDto, EventDto};
 
 pub fn additional_saved_size(state: &SessionState) -> usize {
     fn saved_bytes(value: impl Serialize) -> usize {
@@ -179,51 +178,6 @@ struct PostDto {
     parts: Option<Vec<Part>>,
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct ChannelDto {
-    called: bool,
-    handed_comments: Vec<String>,
-    unhanded: UnhandedDto,
-    events: Vec<EventDto>,
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct UnhandedDto {
-    comments: Vec<String>,
-    replies: Vec<ReplyRefDto>,
-    messages: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ReplyRefDto {
-    comment_id: String,
-    reply_id: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum EventDto {
-    Handed {
-        comments: Vec<HandedCommentDto>,
-        replies: Vec<HandedReplyDto>,
-        messages: Vec<PostDto>,
-    },
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "change", rename_all = "snake_case")]
-enum HandedCommentDto {
-    Added { comment: CommentDto },
-    Edited { comment: CommentDto },
-    Deleted { id: String },
-}
-
-#[derive(Serialize, Deserialize)]
-struct HandedReplyDto {
-    comment_id: String,
-    reply: PostDto,
-}
-
 /// 写しの状態だけ。「使える」写しの中身は `<id>.payload` にある。
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -231,61 +185,6 @@ enum CopyMetaDto {
     Pending,
     Unusable { reason: String },
     Ready,
-}
-
-/// `<id>.payload` の前半（JSON）。凍結したレビューのメタデータ。
-#[derive(Serialize, Deserialize)]
-struct CopyDto {
-    startup_unit: Option<String>,
-    units: Vec<UnitDto>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct UnitDto {
-    unit: Option<String>,
-    review: ReviewDto,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ReviewDto {
-    title: String,
-    subtitle: String,
-    meta: Value,
-    groups: Vec<GroupDto>,
-    approval: Vec<ApprovalDto>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct GroupDto {
-    id: String,
-    title: String,
-    why: String,
-    watch: String,
-    files: Vec<FileDto>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct FileDto {
-    id: String,
-    group_id: String,
-    path: String,
-    old_path: Option<String>,
-    status: String,
-    add: u32,
-    del: u32,
-    binary: bool,
-    old_size: u64,
-    new_size: u64,
-    focus: bool,
-    note: String,
-    noise: bool,
-    content_skipped: bool,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ApprovalDto {
-    path: String,
-    identity: String,
 }
 
 /// ファイルへのコメントはファイルの位置の項目を持ち、ページへのコメントはそれらを持たずに
@@ -651,127 +550,6 @@ impl PostDto {
     }
 }
 
-impl From<&Channel> for ChannelDto {
-    fn from(channel: &Channel) -> Self {
-        ChannelDto {
-            called: channel.called,
-            handed_comments: channel.handed_comments.clone(),
-            unhanded: UnhandedDto {
-                comments: channel.unhanded.comments.clone(),
-                replies: channel
-                    .unhanded
-                    .replies
-                    .iter()
-                    .map(|reference| ReplyRefDto {
-                        comment_id: reference.comment_id.clone(),
-                        reply_id: reference.reply_id.clone(),
-                    })
-                    .collect(),
-                messages: channel.unhanded.messages.clone(),
-            },
-            events: channel.events.iter().map(EventDto::from).collect(),
-        }
-    }
-}
-
-impl ChannelDto {
-    fn into_channel(self) -> Result<Channel, String> {
-        Ok(Channel {
-            called: self.called,
-            handed_comments: self.handed_comments,
-            unhanded: Unhanded {
-                comments: self.unhanded.comments,
-                replies: self
-                    .unhanded
-                    .replies
-                    .into_iter()
-                    .map(|reference| ReplyRef {
-                        comment_id: reference.comment_id,
-                        reply_id: reference.reply_id,
-                    })
-                    .collect(),
-                messages: self.unhanded.messages,
-            },
-            events: self
-                .events
-                .into_iter()
-                .map(EventDto::into_event)
-                .collect::<Result<Vec<_>, String>>()?,
-        })
-    }
-}
-
-impl From<&AgentEvent> for EventDto {
-    fn from(event: &AgentEvent) -> Self {
-        match event {
-            AgentEvent::Handed(handed) => EventDto::Handed {
-                comments: handed
-                    .comments
-                    .iter()
-                    .map(|change| match change {
-                        HandedComment::Added(comment) => HandedCommentDto::Added {
-                            comment: CommentDto::from(comment),
-                        },
-                        HandedComment::Edited(comment) => HandedCommentDto::Edited {
-                            comment: CommentDto::from(comment),
-                        },
-                        HandedComment::Deleted(id) => HandedCommentDto::Deleted { id: id.clone() },
-                    })
-                    .collect(),
-                replies: handed
-                    .replies
-                    .iter()
-                    .map(|handed| HandedReplyDto {
-                        comment_id: handed.comment_id.clone(),
-                        reply: PostDto::from(&handed.reply),
-                    })
-                    .collect(),
-                messages: handed.messages.iter().map(PostDto::from).collect(),
-            },
-        }
-    }
-}
-
-impl EventDto {
-    fn into_event(self) -> Result<AgentEvent, String> {
-        match self {
-            EventDto::Handed {
-                comments,
-                replies,
-                messages,
-            } => Ok(AgentEvent::Handed(Handed {
-                comments: comments
-                    .into_iter()
-                    .map(|change| {
-                        Ok(match change {
-                            HandedCommentDto::Added { comment } => {
-                                HandedComment::Added(comment.into_comment()?)
-                            }
-                            HandedCommentDto::Edited { comment } => {
-                                HandedComment::Edited(comment.into_comment()?)
-                            }
-                            HandedCommentDto::Deleted { id } => HandedComment::Deleted(id),
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?,
-                replies: replies
-                    .into_iter()
-                    .map(|handed| {
-                        Ok(HandedReply {
-                            comment_id: handed.comment_id,
-                            reply: handed.reply.into_reply()?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()?,
-                messages: messages
-                    .into_iter()
-                    .map(PostDto::into_message)
-                    .collect::<Result<Vec<_>, String>>()?,
-            })),
-        }
-    }
-}
-
 impl From<&Comment> for CommentDto {
     fn from(comment: &Comment) -> Self {
         let mut dto = CommentDto {
@@ -948,158 +726,6 @@ impl CommentPageDto {
     }
 }
 
-impl From<&ReviewMeta> for ReviewDto {
-    fn from(review: &ReviewMeta) -> Self {
-        ReviewDto {
-            title: review.title.clone(),
-            subtitle: review.subtitle.clone(),
-            meta: review.meta.clone(),
-            groups: review
-                .groups
-                .iter()
-                .map(|group| GroupDto {
-                    id: group.id.clone(),
-                    title: group.title.clone(),
-                    why: group.why.clone(),
-                    watch: group.watch.clone(),
-                    files: group
-                        .files
-                        .iter()
-                        .map(|file| FileDto {
-                            id: file.id.clone(),
-                            group_id: file.group_id.clone(),
-                            path: file.path.clone(),
-                            old_path: file.old_path.clone(),
-                            status: file.status.as_str().to_string(),
-                            add: file.add,
-                            del: file.del,
-                            binary: file.binary,
-                            old_size: file.old_size,
-                            new_size: file.new_size,
-                            focus: file.focus,
-                            note: file.note.clone(),
-                            noise: file.noise,
-                            content_skipped: file.content_skipped,
-                        })
-                        .collect(),
-                })
-                .collect(),
-            approval: review
-                .approval
-                .iter()
-                .map(|approval| ApprovalDto {
-                    path: approval.path.clone(),
-                    identity: approval.identity.clone(),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl ReviewDto {
-    fn into_parts(self) -> Result<ReviewMeta, String> {
-        Ok(ReviewMeta {
-            title: self.title,
-            subtitle: self.subtitle,
-            meta: self.meta,
-            groups: self
-                .groups
-                .into_iter()
-                .map(|group| {
-                    Ok(Group {
-                        id: group.id,
-                        title: group.title,
-                        why: group.why,
-                        watch: group.watch,
-                        files: group
-                            .files
-                            .into_iter()
-                            .map(FileDto::into_entry)
-                            .collect::<Result<Vec<_>, String>>()?,
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()?,
-            approval: self
-                .approval
-                .into_iter()
-                .map(|approval| Approval {
-                    path: approval.path,
-                    identity: approval.identity,
-                })
-                .collect(),
-        })
-    }
-}
-
-impl FileDto {
-    fn into_entry(self) -> Result<FileEntry, String> {
-        let status = Status::parse(&self.status)
-            .ok_or_else(|| format!("unknown status: {}", self.status))?;
-        Ok(FileEntry {
-            id: self.id,
-            group_id: self.group_id,
-            path: self.path,
-            old_path: self.old_path,
-            status,
-            add: self.add,
-            del: self.del,
-            binary: self.binary,
-            old_size: self.old_size,
-            new_size: self.new_size,
-            focus: self.focus,
-            note: self.note,
-            noise: self.noise,
-            content_skipped: self.content_skipped,
-        })
-    }
-}
-
-/// 写しを `<id>.payload` の中身（圧縮前）にする。
-pub(super) fn encode_copy(copy: &SessionCopy) -> Result<Vec<u8>, String> {
-    let meta = CopyDto {
-        startup_unit: copy.startup_unit.map(GroupBy::as_str).map(str::to_string),
-        units: copy
-            .units
-            .iter()
-            .map(|frozen| UnitDto {
-                unit: frozen.unit.map(GroupBy::as_str).map(str::to_string),
-                review: ReviewDto::from(&frozen.review),
-            })
-            .collect(),
-    };
-    let meta = serde_json::to_vec(&meta).map_err(|error| error.to_string())?;
-    let mut body = Vec::new();
-    encoding::push_copy_meta(&mut body, &meta);
-    encoding::encode_contents_into(&mut body, &copy.contents);
-    Ok(body)
-}
-
-/// `encode_copy` の逆。
-pub(super) fn decode_copy(bytes: &[u8]) -> Result<SessionCopy, String> {
-    let (meta, contents) = encoding::decode_copy_body(bytes).map_err(|error| error.to_string())?;
-    let meta: CopyDto = serde_json::from_slice(meta).map_err(|error| error.to_string())?;
-    let contents = encoding::decode_contents(contents).map_err(|error| error.to_string())?;
-    Ok(SessionCopy {
-        startup_unit: parse_unit(meta.startup_unit)?,
-        units: meta
-            .units
-            .into_iter()
-            .map(|unit| {
-                Ok(FrozenUnit {
-                    unit: parse_unit(unit.unit)?,
-                    review: unit.review.into_parts()?,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?,
-        contents,
-    })
-}
-
-fn parse_unit(unit: Option<String>) -> Result<Option<GroupBy>, String> {
-    unit.map(|unit| GroupBy::parse(&unit).ok_or_else(|| format!("unknown group unit: {unit}")))
-        .transpose()
-}
-
 impl MetaDto<'_> {
     /// `<id>.session` の meta を、セッション形式の版に合わせて読む。読み手のある版は
     /// `encoding::is_readable` が決め、ここに来るのはその版だけ。
@@ -1168,7 +794,7 @@ mod tests {
         let bytes = serde_json::to_vec(&MetaDto::from_parts(&info, &state, &CopyStatus::Pending))
             .expect("serializable session");
         let saved: MetaDto<'static> =
-            MetaDto::decode(encoding::VERSION, &bytes).expect("read saved session");
+            MetaDto::decode(crate::session::encoding::VERSION, &bytes).expect("read saved session");
         drop(bytes);
         let (restored_info, restored_state, _) = saved.into_parts().expect("restore saved session");
         assert_eq!(restored_info, info);
