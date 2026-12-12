@@ -11,6 +11,7 @@ mod json;
 mod mock;
 mod parts;
 mod rendered;
+mod review_json;
 mod snapshot;
 mod submit;
 
@@ -27,9 +28,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use kemi_core::domain::content;
-use kemi_core::domain::explanation::ExplanationHistory;
 use kemi_core::domain::origin::Unknown;
-use kemi_core::domain::review::{FileEntry, GroupBy, ReviewMeta, Side};
+use kemi_core::domain::review::{FileEntry, GroupBy, Side};
 use kemi_core::source::{FileOrigin, ReviewSource, SourceError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,13 +41,13 @@ pub(crate) use self::channel::start_status_ticker;
 use self::channel::{agent_json, hand_api, message_api};
 use self::comments::comment_api;
 use self::file::file_api;
-use self::json::{page_comment_json, page_message_json};
 use self::mock::{assign_mock, list_mock_files, list_mocks, mock_file};
 use self::rendered::{render_file, repository_image, review_image};
+use self::review_json::{current_explanation_json, review_json};
 use self::snapshot::{SNAPSHOT_BODY_LIMIT, get_snapshot, list_snapshots, take_snapshot};
 use self::submit::submit_api;
 use crate::freeze::start_freeze;
-use crate::session::{Session, persist};
+use crate::session::persist;
 use crate::units::{self, Unavailable};
 use crate::{AppState, Event, Notice, ServerError, stop_with_error};
 
@@ -401,25 +401,7 @@ async fn review(
             Unavailable::NotReady => ApiError::conflict("that unit is not ready yet"),
         })?;
         let session = state.session.lock().expect("session poisoned");
-        let mut body = review_json(meta.as_ref(), &session);
-        let source = state.sources.current();
-        for (group, output) in meta.groups.iter().zip(
-            body["groups"]
-                .as_array_mut()
-                .expect("review groups are arrays"),
-        ) {
-            for (file, output) in group.files.iter().zip(
-                output["files"]
-                    .as_array_mut()
-                    .expect("review files are arrays"),
-            ) {
-                let known = crate::explanation::entry_reference_metadata(file, source.as_ref());
-                output["old_present"] = json!(known.old_present);
-                output["new_present"] = json!(known.new_present);
-                output["old_lines"] = json!(known.old_lines);
-                output["new_lines"] = json!(known.new_lines);
-            }
-        }
+        let mut body = review_json(&meta, &session, state.sources.current().as_ref());
         body["unit"] = json!(shown.map(GroupBy::as_str));
         body["units"] = review.units_json();
         body["diff_display_version"] = if review.code_error.is_some() {
@@ -475,58 +457,6 @@ pub(super) fn ensure_display_persisted(state: &AppState) -> Result<(), ApiError>
         .display_ready
         .store(true, std::sync::atomic::Ordering::SeqCst);
     Ok(())
-}
-
-/// 画面に渡す説明。画面が読むのは今の版だけで、古い版は `api/explanation?revision=` で
-/// 取りに来る。履歴の全版（最大 8 MB）を、一覧を取り直すたびに送らない。
-fn current_explanation_json(history: Option<&ExplanationHistory>) -> Value {
-    history.map_or(Value::Null, |history| {
-        json!({
-            "current_revision": history.current_revision,
-            "versions": history.current().into_iter().collect::<Vec<_>>(),
-        })
-    })
-}
-
-fn review_json(review: &ReviewMeta, session: &Session) -> Value {
-    json!({
-        "kemi": 1,
-        "title": review.title,
-        "subtitle": review.subtitle,
-        "meta": review.meta,
-        "approval": review.approval.iter().map(|approval| json!({
-            "path": approval.path,
-            "identity": approval.identity,
-        })).collect::<Vec<_>>(),
-        "groups": review.groups.iter().map(|group| json!({
-            "id": group.id,
-            "title": group.title,
-            "why": group.why,
-            "watch": group.watch,
-            "files": group.files.iter().map(|file| json!({
-                "id": file.id,
-                "path": file.path,
-                "old_path": file.old_path,
-                "status": file.status.as_str(),
-                "add": file.add,
-                "del": file.del,
-                "binary": file.binary,
-                "old_size": file.old_size,
-                "new_size": file.new_size,
-                "focus": file.focus,
-                "note": file.note,
-                "noise": file.noise,
-                "seen": session.state.seen.contains(&file.id),
-                "collapsed": session.state
-                    .collapsed
-                    .get(&file.id)
-                    .copied()
-                    .unwrap_or(file.noise),
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-        "comments": session.state.comments.iter().map(page_comment_json).collect::<Vec<_>>(),
-        "messages": session.state.messages.iter().map(page_message_json).collect::<Vec<_>>(),
-    })
 }
 
 #[derive(Debug, Deserialize)]
