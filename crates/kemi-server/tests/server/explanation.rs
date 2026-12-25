@@ -1771,3 +1771,57 @@ async fn the_current_lines_of_a_reference_are_read_by_file_id_and_refused_with_a
         assert!(response.text().await.unwrap().contains(reason), "{query}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_untracked_file_edited_on_disk_before_refresh_is_judged_by_the_bytes_read_at_receipt() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit("base");
+    repo.write("u.txt", "1\n2\n3\n4\n5\n");
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = AgentServer::start_with(source).await;
+    let context = agent_context(&server).await;
+    let entry = context["references"]["code"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"] == "u.txt")
+        .unwrap()
+        .clone();
+    assert_eq!(entry["new_lines"], 5, "{entry}");
+    let part = json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":entry["group_id"],"path":"u.txt","side":"new","start_line":1,"end_line":5}});
+    let comment = server.page.add_comment_with_body(1, "question").await;
+    for (bytes, reason) in [
+        (
+            b"1\n2\n".to_vec(),
+            "line range is outside this display version",
+        ),
+        (
+            b"\0\x01binary".to_vec(),
+            "line count is unknown for this display version",
+        ),
+    ] {
+        std::fs::write(repo.path.join("u.txt"), bytes).unwrap();
+        let (status, body) = explain_at(
+            &server,
+            0,
+            &context["diff_display_version"],
+            sections_with(vec![part.clone()], json!([])),
+        )
+        .await;
+        assert_eq!(status, 400, "{body}");
+        assert!(
+            body.contains(&format!("blocks[0].part.reference: {reason}")),
+            "{body}"
+        );
+        let (status, body) = server
+            .reply(json!([{"type":"reply","comment_id":comment["id"],"parts":[part.clone()]}]))
+            .await;
+        assert_eq!(status, 400, "{body}");
+        assert!(
+            body.to_string()
+                .contains(&format!("parts[0].reference: {reason}")),
+            "{body}"
+        );
+    }
+}

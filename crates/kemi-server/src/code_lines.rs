@@ -166,16 +166,17 @@ pub(crate) fn confirm(
                 (Side::Old, &mut entry.old_lines),
                 (Side::New, &mut entry.new_lines),
             ] {
+                // 読んだ側は、覚えていた行数ではなく、いま読んだ内容の行数で確かめる。ディスクから
+                // 読むエントリは、表示を更新する前に書き換わっていることがある。
                 match reads.get(&(target.file_id.clone(), side)) {
-                    Some(Ok(Some(bytes))) if lines.is_none() => {
-                        *lines = line_count(bytes);
-                    }
+                    Some(Ok(Some(bytes))) => *lines = line_count(bytes),
+                    Some(Ok(None)) => *lines = None,
                     Some(Err(())) => unreadable.push((
                         target.entry.unit,
                         target.entry.group_id.clone(),
                         target.entry.path.clone(),
                     )),
-                    Some(Ok(_)) | None => {}
+                    None => {}
                 }
             }
             entry
