@@ -2,7 +2,7 @@
 // 図の要素から開くコードの面と、右の列のタブ（R-EXPLANATION-CODE-PANEL）。面と会話パネルは同じ列を交代で使う。
 import { dom } from "../dom.js";
 import { codePanelShown, state } from "../state.js";
-import { elementStep, referencedElements } from "../element-references.js";
+import { elementStep, ownEntry, referencedElements, referencesOf } from "../element-references.js";
 import { lineReferenceView } from "./excerpt.js";
 import { markCurrentElement } from "./diagrams/elements.js";
 
@@ -55,8 +55,8 @@ export function renderCodePanel() {
   dom.cpPos.textContent = `${step.position} / ${step.total}`;
   dom.cpPrev.disabled = step.previous === null;
   dom.cpNext.disabled = step.next === null;
-  const references = /** @type {import('../content-types.js').WithElementReferences} */ (part).element_references?.[id] ?? [];
-  const saved = panel.lines?.elements?.[id] ?? [];
+  const references = referencesOf(part, id);
+  const saved = ownEntry(panel.lines?.elements, id) ?? [];
   dom.cpCards.replaceChildren(
     ...references.map((reference, index) =>
       lineReferenceView(reference, saved[index] ?? [], { className: "cp-card", fold: false }),

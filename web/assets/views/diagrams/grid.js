@@ -4,7 +4,7 @@ import { el, textEl } from '../../dom.js';
 import { svgElement, textMetrics } from '../../diagrams/explanation-svg.js';
 import { labelBesideSegment } from '../../diagrams/explanation-collision.js';
 import { diagramCommentButton, diagramTitle } from './viewport.js';
-import { elementMark } from '../../element-references.js';
+import { elementMark, referencesOf } from '../../element-references.js';
 import { linkGridNode } from './elements.js';
 
 /**
@@ -17,7 +17,6 @@ export function gridView(part, options = {}) {
   const host = el('section', 'part-grid');
   const head = el('div', 'part-diagram-head');
   head.append(diagramTitle(part));
-  const references = part.element_references ?? {};
   if (options.comment) {
     const controls = el('div', 'part-diagram-controls');
     controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', `${part.title} view tools`);
@@ -53,7 +52,7 @@ export function gridView(part, options = {}) {
         if (whole.length > 3) {
           let tail = cut[2]; while (tail && metrics.width(`${tail}…`) > 134) tail = [...tail].slice(0, -1).join(''); cut[2] = `${tail}…`;
         }
-        const count = references[id]?.length ?? 0;
+        const count = referencesOf(part, id).length;
         const mark = count > 0 ? elementMark(count) : null;
         let shortened = whole.length > cut.length;
         if (mark) {

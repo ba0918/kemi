@@ -56,3 +56,27 @@ test('marks are added after the labels of referenced elements only and the input
   const markedSequence = withElementMarks(sequence);
   assert.deepEqual(markedSequence.type === 'sequence' && markedSequence.events[0].type === 'loop' && markedSequence.events[0].messages.map(m => m.label), ['self ‹›','plain']);
 });
+
+test('an_element_whose_id_is_an_inherited_object_name_has_references_only_when_they_are_given_for_it', () => {
+  for (const id of ['constructor', 'hasOwnProperty']) {
+    /** @type {(import('./content-types.js').ElementReferences | undefined)[]} */
+    const tables = [undefined, {}, {other:[ref(1)]}];
+    for (const element_references of tables) {
+      /** @type {Part[]} */
+      const parts = [
+        {type:'flow',title:'F',role:'example',nodes:[{id,kind:'process',label:'Node'},{id:'other',kind:'process',label:'Other'}],edges:[],element_references},
+        {type:'sequence',title:'S',role:'example',participants:[{id:'p',label:'P'}],events:[{type:'message',id,from:'p',to:'p',label:'Node',kind:'call'},{type:'message',id:'other',from:'p',to:'p',label:'Other',kind:'call'}],element_references},
+        {type:'diagram',title:'G',role:'example',source:`| ${id} | other |\n${id} = Node\nother = Other`,element_references},
+      ];
+      for (const part of parts) {
+        assert.equal(referencedElements(part).some((element) => element.id === id), false, `${part.type} ${id}`);
+        const marked = /** @type {any} */ (withElementMarks(part));
+        const labels = part.type === 'flow' ? marked.nodes.map((/** @type {any} */ n) => n.label) : part.type === 'sequence' ? marked.events.map((/** @type {any} */ e) => e.label) : [];
+        assert.equal(labels.includes('Node'), part.type !== 'diagram', `${part.type} ${id} label`);
+      }
+    }
+    /** @type {Part} */
+    const given = {type:'flow',title:'F',role:'example',nodes:[{id,kind:'process',label:'Node'}],edges:[],element_references:{[id]:[ref(1)]}};
+    assert.deepEqual(referencedElements(given), [{id,label:'Node'}]);
+  }
+});

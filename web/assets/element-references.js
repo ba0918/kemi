@@ -15,9 +15,26 @@ export function elementMark(count) {
   return count <= 1 ? "‹›" : `‹›${SUPERSCRIPTS[count] ?? count}`;
 }
 
-/** @param {import('./content-types.js').ContentPart} part */
-function elementReferences(part) {
-  return /** @type {import('./content-types.js').WithElementReferences} */ (part).element_references ?? {};
+/**
+ * 要素 `id` の参照。表に自分の項目として書かれたものだけを読む（`constructor` のような、
+ * どのオブジェクトにもある名前の要素を、参照を持つと見ない）。
+ * @param {Record<string, any> | undefined} table 要素の ID から値への表
+ * @param {string} id
+ * @returns {any}
+ */
+export function ownEntry(table, id) {
+  return table && Object.hasOwn(table, id) ? table[id] : undefined;
+}
+
+/**
+ * パーツの要素 `id` の参照。無ければ空。
+ * @param {import('./content-types.js').ContentPart} part
+ * @param {string} id
+ * @returns {import('./content-types.js').LineReference[]}
+ */
+export function referencesOf(part, id) {
+  const references = ownEntry(/** @type {import('./content-types.js').WithElementReferences} */ (part).element_references, id);
+  return Array.isArray(references) ? references : [];
 }
 
 /**
@@ -58,7 +75,6 @@ export function gridNodes(source) {
  * @returns {ReferencedElement[]}
  */
 export function referencedElements(part) {
-  const references = elementReferences(part);
   /** @type {ReferencedElement[]} */
   let elements = [];
   if (part.type === "sequence") {
@@ -73,7 +89,7 @@ export function referencedElements(part) {
   } else if (part.type === "diagram") {
     elements = gridNodes(part.source);
   }
-  return elements.filter((element) => (references[element.id]?.length ?? 0) > 0);
+  return elements.filter((element) => referencesOf(part, element.id).length > 0);
 }
 
 /**
@@ -99,10 +115,9 @@ export function elementStep(order, id) {
  * @returns {T}
  */
 export function withElementMarks(part) {
-  const references = elementReferences(part);
   /** @param {string|undefined} id @param {string} label */
   const marked = (id, label) => {
-    const count = id === undefined ? 0 : (references[id]?.length ?? 0);
+    const count = id === undefined ? 0 : referencesOf(part, id).length;
     return count > 0 ? `${label} ${elementMark(count)}` : label;
   };
   if (part.type === "flow") {
