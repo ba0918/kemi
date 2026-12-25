@@ -850,12 +850,18 @@ if (runs('--code-panel')) {
   const longLabel='長いラベル'.repeat(12);
   const panelGrid={type:'diagram',title:'Panel grid',role:'example',source:`| x | y | z |\nx = ${longLabel}\ny = Plain node\nz = Last node\nx -> y\ny -> z`,
     element_references:{x:[lineRef(8,9)],z:[lineRef(14,15)]}};
+  // 送り手・受け手・メッセージの長いラベルを並べた見出しは、幅 390px の面の高さを超える。
+  const tallLabels={from:'Sender label '.repeat(30).trim(),to:'Receiver label '.repeat(25).trim(),message:'Message label '.repeat(30).trim()};
+  const tallSequence={type:'sequence',title:'Tall heading',role:'example',participants:[{id:'f',label:tallLabels.from},{id:'t',label:tallLabels.to}],
+    events:[{type:'message',id:'long',from:'f',to:'t',label:tallLabels.message,kind:'call'},{type:'message',id:'short',from:'t',to:'f',label:'Short',kind:'return'}],
+    element_references:{long:[lineRef(16,17),lineRef(18,19)],short:[lineRef(20,21)]}};
   const sections=[{id:'panel',title:'Panel',blocks:[
     {id:'intro',part:{type:'text',body:`Intro\n\n${'Reader context before the diagrams. '.repeat(30)}`},references:[]},
     {id:'seq',part:panelSequence,references:[]},
     {id:'flow',part:panelFlow,references:[]},
     {id:'grid',part:panelGrid,references:[]},
     ...Array.from({length:6},(_,i)=>({id:`after-${i}`,part:{type:'text',body:`After paragraph ${i}\n\n${'Reader context. '.repeat(40)}`},references:[]})),
+    {id:'tall',part:tallSequence,references:[]},
   ]}];
   await writeFile(join(root,'explanation.json'),JSON.stringify({sections}));
   const block=id=>`document.querySelector('[data-explanation-block="${id}"]')`;
@@ -1050,10 +1056,27 @@ if (runs('--code-panel')) {
     assert.equal((await evaluate(panelState)).pos,'2 / 3');
     await browser('find','role','button','click','--name','Close code','--exact');
     await wait(`!${panelShown}`);
+    // 面の高さを超える見出しでも、見出しの全文、Prev / Next、どの参照の Open in Code にも届く。
+    await pressAt(link('tall','long'));
+    await wait(`${panelShown} && document.querySelector('#cp-name').textContent===${JSON.stringify(`${tallLabels.from} → ${tallLabels.to}: ${tallLabels.message}`)}`);
+    const inSheet=selector=>`(()=>{const e=${selector};const r=e.getBoundingClientRect();const s=document.querySelector('#conversation').getBoundingClientRect();return r.top>=s.top && r.bottom<=s.bottom && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e})()`;
+    assert.equal(await evaluate(`document.querySelector('#cp-name').getBoundingClientRect().height>400`),true,'the heading is taller than the sheet');
+    assert.equal(await evaluate(inSheet(`document.querySelector('#cp-next')`)),true,'Next stays in the sheet');
+    for (const path of ['src/a.rs:16–17 (new)','src/a.rs:18–19 (new)']) {
+      const open=`document.querySelector('#cp-cards button[aria-label="Open in Code: ${path}"]')`;
+      await evaluate(`${open}.scrollIntoView({block:'nearest'});true`);await frames();
+      assert.equal(await evaluate(inSheet(open)),true,`Open in Code for ${path} can be reached`);
+    }
+    await evaluate(`(()=>{const n=document.querySelector('#cp-name');let e=n.parentElement;while(e&&e.scrollHeight<=e.clientHeight)e=e.parentElement;e.scrollTop=e.scrollHeight;return true})()`);await frames();
+    assert.equal(await evaluate(`(()=>{const n=document.querySelector('#cp-name').getBoundingClientRect();const s=document.querySelector('#conversation').getBoundingClientRect();return n.bottom<=s.bottom && document.elementFromPoint(n.x+8,n.bottom-6)?.closest('#cp-name')!==null})()`),true,'the end of the heading can be scrolled into view');
+    await browser('find','role','button','click','--name','Next ›');
+    assert.equal((await evaluate(panelState)).pos,'2 / 2');
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(`!${panelShown}`);
     await pressAt(link('seq','ask'));await wait(panelShown);
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_2() {}'))`);
-    console.log('PASS: at 390px the panel opens as a bottom sheet of half the height, with Prev / Next, Open in Code and Close code');
+    console.log('PASS: at 390px the panel opens as a bottom sheet of half the height, with Prev / Next, Open in Code and Close code, all reachable under a heading taller than the sheet');
     // 返信の中の図の要素からも同じ面を開き、Conversation のタブで同じスレッドへ戻る（スレッドと書きかけを保つ）。
     await browser('set','viewport','1280','900');
     await browser('find','role','button','click','--name','Close code','--exact').catch(()=>{});

@@ -3538,6 +3538,14 @@ body:not([data-review-view="code"]) #nav {
     padding-top: 14px;
   }
 
+  /* 面は画面の半分の高さで、巻き取るのは参照の行だけ。長い見出し（送り手・受け手・メッセージを
+     並べた sequence の見出しなど）が面を埋めると Prev / Next と参照に届かないので、見出しの高さを
+     止めて見出しの中で巻き取る。 */
+  .cp-title {
+    max-height: 20vh;
+    overflow-y: auto;
+  }
+
   .cp-head::before {
     content: "";
     position: absolute;
