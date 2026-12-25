@@ -1416,7 +1416,7 @@ if (runs('--code-panel')) {
     // 閉じた面と一緒に隠れるので、フォーカスは移った先の見方のタブへ移る。
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:30–31 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_30() {}'))`);
-    assert.equal(await evaluate(`document.querySelector('#explanation-return').classList.contains('has-return')`),false,'no Back to explanation is shown');
+    assert.equal(await evaluate(`document.querySelector('#explanation-return').getAttribute('aria-label')`),'Explanation','no Back to explanation is shown');
     assert.equal(await evaluate(`document.activeElement===document.querySelector('#review-views [data-review-view="code"]')`),true,'focus moves to the tab of the Code view');
     console.log('PASS: in --live Open in Code in a panel opened in the Page view moves focus to the Code view tab when there is no Back to explanation');
   } finally {
