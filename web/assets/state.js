@@ -58,6 +58,8 @@ const CODE_PANEL_WIDTH = 420;
  *     element: string | null,
  *     width: number,
  *     conversationBefore: boolean,
+ *     view: "explanation" | "code" | "page",
+ *     key: string | null,
  *   },
  *   replyDrafts: Map<string, string>,
  *   live: { page: string, width: number } | null,
@@ -157,6 +159,7 @@ export const state = {
   },
   // 図の要素から開くコードの面（R-EXPLANATION-CODE-PANEL）。会話パネルと右の列を交代で使う。
   // conversationBefore は開く前に会話パネル（狭い画面ではシート）を開いていたか。閉じたらそこへ戻す。
+  // view は面を開いた見方（面はその見方のもの）。key は図のパーツの場所（element-references.js の shownParts）。
   codePanel: {
     open: false,
     tab: "code",
@@ -165,6 +168,8 @@ export const state = {
     element: null,
     width: loadCodePanelWidth() ?? CODE_PANEL_WIDTH,
     conversationBefore: false,
+    view: "explanation",
+    key: null,
   },
   replyDrafts: new Map(),
   // `--live` のページの見方で見ているページと表示幅。ページの見方でなければ null。

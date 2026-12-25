@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { referencedElements, elementStep, elementMark, withElementMarks, keepMarkWhole } from './element-references.js';
+import { referencedElements, elementStep, elementMark, withElementMarks, keepMarkWhole, shownParts, findShownPart, panelsAfterViewChange } from './element-references.js';
 
 /** @typedef {import('./content-types.js').ContentPart & import('./content-types.js').WithElementReferences} Part */
 /** @returns {import('./content-types.js').LineReference} */
@@ -95,4 +95,56 @@ test('drawn lines that already end with a label character and the whole mark, or
   for (const lines of [['take the ', `next job${j}‹›²`], [`ok${j}‹›`], ['plain', 'label'], ['a ‹› in the middle', 'end']]) {
     assert.deepEqual(keepMarkWhole(lines), lines);
   }
+});
+
+/** @returns {Part} */
+const flowWith = (/** @type {Record<string, any>} */ references) => ({type:'flow',title:'F',role:'example',nodes:[{id:'a',kind:'process',label:'A'},{id:'b',kind:'process',label:'B'}],edges:[],element_references:references});
+
+test('shown_parts_list_explanation_blocks_replies_messages_and_thread_quotes_with_their_saved_lines', () => {
+  const block = flowWith({a:[ref(1)]}), reply = flowWith({b:[ref(2)]}), quote = flowWith({a:[ref(3)]}), message = flowWith({a:[ref(4)]});
+  const reading = {sections:[{blocks:[{id:'intro',part:{type:'text',body:'x'}},{id:'f',part:block}]}],lines:{f:{elements:{a:[[]]}}}};
+  const comments = [{id:'c1',body:'Why?',quote_lines:{elements:{a:[[]]}},explanation:{quote:{block:{part:quote}}},
+    replies:[{id:'r1',parts:[{type:'text',body:'Here'},reply],lines:{'1':{elements:{b:[[]]}}}}]}];
+  const messages = [{id:'m1',parts:[message]}];
+  assert.deepEqual(shownParts(reading, comments, messages).map(({key, part, lines}) => [key, part, lines]), [
+    ['block:intro', reading.sections[0].blocks[0].part, null],
+    ['block:f', block, reading.lines.f],
+    ['quote:c1', quote, comments[0].quote_lines],
+    ['post:r1:0', comments[0].replies[0].parts[0], null],
+    ['post:r1:1', reply, comments[0].replies[0].lines['1']],
+    ['post:m1:0', message, null],
+  ]);
+  assert.deepEqual(shownParts(null, [], []), []);
+});
+
+test('the_remembered_diagram_is_found_as_it_was_or_by_its_place_while_the_element_keeps_references', () => {
+  const kept = flowWith({a:[ref(1)]});
+  const candidates = [{key:'block:f', part:kept, lines:null}];
+  assert.equal(findShownPart(candidates, {part:kept, key:'block:f', element:'a'})?.part, kept);
+  // 説明が差し替わっても、同じ場所の図の要素がまだ参照を持てば、その図で開き直す。
+  const replaced = flowWith({a:[ref(5)]});
+  const lines = {elements:{a:[[]]}};
+  assert.deepEqual(findShownPart([{key:'block:f', part:replaced, lines}], {part:kept, key:'block:f', element:'a'}), {key:'block:f', part:replaced, lines});
+  // 要素が参照を失った、場所が無くなった、のどちらかなら開き直さない。
+  assert.equal(findShownPart([{key:'block:f', part:flowWith({b:[ref(1)]}), lines:null}], {part:kept, key:'block:f', element:'a'}), null);
+  assert.equal(findShownPart([{key:'block:g', part:flowWith({a:[ref(1)]}), lines:null}], {part:kept, key:'block:f', element:'a'}), null);
+  assert.equal(findShownPart([], {part:kept, key:null, element:'a'}), null);
+});
+
+test('leaving_a_view_remembers_its_panel_and_coming_back_reopens_it', () => {
+  const panel = {view:/** @type {'explanation'} */ ('explanation'), element:'a'};
+  const left = panelsAfterViewChange(panel, {}, 'code');
+  assert.deepEqual(left, {parked:{explanation:panel}, reopen:null});
+  assert.deepEqual(panelsAfterViewChange(null, left.parked, 'page'), {parked:{explanation:panel}, reopen:null});
+  assert.deepEqual(panelsAfterViewChange(null, left.parked, 'explanation'), {parked:{}, reopen:panel});
+});
+
+test('each_view_keeps_its_own_panel_and_staying_in_the_view_changes_nothing', () => {
+  /** @typedef {{view: 'explanation' | 'code' | 'page', element: string}} Remembered */
+  /** @type {Remembered} */
+  const mine = {view:'code', element:'b'};
+  /** @type {Remembered} */
+  const other = {view:'explanation', element:'a'};
+  assert.deepEqual(panelsAfterViewChange(mine, {explanation:other}, 'explanation'), {parked:{code:mine}, reopen:other});
+  assert.deepEqual(panelsAfterViewChange(mine, {explanation:other}, 'code'), {parked:{explanation:other}, reopen:null});
 });

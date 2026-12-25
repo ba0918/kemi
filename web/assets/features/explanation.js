@@ -213,6 +213,8 @@ function showView() {
   }
   renderHeader();
   renderExplanationStatus();
+  // コードの面は開いた見方のもの。読み位置は面を開いたままの列の幅で覚えたので、面を開き直してから戻す。
+  actions.viewShown(state.view);
   if (state.view === "explanation") {
     dom.explanationDocument.scrollTop = state.explanation.scrollTop;
   }

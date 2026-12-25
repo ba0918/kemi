@@ -171,3 +171,77 @@ export function withElementMarks(part) {
   }
   return part;
 }
+
+/**
+ * 画面に出しうるパーツと、その保存した行。key はパーツの場所（説明のブロック、返信・発言の何番目のパーツ、
+ * スレッドの引用）で、説明や会話を受け取り直してパーツの値が作り直されても同じ場所なら同じ key になる。
+ * @typedef {{key: string, part: import('./content-types.js').ContentPart, lines: import('./content-types.js').PartLines | null}} ShownPart
+ */
+
+/**
+ * 読んでいる説明のブロック、コメントのスレッドの引用、返信・発言のパーツを並べる。
+ * @param {any} reading 読んでいる説明の版（無ければ null）
+ * @param {any[]} comments
+ * @param {any[]} messages
+ * @returns {ShownPart[]}
+ */
+export function shownParts(reading, comments, messages) {
+  /** @type {ShownPart[]} */
+  const found = [];
+  for (const section of reading?.sections ?? []) {
+    for (const block of section.blocks) {
+      found.push({ key: `block:${block.id}`, part: block.part, lines: ownEntry(reading.lines, block.id) ?? null });
+    }
+  }
+  /** @param {any} post */
+  const posts = (post) => {
+    for (const [index, part] of (post?.parts ?? []).entries()) {
+      found.push({ key: `post:${post.id}:${index}`, part, lines: ownEntry(post.lines, String(index)) ?? null });
+    }
+  };
+  for (const comment of comments) {
+    const quoted = comment.explanation?.quote?.block?.part;
+    if (quoted) {
+      found.push({ key: `quote:${comment.id}`, part: quoted, lines: comment.quote_lines ?? null });
+    }
+    if (comment.body && typeof comment.body === "object") posts({ ...comment.body, id: comment.id });
+    for (const reply of comment.replies ?? []) posts(reply);
+  }
+  for (const message of messages) posts(message);
+  return found;
+}
+
+/**
+ * 覚えておいた面の図を、いま出しうるパーツから探す。同じ値のパーツがあればそれ、無ければ同じ場所のパーツ。
+ * どちらでも、その要素が参照を持たなければ（要素が消えた、参照が無くなった）見つからないとする。
+ * @param {ShownPart[]} candidates
+ * @param {{part: import('./content-types.js').ContentPart, key: string | null, element: string}} remembered
+ * @returns {ShownPart | null}
+ */
+export function findShownPart(candidates, remembered) {
+  const same = candidates.find((candidate) => candidate.part === remembered.part)
+    ?? candidates.find((candidate) => remembered.key !== null && candidate.key === remembered.key);
+  return same && referencesOf(same.part, remembered.element).length > 0 ? same : null;
+}
+
+/**
+ * 見方が変わったときの面。面は開いた見方のもので、別の見方へ移ると覚えて閉じ、その見方へ戻ると開き直す。
+ * 見方ごとに 1 つ覚える。いまの見方で開いている面は覚えない。
+ * @template {{view: 'explanation' | 'code' | 'page'}} T
+ * @param {T | null} open いま開いている面
+ * @param {Partial<Record<'explanation' | 'code' | 'page', T>>} parked 見方ごとに覚えている面
+ * @param {'explanation' | 'code' | 'page'} view 移った先の見方
+ * @returns {{parked: Partial<Record<'explanation' | 'code' | 'page', T>>, reopen: T | null}}
+ */
+export function panelsAfterViewChange(open, parked, view) {
+  if (open && open.view === view) {
+    return { parked, reopen: null };
+  }
+  const next = { ...parked };
+  if (open) {
+    next[open.view] = open;
+  }
+  const reopen = next[view] ?? null;
+  delete next[view];
+  return { parked: next, reopen };
+}

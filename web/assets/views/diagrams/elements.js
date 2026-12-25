@@ -191,3 +191,16 @@ export function markCurrentElement() {
     g.classList.toggle('current', owner !== undefined && isCurrent(owner.part, owner.id));
   }
 }
+
+/**
+ * パーツ part の要素 id を描いた、押せる要素。描き直された図でも、いま画面にある要素を返す。無ければ null。
+ * @param {ContentPart} part
+ * @param {string} id
+ * @returns {Element | null}
+ */
+export function findElementLink(part, id) {
+  for (const g of document.querySelectorAll(`.diagram-link[data-element-id="${CSS.escape(id)}"]`)) {
+    if (linked.get(g)?.part === part) return g;
+  }
+  return null;
+}

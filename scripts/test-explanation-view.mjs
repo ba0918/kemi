@@ -868,6 +868,7 @@ if (runs('--code-panel')) {
   const link=(blockId,id)=>`${block(blockId)}?.querySelector('[data-element-id="${id}"]')`;
   const panelShown=`(!document.querySelector('#code-panel').hidden && document.querySelector('#code-panel').checkVisibility())`;
   const conversationShown=`document.querySelector('#conversation .cv-panel').checkVisibility()`;
+  const panelGone=`document.querySelector('#code-panel').hidden && !document.querySelector('#rail-code').checkVisibility()`;
   const panelState=`({from:document.querySelector('#cp-from').textContent,name:document.querySelector('#cp-name').textContent,pos:document.querySelector('#cp-pos').textContent,prev:document.querySelector('#cp-prev').disabled,next:document.querySelector('#cp-next').disabled,paths:Array.from(document.querySelectorAll('#cp-cards .line-reference-path')).map(e=>e.textContent)})`;
   const scroller=`document.querySelector('[aria-label="Explanation"][role="region"]')`;
   // 面の幅は、右の列の左の縁からタブの列までの幅。
@@ -1059,18 +1060,48 @@ if (runs('--code-panel')) {
     await wait(panelShown);
     assert.equal(await evaluate(panelWidth),460);
     console.log('PASS: dragging the panel edge and its arrow keys change the panel width, which survives a reload apart from the conversation width');
-    // 面の Open in Code で Code の見方のその行へ移り、Back to explanation で元の読み位置へ戻る。
+    // 面の Open in Code で Code の見方のその行へ移る。面は開いた見方のものなので、Code の見方には面も Code のタブも
+    // 残らず、右の列は面を開く前の会話パネルの状態（畳んだまま）になる。Back to explanation で元の読み位置へ戻り、
+    // 同じ要素の面が同じ位置（n / m）で開き直す。
+    await browser('find','role','button','click','--name','Next ›');
+    await wait(`document.querySelector('#cp-pos').textContent==='2 / 3'`);
+    const panelBefore=await evaluate(panelState);
     const readingTop=await evaluate(`${scroller}.scrollTop`);
-    await browser('find','role','button','click','--name','Open in Code: src/a.rs:10–12 (new)','--exact');
-    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_10() {}'))`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:6–7 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_6() {}'))`);
+    assert.equal(await evaluate(panelGone),true,'the Code view shows neither the panel nor the Code tab');
+    assert.equal(await evaluate(conversationShown),false,'the conversation stays folded as before the panel was opened');
     await browser('find','role','button','click','--name','Back to explanation');
-    await wait(`document.body.dataset.reviewView==='explanation'`);
+    await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
     await frames();
     assert.equal(await evaluate(`${scroller}.scrollTop`),readingTop);
-    console.log('PASS: Open in Code in the panel moves to the line in the Code view and Back to explanation restores the reading position');
+    assert.deepEqual(await evaluate(panelState),panelBefore);
+    assert.ok(await evaluate(`${link('seq','retry')}.classList.contains('current')`));
+    console.log('PASS: Open in Code in the panel moves to the line in a Code view without the panel or its tab, and Back to explanation restores the reading position and reopens the panel on the same element');
+    // 見方の切り替えでも同じ。Conversation のタブを選んでいても、移った先の右の列は面を開く前の状態（畳んだまま）になり、
+    // 戻ると Conversation のタブを選んだまま面が開き直す。
+    await evaluate(`document.querySelector('#review-views [data-review-view="code"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='code'`);
+    assert.equal(await evaluate(panelGone),true,'switching to the Code view leaves no panel or Code tab');
+    await evaluate(`document.querySelector('#review-views [data-review-view="explanation"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
+    assert.deepEqual(await evaluate(panelState),panelBefore);
+    await pressAt(`document.querySelector('#cv-rail')`);
+    await wait(conversationShown);
+    await evaluate(`document.querySelector('#review-views [data-review-view="code"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='code'`);
+    assert.equal(await evaluate(panelGone),true);
+    assert.equal(await evaluate(conversationShown),false,'the column is as before the panel was opened');
+    await evaluate(`document.querySelector('#review-views [data-review-view="explanation"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='explanation' && document.querySelector('#rail-code').checkVisibility()`);
+    assert.equal(await evaluate(conversationShown),true);
+    assert.equal(await evaluate(panelShown),false);
+    await pressAt(`document.querySelector('#rail-code')`);
+    await wait(panelShown);
+    assert.deepEqual(await evaluate(panelState),panelBefore);
+    console.log('PASS: switching views closes the panel and switching back reopens it on the same element with the same tab selected');
     // 要素から開いたコードは、行を足して取り込み直すと Outdated になり、戻すと消える。
     const cardOutdated=`!!document.querySelector('#cp-cards .t-outdated-mark:not([hidden])')`;
-    if (!(await evaluate(panelShown))) { await pressAt(link('seq','ask'));await wait(panelShown); }
     assert.equal(await evaluate(cardOutdated),false);
     await write(['// inserted',...changed]);
     await updateCode();
@@ -1122,11 +1153,19 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_2() {}'))`);
     console.log('PASS: at 390px the panel opens as a bottom sheet of half the height, with Prev / Next, Open in Code and Close code, all reachable under a heading taller than the sheet');
+    // 390px でも、移った Code の見方にはシートも Code のタブも残らず、Back to explanation でシートが同じ要素で開き直す。
+    assert.equal(await evaluate(panelGone),true,'at 390px the Code view shows neither the sheet nor the Code tab');
+    assert.equal(await evaluate(conversationShown),false);
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
+    assert.equal((await evaluate(panelState)).name,'Reader → Server: Ask');
+    assert.equal((await evaluate(panelState)).pos,'1 / 3');
+    assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('#conversation').getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom)}})()`),{top:400,bottom:800});
+    console.log('PASS: at 390px Open in Code leaves no sheet in the Code view and Back to explanation reopens the sheet on the same element');
     // 返信の中の図の要素からも同じ面を開き、Conversation のタブで同じスレッドへ戻る（スレッドと書きかけを保つ）。
     await browser('set','viewport','1280','900');
-    await browser('find','role','button','click','--name','Close code','--exact').catch(()=>{});
-    await evaluate(`document.querySelector('#explanation-return').click();true`);
-    await wait(`document.body.dataset.reviewView==='explanation'`);
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(`!${panelShown}`);
     const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
     const question=await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'intro',body:'Where is this handled?'});
     const replySequence={...panelSequence,title:'Reply sequence',element_references:{ask:[lineRef(24,25)],done:[lineRef(26,27)]}};
@@ -1169,6 +1208,18 @@ if (runs('--code-panel')) {
     await wait(`document.body.dataset.reviewView==='code'`);
     await wait(`!!${replyLink('ask')}`);
     await replyThread('code');
+    // Code の見方で返信の図から開いた面は Code の見方のもの。Explanation へ移ると閉じ、Code へ戻ると開き直す。
+    await pressAt(replyLink('ask'));
+    await wait(panelShown);
+    await evaluate(`document.querySelector('#review-views [data-review-view="explanation"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    assert.equal(await evaluate(panelGone),true,'the Explanation view shows no panel opened in the Code view');
+    assert.ok(await evaluate(`document.querySelector('#cv-thread').checkVisibility()`),'the thread is shown again');
+    await evaluate(`document.querySelector('#review-views [data-review-view="code"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='code' && ${panelShown}`);
+    assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']});
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(conversationShown);
     console.log('PASS: a diagram in a reply opens the same panel in the Explanation and Code views, and the Conversation tab returns to the same thread with its draft');
     // スレッドの引用の図からも、コメントの元の説明版の保存した行で面を開く。
     await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'seq',body:'Which code sends this?'});

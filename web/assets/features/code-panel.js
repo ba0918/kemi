@@ -1,14 +1,16 @@
 // @ts-check
-// 図の要素から開くコードの面（R-EXPLANATION-CODE-PANEL）。開く、前後の要素へ移る、閉じる、タブ、幅。
+// 図の要素から開くコードの面（R-EXPLANATION-CODE-PANEL）。開く、前後の要素へ移る、閉じる、タブ、幅、見方の切り替え。
 // 面を開いても見方、読み位置、ファイルの Seen は変えない。列の幅が変わって本文が折り返し直しても、
 // 押した要素が画面の同じ高さに残るように、本文のスクロールを合わせる。
+// 面は開いた見方のもの。ほかの見方へ移ると覚えて閉じ、その見方へ戻ると開き直す。
 import { dom } from "../dom.js";
 import { CONVERSATION_MAX_WIDTH, CONVERSATION_MIN_WIDTH, state } from "../state.js";
-import { elementStep, referencedElements } from "../element-references.js";
+import { elementStep, findShownPart, panelsAfterViewChange, referencedElements, shownParts } from "../element-references.js";
 import { rightColumnKeyWidth } from "../model.js";
 import { saveCodePanelWidth, saveConversationOpen } from "../storage.js";
 import { renderConversation } from "../views/conversation.js";
 import { renderCodePanel, renderColumn } from "../views/code-panel.js";
+import { findElementLink } from "../views/diagrams/elements.js";
 import { onResize } from "./display.js";
 
 /** @typedef {import("../content-types.js").ContentPart} ContentPart */
@@ -17,6 +19,27 @@ import { onResize } from "./display.js";
 /** 面に出している要素を描いた SVG の要素。閉じたらここへフォーカスを返す。 */
 /** @type {Element | null} */
 let origin = null;
+
+/**
+ * ほかの見方へ移ったときに閉じた面。見方ごとに 1 つ。
+ * @typedef {{view: "explanation" | "code" | "page", part: ContentPart, key: string | null, element: string, tab: "code" | "conversation"}} ParkedPanel
+ * @type {Partial<Record<"explanation" | "code" | "page", ParkedPanel>>}
+ */
+let parked = {};
+
+/** いま出しうるパーツ（読んでいる説明、スレッドの引用、返信・発言）。 */
+function candidates() {
+  return shownParts(state.explanation.reading, state.allComments, state.messages);
+}
+
+/** 面に出している要素を描いた要素。図が描き直されていれば、いま描いてある要素に替える。 */
+function currentOrigin() {
+  const panel = state.codePanel;
+  if (!origin?.isConnected && panel.part && panel.element !== null) {
+    origin = findElementLink(panel.part, panel.element) ?? origin;
+  }
+  return origin;
+}
 
 /** @param {Element} element */
 function scrollParent(element) {
@@ -68,14 +91,15 @@ function shownBottom(element, scroller) {
 
 /** 狭い画面で、押した要素が下からのシートに隠れるなら、シートの上に見えるまで本文を送る。 */
 function keepAboveSheet() {
-  if (!state.narrow || !origin?.isConnected || dom.codePanel.hidden) {
+  const element = currentOrigin();
+  if (!state.narrow || !element?.isConnected || dom.codePanel.hidden) {
     return;
   }
-  const scroller = scrollParent(origin);
+  const scroller = scrollParent(element);
   if (!scroller) {
     return;
   }
-  const bottom = shownBottom(origin, scroller);
+  const bottom = shownBottom(element, scroller);
   const sheetTop = dom.conversation.getBoundingClientRect().top;
   if (bottom > sheetTop - 12) {
     scroller.scrollTop += bottom - (sheetTop - 12);
@@ -101,6 +125,8 @@ export function openElementCode(part, lines, id, element) {
     panel.part = part;
     panel.lines = lines;
     panel.element = id;
+    panel.view = state.view;
+    panel.key = candidates().find((candidate) => candidate.part === part)?.key ?? null;
     renderConversation();
     renderCodePanel();
     layoutChanged();
@@ -123,8 +149,8 @@ export function stepElement(direction) {
   if (next === null) {
     return;
   }
-  const svg = origin?.closest("svg");
-  const target = svg?.querySelector(`[data-element-id="${CSS.escape(next)}"]`) ?? null;
+  const svg = currentOrigin()?.closest("svg");
+  const target = svg?.querySelector(`[data-element-id="${CSS.escape(next)}"]`) ?? findElementLink(panel.part, next);
   if (target) {
     origin = target;
   }
@@ -135,30 +161,36 @@ export function stepElement(direction) {
   (button.disabled ? dom.cpTitle : button).focus({ preventScroll: true });
 }
 
+/** 面を閉じた状態にする。右の列は開く前の会話パネルの状態に戻す。 */
+function shut() {
+  const panel = state.codePanel;
+  const conversation = panel.conversationBefore;
+  panel.open = false;
+  panel.tab = "code";
+  panel.part = null;
+  panel.lines = null;
+  panel.element = null;
+  panel.key = null;
+  if (state.narrow) {
+    state.conversation.sheetOpen = conversation;
+  } else {
+    state.conversation.panelOpen = conversation;
+    saveConversationOpen(conversation);
+  }
+  renderConversation();
+  renderCodePanel();
+  layoutChanged();
+}
+
 /** 面を閉じ、右の列を開く前の会話パネルの状態に戻す。 */
 export function closeCodePanel() {
   const panel = state.codePanel;
   if (!panel.open) {
     return;
   }
-  const element = origin;
+  const element = currentOrigin();
   origin = null;
-  keepPosition(element, () => {
-    panel.open = false;
-    panel.tab = "code";
-    panel.part = null;
-    panel.lines = null;
-    panel.element = null;
-    if (state.narrow) {
-      state.conversation.sheetOpen = panel.conversationBefore;
-    } else {
-      state.conversation.panelOpen = panel.conversationBefore;
-      saveConversationOpen(panel.conversationBefore);
-    }
-    renderConversation();
-    renderCodePanel();
-    layoutChanged();
-  });
+  keepPosition(element, () => shut());
   if (element instanceof SVGElement && element.isConnected) {
     element.focus({ preventScroll: true });
   }
@@ -169,12 +201,58 @@ export function showCodeTab() {
   if (!state.codePanel.open || state.codePanel.tab === "code") {
     return;
   }
-  keepPosition(origin, () => {
+  keepPosition(currentOrigin(), () => {
     state.codePanel.tab = "code";
     renderConversation();
     renderCodePanel();
     layoutChanged();
   });
+}
+
+/**
+ * 見方が変わった。面を開いた見方から離れたら、面を覚えて閉じる（右の列は × で閉じたときと同じになる）。
+ * 面を覚えている見方へ戻ったら、同じ要素とタブで開き直す。要素が消えていれば開き直さない。
+ * 読み位置とフォーカスは変えない（見方が戻す読み位置は、面を開いたままの列の幅で覚えたものなので、
+ * 見方がそれを戻す前に呼ぶ）。
+ * @param {"explanation" | "code" | "page"} view
+ */
+export function followView(view) {
+  const panel = state.codePanel;
+  /** @type {ParkedPanel | null} */
+  const open = panel.open && panel.part && panel.element !== null
+    ? { view: panel.view, part: panel.part, key: panel.key, element: panel.element, tab: panel.tab }
+    : null;
+  const change = panelsAfterViewChange(open, parked, view);
+  parked = change.parked;
+  if (open && open.view !== view) {
+    origin = null;
+    shut();
+  }
+  const reopen = change.reopen;
+  const found = reopen && findShownPart(candidates(), reopen);
+  if (!reopen || !found) {
+    return;
+  }
+  panel.conversationBefore = state.narrow ? state.conversation.sheetOpen : state.conversation.panelOpen;
+  panel.open = true;
+  panel.tab = reopen.tab;
+  panel.part = found.part;
+  panel.lines = found.lines;
+  panel.element = reopen.element;
+  panel.view = view;
+  panel.key = found.key;
+  if (reopen.tab === "conversation") {
+    if (state.narrow) {
+      state.conversation.sheetOpen = true;
+    } else {
+      state.conversation.panelOpen = true;
+      saveConversationOpen(true);
+    }
+  }
+  origin = findElementLink(found.part, reopen.element);
+  renderConversation();
+  renderCodePanel();
+  layoutChanged();
 }
 
 /** いま出している面の幅。右の列の左の縁からタブの列まで（幅を覚える値と同じ測り方）。 */
