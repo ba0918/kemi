@@ -174,6 +174,9 @@ if (!baselineOnly) {
         await waitFor(`!document.querySelector('#code-panel').hidden`);
         await frames();
       }
+      // 見本の図は全体を収めて描いている。作った画面でも図の全体を出してから撮る。
+      await evaluate(`document.querySelector('[data-explanation-block="s2-b2"] button[aria-label="Show whole diagram"]')?.click()`);
+      await frames();
       await evaluate(scrollTo(block, screen.anchorY - screen.band));
       await frames();
       const path = join(evidence, `${screen.name}-product.png`);
