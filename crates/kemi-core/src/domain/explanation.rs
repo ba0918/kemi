@@ -102,7 +102,6 @@ pub fn validate_saved_line_total(
     let value =
         serde_json::to_value(version).expect("ExplanationVersion contains only JSON values");
     super::parts_validation::saved_line_total(
-        "",
         string_bytes(&value),
         MAX_EXPLANATION_STRING_BYTES,
         saved,

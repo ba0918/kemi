@@ -269,26 +269,13 @@ impl serde_json::ser::Formatter for StringValueBytes<'_> {
     }
 }
 /// 保存した行の本文を、参照の場所の順に文字列値の合計 `base` へ足し、`max` を超えさせた
-/// 最初の参照の場所で拒む。場所は `prefix` を前に付けて示す（空なら付けない）。
-pub fn saved_line_total(
-    prefix: &str,
-    base: usize,
-    max: usize,
-    saved: &[(String, usize)],
-) -> Checked {
+/// 最初の参照の場所で拒む。
+pub fn saved_line_total(base: usize, max: usize, saved: &[(String, usize)]) -> Checked {
     let mut total = base;
     for (path, bytes) in saved {
         total = total.saturating_add(*bytes);
         if total > max {
-            let path = if prefix.is_empty() {
-                path.clone()
-            } else {
-                format!("{prefix}.{path}")
-            };
-            return Err(fail(
-                &path,
-                PartRule::SavedLinesTotal { max, actual: total },
-            ));
+            return Err(fail(path, PartRule::SavedLinesTotal { max, actual: total }));
         }
     }
     Ok(())
@@ -641,14 +628,12 @@ mod tests {
             ]
         };
         assert_eq!(
-            super::saved_line_total("", 524_000, 524_288, &saved(88)),
+            super::saved_line_total(524_000, 524_288, &saved(88)),
             Ok(())
         );
-        let error = super::saved_line_total("", 524_000, 524_288, &saved(89)).unwrap_err();
+        let error = super::saved_line_total(524_000, 524_288, &saved(89)).unwrap_err();
         assert_eq!(error.path, "blocks[1].part.element_references.api[0]");
         assert!(error.to_string().contains("524289"), "{error}");
-        let error = super::saved_line_total("parts", 524_100, 524_288, &saved(0)).unwrap_err();
-        assert_eq!(error.path, "parts.blocks[0].part.reference");
     }
 
     #[test]

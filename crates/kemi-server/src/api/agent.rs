@@ -543,7 +543,6 @@ async fn confirm_post_lines(
             .map(kemi_core::domain::parts_validation::string_bytes)
             .sum();
         kemi_core::domain::parts_validation::saved_line_total(
-            "",
             base,
             kemi_core::domain::parts_validation::MAX_PARTS_STRING_BYTES,
             &sizes,
