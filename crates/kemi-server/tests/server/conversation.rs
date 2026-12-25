@@ -1286,6 +1286,38 @@ async fn plain_writes_keep_legacy_container_extensions_without_relaxing_part_fie
 }
 
 #[tokio::test]
+async fn deleting_a_comment_drops_the_saved_lines_of_its_replies_and_keeps_the_others() {
+    let server = AgentServer::start().await;
+    let first = server.page.add_comment_with_body(11, "first").await;
+    let second = server.page.add_comment_with_body(12, "second").await;
+    let excerpt = json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"g1","path":"src/a.rs","side":"new","start_line":1,"end_line":2}});
+    let (status, body) = server
+        .reply(json!([
+            {"type":"reply","comment_id":first["id"],"parts":[excerpt.clone()]},
+            {"type":"reply","comment_id":second["id"],"parts":[excerpt]}
+        ]))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let ids: Vec<String> = body["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap().to_string())
+        .collect();
+    let posts =
+        |state: &SessionState| -> Vec<String> { state.saved_lines.posts.keys().cloned().collect() };
+    assert_eq!(posts(&server.sink.last_state()), ids);
+
+    let deleted = server
+        .page
+        .post("api/comment", json!({"op":"delete","id":first["id"]}))
+        .await;
+    assert_eq!(deleted.status(), 200);
+
+    assert_eq!(posts(&server.sink.last_state()), [ids[1].clone()]);
+}
+
+#[tokio::test]
 async fn a_reply_with_an_excerpt_is_accepted_and_one_bad_reference_writes_nothing() {
     let server = AgentServer::start().await;
     let comment = server.page.add_comment_with_body(11, "question").await;

@@ -229,7 +229,11 @@ fn delete_comment(state: &AppState, id: String) -> Result<Json<Value>, ApiError>
     let mut session = state.session.lock().expect("session poisoned");
     let index = comment_index(&session.state.comments, &id)?;
     // id は再利用しない。採番は last_comment が進むだけで、削除では戻さない。
-    session.state.comments.remove(index);
+    let removed = session.state.comments.remove(index);
+    // 消したコメントの返信の保存した行も消す。残すと、保存を続け追加保存部分に数え続ける。
+    for reply in &removed.replies {
+        session.state.saved_lines.posts.remove(&reply.id);
+    }
     session.state.channel.note_comment(&id);
     // 返事を待っていたコメントが消えて残りの行が無くなったら、状態を移す（R-AGENT-STATE）。
     // ロックはほかと同じくセッション → エージェントの順に取る。
