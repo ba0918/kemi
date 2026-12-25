@@ -40,9 +40,11 @@ An input mode, `--digest`, or `--explanation` beside it is a usage error (exit `
 
 ## Restored content and versions
 
-Sessions write format 4 and read formats 2, 3, and 4. Old body strings stay plain text;
-typed parts, complete original explanation quotes, retained versions, and undelivered events
-keep their content. The original explanation input file is not needed.
+Sessions write format 5 and read formats 2 through 5. Old body strings stay plain text;
+typed parts, complete original explanation quotes, retained versions, the code lines saved for
+excerpts and element references, and undelivered events keep their content. The original
+explanation input file is not needed. New excerpts received after a non-live resume are read
+from the frozen copy the resumed review shows.
 
 A `--live` resume rescans the working tree; until a rescan succeeds, Code is unavailable. Do
 not guess unknown session versions or treat unsaved state as guaranteed restored.

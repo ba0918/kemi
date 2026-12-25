@@ -125,7 +125,7 @@ async fn version_five_process_resume_uses_frozen_d1_and_keeps_d2_explanation_par
         String::from_utf8_lossy(&wait.stderr)
     );
     let handed: serde_json::Value = serde_json::from_slice(&wait.stdout).unwrap();
-    assert_eq!(handed["kemi"], 4);
+    assert_eq!(handed["kemi"], 5);
     assert_eq!(
         handed["events"][0]["comments"][0]["comment"]["explanation"]["quote"],
         serde_json::json!(quote)
@@ -143,7 +143,7 @@ async fn version_five_process_resume_uses_frozen_d1_and_keeps_d2_explanation_par
     let (status, text) = kemi.wait();
     assert!(status.success());
     let result: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(result["diff_display_version"], format!("{id}:1"));
     assert_eq!(
         result["comments"][0]["explanation"]["quote"],
@@ -265,7 +265,7 @@ async fn initial_explanation_and_cli_context_update_roundtrip() {
     );
     let context: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
     // context の契約の版は、結果の契約の版が進んでも一緒には進まない（R-EXPLANATION-CLI）。
-    assert_eq!(context["kemi"], 3);
+    assert_eq!(context["kemi"], 4);
     workspace.write(
         "update.json",
         &update(1, &context["diff_display_version"], &sections),
@@ -296,7 +296,7 @@ async fn initial_explanation_and_cli_context_update_roundtrip() {
         .await;
     let (_, result) = kemi.wait();
     let result: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(result["explanation"]["current_revision"], 2);
 }
 
@@ -926,7 +926,7 @@ async fn cli_context_does_not_wait_for_stdin_and_parts_roundtrip_through_all_tar
     );
     assert_eq!(waited.status.code(), Some(0));
     let waited: serde_json::Value = serde_json::from_slice(&waited.stdout).unwrap();
-    assert_eq!(waited["kemi"], 4);
+    assert_eq!(waited["kemi"], 5);
     let selection = serde_json::json!({"text":"plan","occurrence":0});
     for handed in waited["events"][0]["comments"].as_array().unwrap() {
         assert_eq!(handed["comment"]["replies"][0]["parts"], parts);
@@ -1184,12 +1184,12 @@ async fn a_result_and_its_wait_without_explanation_comments_carry_no_explanation
     let waited: serde_json::Value = serde_json::from_str(&waited).unwrap();
     let result: serde_json::Value = serde_json::from_str(&result).unwrap();
     let expected = serde_json::json!({"current_revision": 2, "versions": []});
-    assert_eq!(waited["kemi"], 4);
+    assert_eq!(waited["kemi"], 5);
     let submitted = waited["events"].as_array().unwrap().last().unwrap();
     assert_eq!(submitted["type"], "submitted");
-    assert_eq!(submitted["result"]["kemi"], 4);
+    assert_eq!(submitted["result"]["kemi"], 5);
     assert_eq!(submitted["result"]["explanation"], expected);
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(result["explanation"], expected);
     assert_eq!(result["comments"][0]["target_type"], "file");
 }
@@ -1244,7 +1244,7 @@ async fn an_explanation_comment_carries_both_versions_and_deleting_it_carries_no
         let (status, result) = kemi.wait();
         assert_eq!(status.code(), Some(0));
         let result: serde_json::Value = serde_json::from_str(&result).unwrap();
-        assert_eq!(result["kemi"], 4);
+        assert_eq!(result["kemi"], 5);
         assert_eq!(result["explanation"]["current_revision"], 2, "{delete}");
         let versions = result["explanation"]["versions"].as_array().unwrap();
         if delete {
@@ -1259,11 +1259,11 @@ async fn an_explanation_comment_carries_both_versions_and_deleting_it_carries_no
     }
 }
 
-/// 結果 JSON の契約の版 3 の kemi が保存したセッションを復元して submit すると、結果は版 4 で、
-/// 説明へのコメントが無ければ説明の版を載せない。版 3 の kemi が書くセッションは、今の kemi と
-/// 同じセッション形式の版 4 で、ファイルに結果の契約の版を持たないので、今の保存で作る。
+/// 結果 JSON の契約の版 3 の kemi が保存したセッションを復元して submit すると、結果は版 5 で、
+/// 説明へのコメントが無ければ説明の版を載せない。セッションはファイルに結果の契約の版を持たず、
+/// 保存した行の無い状態は今の保存でも同じ中身になるので、今の保存で作る。
 #[tokio::test]
-async fn a_session_saved_by_a_version_three_kemi_submits_version_four_without_explanation_versions()
+async fn a_session_saved_by_a_version_three_kemi_submits_version_five_without_explanation_versions()
 {
     use kemi_core::domain::display_version::DisplayVersions;
     use kemi_core::domain::explanation::{ExplanationHistory, ExplanationVersion};
@@ -1320,7 +1320,7 @@ async fn a_session_saved_by_a_version_three_kemi_submits_version_four_without_ex
     let (status, result) = kemi.wait();
     assert_eq!(status.code(), Some(0));
     let result: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(
         result["explanation"],
         serde_json::json!({"current_revision": 2, "versions": []})

@@ -47,6 +47,8 @@ coined during the work. Length follows what there is to explain and what the cha
 not the size of the diff: one block can carry a one-line fix, while a specification or plan
 needs the full treatment. Separate independently judgeable points into commentable blocks. Use
 typed Code references where they help the person inspect evidence, not hashes as navigation.
+To show the reviewed code itself, use an `excerpt` part or a diagram's `element_references`;
+both point at line ranges, which work in every input mode, git inputs included.
 This requirement does not apply to self-inspection, `--digest`, or stored-result retrieval.
 
 The person will not read the diff to catch what the explanation gets wrong, so check it before

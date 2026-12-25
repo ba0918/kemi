@@ -5,7 +5,7 @@ use super::review::{Comment, CommentTarget};
 
 /// 結果 JSON の契約の版（`kemi`）。wait の出力（R-AGENT-EVENTS）も同じ版を名乗るので、
 /// 片方だけ上げると契約が食い違う。説明の context は別に数える（`CONTEXT_CONTRACT_VERSION`）。
-pub const RESULT_CONTRACT_VERSION: u32 = 4;
+pub const RESULT_CONTRACT_VERSION: u32 = 5;
 
 /// submit で示す判断。終了コードは承認 0 / 変更要求 1（R-SUBMIT）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

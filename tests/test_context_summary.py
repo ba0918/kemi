@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "skills/kemi/scripts/context_summ
 
 def context():
     return {
-        "kemi": 3,
+        "kemi": 4,
         "review": "01K00000000000000000000000",
         "diff_display_version": "01K00000000000000000000000:1",
         "explanation_revision": 1,
@@ -22,7 +22,8 @@ def context():
             "sections": [{
                 "id": "overview", "title": "概要", "blocks": [
                     {"id": "intent", "part": {"type": "text", "body": "大きな本文" * 1000}, "references": []},
-                    {"id": "diagram", "part": {"type": "diagram", "source": "digraph G { A -> B; }", "title": "Flow", "role": "example"}, "references": [{"type": "page", "url": "/preview"}]},
+                    {"id": "diagram", "part": {"type": "diagram", "source": "digraph G { A -> B; }", "title": "Flow", "role": "example", "element_references": {"A": [{"type": "code", "unit": "file", "group_id": "all", "path": "src/a.rs", "side": "new", "start_line": 1, "end_line": 2}]}}, "references": [{"type": "page", "url": "/preview"}]},
+                    {"id": "excerpt", "part": {"type": "excerpt", "reference": {"type": "code", "unit": "file", "group_id": "all", "path": "src/a.rs", "side": "new", "start_line": 3, "end_line": 4}}, "references": []},
                 ],
             }],
         },
@@ -47,8 +48,8 @@ class ContextSummaryTests(unittest.TestCase):
     def test_initial_overview_excludes_bodies_and_full_reference_lists(self):
         summary = self.module.project(context())
         self.assertTrue(summary["projection"])
-        self.assertEqual(summary["available"], {"code": 3, "pages": 2, "sections": 1, "blocks": 2})
-        self.assertEqual(summary["outline"], [{"id": "overview", "title": "概要", "blocks": ["intent", "diagram"]}])
+        self.assertEqual(summary["available"], {"code": 3, "pages": 2, "sections": 1, "blocks": 3})
+        self.assertEqual(summary["outline"], [{"id": "overview", "title": "概要", "blocks": ["intent", "diagram", "excerpt"]}])
         self.assertEqual(summary["references"], {"code": [], "pages": []})
         self.assertEqual(summary["selected_sections"], [])
         self.assertNotIn("大きな本文", json.dumps(summary, ensure_ascii=False))
@@ -82,7 +83,9 @@ class ContextSummaryTests(unittest.TestCase):
                 self.module.project(context(), **options)
 
     def test_unknown_contract_versions_and_non_context_documents_are_rejected(self):
-        for source in [{"kemi": 2}, {"kemi": 3, "verdict": "approved"}, [], None]:
+        version_three = context()
+        version_three["kemi"] = 3
+        for source in [{"kemi": 2}, version_three, {"kemi": 4, "verdict": "approved"}, [], None]:
             with self.subTest(source=source), self.assertRaises(ValueError):
                 self.module.project(source)
 
@@ -112,7 +115,7 @@ class ContextSummaryTests(unittest.TestCase):
 
     def test_duplicate_keys_and_non_json_numbers_are_rejected_without_output(self):
         raw = json.dumps(context())
-        invalid = [raw.replace('"kemi": 3', '"kemi": 3, "kemi": 3', 1), raw.replace('"old_lines": null', '"old_lines": NaN', 1)]
+        invalid = [raw.replace('"kemi": 4', '"kemi": 4, "kemi": 4', 1), raw.replace('"old_lines": null', '"old_lines": NaN', 1)]
         for value in invalid:
             result = subprocess.run([sys.executable, str(SCRIPT), "-"], input=value, capture_output=True, encoding="utf-8", timeout=5)
             self.assertEqual(result.returncode, 2)

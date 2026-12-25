@@ -72,8 +72,7 @@ one short final block.
 
 - Behaviour before and after, as a user or caller observes it.
 - The call or data flow through the changed parts.
-- The core logic in pseudocode or a short excerpt; label an excerpt `confirmed` only when it
-  matches the reviewed code.
+- The core logic in pseudocode, or the reviewed code itself as an `excerpt` part.
 - The tests that pin the new behaviour, named by what they check.
 
 ## Choosing the part
@@ -84,11 +83,14 @@ one short final block.
 | A decision, retry logic, or a state machine | `flow` with `decision` nodes |
 | Structure: components, layers, dependencies, what is new | `diagram` (grid) |
 | Logic, an algorithm, a rule with conditions | `code` with `language: "pseudocode"` |
+| The reviewed code itself, a few lines the person should read | `excerpt` with a line range |
+| Where each step of a diagram lives in the code | the diagram's `element_references` |
 | One rule across many situations | Markdown table in `text` |
 | An output, message, file, or screen layout | `code` with `language: "text"` |
 
 Put prose next to every diagram, snippet, and table that says what to notice in it. Set `role`
-by what the person may rely on: `confirmed` only for a verbatim excerpt of the reviewed bytes;
+by what the person may rely on: `confirmed` only for a verbatim copy of the reviewed bytes
+(prefer an `excerpt`, which kemi reads from the review and marks `Outdated` when the code moves);
 `proposal` for what the change introduces in any other form, including pseudocode or a diagram
 of code already written, since the person has not accepted it yet (say beside it that the code
 exists, or readers take `proposal` as not yet built); `example` for anything else, such as a

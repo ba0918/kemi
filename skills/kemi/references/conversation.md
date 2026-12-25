@@ -61,7 +61,7 @@ document with everything that happened since the previous `kemi wait` returned:
 
 ```json
 {
-  "kemi": 4,
+  "kemi": 5,
   "review": "<id>",
   "events": [
     {
@@ -74,7 +74,7 @@ document with everything that happened since the previous `kemi wait` returned:
       "replies": [{"comment_id": "c1", "reply": {"id": "r2", "author": "reviewer", "body": "...", "parts": null, "variants": [], "chosen": null, "applied": null}}],
       "messages": [{"id": "m1", "author": "reviewer", "body": "a note on the whole review", "parts": null}]
     },
-    {"type": "submitted", "result": {"kemi": 4, "verdict": "approved", "...": "..."}}
+    {"type": "submitted", "result": {"kemi": 5, "verdict": "approved", "...": "..."}}
   ]
 }
 ```
@@ -86,7 +86,7 @@ document with everything that happened since the previous `kemi wait` returned:
   returns them again. Tell repeats apart by the comment, reply, and message `id`s.
 - A comment, reply, or message has the same shape as in the result (see the result reference).
   This includes explanation targets and typed parts restored from a session. Old plain
-  undelivered events are emitted in version `4` shape with `parts: null`, without interpreting
+  undelivered events are emitted in version `5` shape with `parts: null`, without interpreting
   their bodies as Markdown. Deleted comments still carry only their id.
   The one difference: on a comment left on a running page, `page.image` is the absolute path of
   the PNG with the places drawn on it (or `null` when it could not be made). Read it before the
@@ -144,6 +144,16 @@ A diagram is another ordered part, for example:
 {"writes":[{"type":"reply","comment_id":"c1","parts":[{"type":"text","body":"The request and answer are separate steps."},{"type":"sequence","title":"Request example","role":"example","participants":[{"id":"reader","label":"Reader"},{"id":"server","label":"Server"}],"events":[{"type":"message","from":"reader","to":"server","label":"Request","kind":"call"},{"type":"message","from":"server","to":"reader","label":"Answer","kind":"return"}]}]}]}
 ```
 
+To show the reviewed code itself, write an `excerpt` part with a Code reference that has both
+line bounds, and a diagram may carry `element_references` (see
+[explanation](explanation.md#excerpts)). They are checked against the review's current
+metadata when the reply arrives, also for git inputs whose line counts are unknown, and kemi
+saves the pointed diff lines for the page; one unresolvable reference refuses the whole batch:
+
+```json
+{"writes":[{"type":"reply","comment_id":"c1","parts":[{"type":"text","body":"The retry stops here."},{"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"worktree","path":"src/sync.rs","side":"new","start_line":40,"end_line":58}}]}]}
+```
+
 Text uses safe Markdown with images disabled. Code is literal, read-only and
 copyable. Diagrams may fail browser layout despite structurally valid input;
 the page then shows the reason and complete original JSON. Role labels express
@@ -153,10 +163,10 @@ One malformed part in a later write refuses the whole batch. Explanation
 comments cannot receive suggestions or Page variants.
 
 The person comments on an explanation by selecting text in a text or code
-block, or with the comment button of a diagram. An explanation thread is
+block, or with the comment button of a diagram or an excerpt. An explanation thread is
 still about the whole block: answer from the complete block quote, and use the
 comment's `selection` (the selected text and which match of it, or null for a
-diagram) to see which part of the block the question points at.
+diagram or an excerpt) to see which part of the block the question points at.
 
 Either every write is stored or none is. A write to a comment that does not exist, a body over
 64 KB (UTF-8 bytes), more than 50 agent replies on one comment, more than 200 agent messages,

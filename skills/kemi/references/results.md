@@ -4,7 +4,7 @@
 
 ```json
 {
-  "kemi": 4,
+  "kemi": 5,
   "title": "Review",
   "verdict": "approved",
   "approval": [{"path": "src/a.rs", "identity": "sha256:..."}],
@@ -44,15 +44,17 @@
 }
 ```
 
-- `kemi` is the version of this contract, `4` for new result and wait output. Read it before
+- `kemi` is the version of this contract, `5` for new result and wait output. Read it before
   trusting the shape, and do not read a version you do not know by guessing. `kemi --result`
-  prints a stored result as it was saved, version included. A version `3` result has the same
+  prints a stored result as it was saved, version included. A version `4` result has the same
+  keys and shape; only version `5` parts can contain the `excerpt` type, diagram
+  `element_references`, and sequence message `id`s. A version `3` result has the same
   shape, except that `explanation.versions` always holds the retained versions and no page
   points were rounded or thinned. Version `1` results (written by kemi before replies and
   messages existed) have `replies` as plain strings and no `page` or `messages`. Version `1`
   and `2` results also have none of the keys version `3` added: `target_type`, `explanation`,
   `diff_display_version`, and `parts`. Resuming an old session and submitting it creates a new
-  version `4` result.
+  version `5` result.
 - `verdict` is `approved` or `changes_requested`, and agrees with the exit code.
 - On `approved` the person accepts the bytes in your latest record: what you named in the
   message that shared the URL (a manifest's `approval` holds the same; git inputs return `[]`),
@@ -88,7 +90,8 @@
 - `body` and `parts` are both required in every reply and message. Plain content is a string
   body, including an empty string, with null parts. Typed content is a null body and a nonempty
   parts array. Keep the entire typed content, including roles, optional fields, coordinates,
-  and order; do not turn it into a plain body.
+  and order; do not turn it into a plain body. Parts are returned as written: an `excerpt`
+  carries its `reference`, not the code lines kemi saved for the page.
 - `target_type` distinguishes file, page, and explanation comments. For file/page,
   `explanation` is null. For an explanation, group/file/line/page/suggestion fields are null
   and the line quote is `[]`. `explanation` contains its original `revision`, `block_id`,
@@ -96,7 +99,7 @@
   `selection`. `selection` is `{text, occurrence}` when the person selected text in a text or
   code block (`text` is the selected part of the block's displayed text, `occurrence` the
   0-based index of that match among all matches of `text`, overlapping ones included), and
-  `null` for a diagram or a comment without a selection. The comment's target is still the
+  `null` for a diagram, an excerpt, or a comment without a selection. The comment's target is still the
   whole block: treat the block quote as authoritative and `selection` as a hint to where the
   person pointed; kemi does not check that `text` occurs in the block. For example:
   `"selection": {"text": "goal", "occurrence": 0}`.

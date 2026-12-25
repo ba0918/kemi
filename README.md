@@ -86,7 +86,10 @@ source. Other images display directly.
 
 Use `--explanation <file>` to include an explanation document. It opens before
 the diff. You can comment on the explanation and follow its links to code or
-live pages.
+live pages. An explanation or an agent's reply can show excerpts of the
+reviewed code, and diagram elements marked `‹›` open their code beside the
+explanation. Both keep the lines as they were when written and are marked
+`Outdated` when the code has changed since.
 
 For a large change, `kemi --from main --digest` prints a summary without line
 contents and exits without opening a review.

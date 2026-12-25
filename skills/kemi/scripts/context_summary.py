@@ -32,8 +32,8 @@ def _select(entries, key, requested, label):
 
 
 def project(source, paths=(), blocks=(), pages=()):
-    if not isinstance(source, dict) or type(source.get("kemi")) is not int or source["kemi"] != 3:
-        raise ValueError("expected a version 3 explanation context")
+    if not isinstance(source, dict) or type(source.get("kemi")) is not int or source["kemi"] != 4:
+        raise ValueError("expected a version 4 explanation context")
     required = ("review", "diff_display_version", "explanation_revision", "explanation", "references")
     if any(key not in source for key in required) or not isinstance(source["references"], dict):
         raise ValueError("expected an explanation context, not a result or event document")

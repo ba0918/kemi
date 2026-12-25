@@ -16,13 +16,16 @@ kemi explain <id> --file update.json
 kemi explain <id> < update.json
 ```
 
-Context reads no stdin and exits `0` with one version-3 JSON object: `review`,
+Context reads no stdin and exits `0` with one version-4 JSON object: `review`,
 `diff_display_version`, `explanation_revision`, current saved `explanation` or null, and
-`references:{code,pages}`. Check `kemi: 3`, the context contract's version, counted apart
-from the result's `4`; do not guess an unknown contract version.
+`references:{code,pages}`. Check `kemi: 4`, the context contract's version, counted apart
+from the result's `5`; do not guess an unknown contract version. The explanation's parts may
+contain `excerpt`, `element_references`, and sequence message `id`s exactly as written; kemi's
+saved lines are not part of context.
 Code entries have `unit`, `group_id`, `path`, `old_present`/`new_present` booleans, and nullable
-`old_lines`/`new_lines` totals. Pages are registered `{url}` values. Use this map for updated
-references; it describes the server's metadata, not file contents. It is refused with a reason
+`old_lines`/`new_lines` totals. A null total does not prevent a line reference: kemi reads the
+pointed side on receipt to check the range. Pages are registered `{url}` values. Use this map
+for updated references; it describes the server's metadata, not file contents. It is refused with a reason
 while a required grouping is unavailable. In a commit range the other grouping starts building
 on first page open; if this prevents adding a missing explanation, ask the person to open the
 page, then retry context and save before the explanation handoff.
@@ -39,7 +42,9 @@ revision 1 and the following synthetic display version:
 Use the actual context token, never a hash, explanation revision, or file id as the base.
 Known older bases are allowed but do not prove historical targets exist. A known base can
 update an explanation while resumed Code is unavailable; context itself remains refused
-until a successful scan supplies metadata again.
+until a successful scan supplies metadata again. Excerpts and element references are checked
+against the current metadata whatever the base, because kemi saves the lines they point at
+now; a block whose excerpt still exists in the next update is read again for that version.
 
 Success prints `{revision,base_display_version}` and exits `0`, after atomic save and before
 notifying readers. Confirm **both** before claiming it saved or handing off after a missing

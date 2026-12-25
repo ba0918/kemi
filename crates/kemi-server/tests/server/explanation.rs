@@ -5,7 +5,7 @@ fn explanation_sections() -> Value {
 }
 
 #[tokio::test]
-async fn new_result_without_explanation_has_version_four_and_explicit_content_keys() {
+async fn new_result_without_explanation_has_version_five_and_explicit_content_keys() {
     let server = TestServer::start().await;
     let review: Value = server.get("api/review").await.json().await.unwrap();
     assert!(review["diff_display_version"].as_str().is_some());
@@ -18,7 +18,7 @@ async fn new_result_without_explanation_has_version_four_and_explicit_content_ke
         .await;
     assert!(response.status().is_success());
     let result = server.finish().await;
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(
         result["diff_display_version"],
         review["diff_display_version"]
@@ -129,7 +129,7 @@ async fn restored_explanation_target_keeps_its_complete_quote_and_parts_in_wait_
             .is_success()
     );
     let result = server.page.finish().await;
-    assert_eq!(result["kemi"], 4);
+    assert_eq!(result["kemi"], 5);
     assert_eq!(
         result["explanation"]["versions"].as_array().unwrap().len(),
         2
@@ -169,7 +169,7 @@ async fn agent_context_waits_for_the_request_body_before_answering() {
         agent_response_after_delayed_body(&server, &server.agent_token, "context", "").await;
 
     assert_eq!(status, 200);
-    assert_eq!(context["kemi"], 3);
+    assert_eq!(context["kemi"], 4);
     assert_eq!(context["review"], "01TESTREVIEW");
     assert_eq!(context["explanation_revision"], 0);
     assert!(context["explanation"].is_null());
@@ -202,7 +202,7 @@ async fn explanation_context_and_updates_are_separate_from_conversation_and_reje
     let context = server.agent_post("context", json!({})).await;
     assert_eq!(context.status(), 200);
     let context: Value = context.json().await.unwrap();
-    assert_eq!(context["kemi"], 3);
+    assert_eq!(context["kemi"], 4);
     assert_eq!(context["explanation_revision"], 0);
     assert!(context["explanation"].is_null());
     let update = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
@@ -1154,7 +1154,7 @@ async fn a_result_without_explanation_comments_carries_the_current_revision_but_
     let submitted = answer["events"].as_array().unwrap().last().unwrap().clone();
     let expected = json!({"current_revision": 2, "versions": []});
     assert_eq!(submitted["type"], "submitted");
-    assert_eq!(submitted["result"]["kemi"], 4);
+    assert_eq!(submitted["result"]["kemi"], 5);
     assert_eq!(submitted["result"]["explanation"], expected);
     let result = server.page.finish().await;
     assert_eq!(result["comments"][0]["target_type"], "file");
