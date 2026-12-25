@@ -1035,8 +1035,89 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_2() {}'))`);
     console.log('PASS: at 390px the panel opens as a bottom sheet of half the height, with Prev / Next, Open in Code and Close code');
+    // 返信の中の図の要素からも同じ面を開き、Conversation のタブで同じスレッドへ戻る（スレッドと書きかけを保つ）。
+    await browser('set','viewport','1280','900');
+    await browser('find','role','button','click','--name','Close code','--exact').catch(()=>{});
+    await evaluate(`document.querySelector('#explanation-return').click();true`);
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const question=await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'intro',body:'Where is this handled?'});
+    const replySequence={...panelSequence,title:'Reply sequence',element_references:{ask:[lineRef(24,25)],done:[lineRef(26,27)]}};
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+      {type:'reply',comment_id:question.id,parts:[{type:'text',body:'Here.'},replySequence]},
+    ]})});
+    const replyLink=item=>`document.querySelector('#cv-thread-body [data-element-id="${item}"]')`;
+    // API で足したコメントは、読み込み直した画面の一覧に載る。
+    await browser('reload');
+    await wait(`!!${block('intro')}?.querySelector('.explanation-card')`);
+    await evaluate(`${block('intro')}.querySelector('.explanation-card').click();true`);
+    await wait(`!!${replyLink('ask')}`);
+    await evaluate(`(()=>{const input=document.querySelector('#cv-reply-text');input.value='Draft kept';input.dispatchEvent(new Event('input'));return true})()`);
+    const replyThread=async view=>{
+      await pressAt(replyLink('ask'));
+      await wait(panelShown);
+      assert.equal(await evaluate(conversationShown),false,view);
+      assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},view);
+      assert.equal(await evaluate(`document.body.dataset.reviewView`),view);
+      await pressAt(`document.querySelector('#cv-rail')`);
+      await wait(conversationShown);
+      assert.equal(await evaluate(panelShown),false,view);
+      assert.ok(await evaluate(`document.querySelector('#cv-thread').checkVisibility() && document.querySelector('#cv-thread').textContent.includes('Where is this handled?')`),view);
+      assert.equal(await evaluate(`document.querySelector('#cv-reply-text').value`),'Draft kept',view);
+      await pressAt(`document.querySelector('#rail-code')`);
+      await wait(panelShown);
+      assert.equal((await evaluate(panelState)).name,'Reader → Server: Ask',view);
+      await browser('find','role','button','click','--name','Close code','--exact');
+      await wait(conversationShown);
+      assert.ok(await evaluate(`document.querySelector('#cv-thread').checkVisibility()`),view);
+    };
+    await replyThread('explanation');
+    await evaluate(`document.querySelector('[data-review-view="code"]').click();true`);
+    await wait(`document.body.dataset.reviewView==='code'`);
+    await wait(`!!${replyLink('ask')}`);
+    await replyThread('code');
+    console.log('PASS: a diagram in a reply opens the same panel in the Explanation and Code views, and the Conversation tab returns to the same thread with its draft');
   } finally {
     await close();
     if (running) await stopKemi(running);
+  }
+  // --live のレビューのページの見方でも、発言の中の図の要素から面を開き、Conversation のタブで戻る。
+  root=await temporaryDirectory('kemi-explanation-panel-live-');
+  const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
+  await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
+  try {
+    await mkdir(join(root,'src'));await write(source);
+    await run('git',['init','-q',root]);await run('git',['-C',root,'add','src/a.rs']);
+    await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+    await write(changed);
+    running=await start(['--live',`http://127.0.0.1:${dev.address().port}/`]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
+    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+      {type:'message',parts:[{type:'text',body:'Live diagram'},panelFlow]},
+    ]})});
+    await browser('reload');
+    await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
+    await evaluate(`document.querySelector('button[aria-label^="Conversation ("]').click();true`);
+    const liveLink=`document.querySelector('#cv-list [data-element-id="c"]')`;
+    await wait(`!!${liveLink}`);
+    await pressAt(liveLink);
+    await wait(panelShown);
+    assert.equal(await evaluate(conversationShown),false);
+    assert.equal((await evaluate(panelState)).name,'Finish');
+    assert.ok(await evaluate(`document.querySelector('#live-stage').checkVisibility()`));
+    await pressAt(`document.querySelector('#cv-rail')`);
+    await wait(conversationShown);
+    assert.ok(await evaluate(`!!${liveLink}`));
+    await pressAt(`document.querySelector('#rail-code')`);
+    await wait(panelShown);
+    await browser('press','Escape');
+    await wait(conversationShown);
+    console.log('PASS: in the --live Page view a diagram in a message opens the panel and the Conversation tab returns to the conversation');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
+    dev.close();
   }
 }
