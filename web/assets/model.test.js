@@ -37,6 +37,7 @@ import {
   commitTypeBox,
   statusLetter,
   rangeAfterSkip,
+  skipHidingLine,
   sideTone,
   toneSign,
   rulerTone,
@@ -868,6 +869,24 @@ test("skip_row_shows_old_and_new_lines_of_the_range_below_it", () => {
     old: { start: 16, end: 16 },
     new: { start: 16, end: 16 },
   });
+});
+
+test("a_line_inside_a_fold_is_found_in_the_skip_row_that_hides_it", () => {
+  const rows = [
+    { kind: "skip", count: 3, from: 0, to: 3 },
+    equal(4, "d"),
+    inserted(5, "x"),
+    { kind: "skip", count: 9, from: 5, to: 14 },
+    equal(14, "p"),
+    { kind: "skip", count: 4, from: 15, to: 19 },
+  ];
+
+  assert.equal(skipHidingLine(rows, "new", 2), 0);
+  assert.equal(skipHidingLine(rows, "new", 4), -1);
+  assert.equal(skipHidingLine(rows, "new", 9), 3);
+  assert.equal(skipHidingLine(rows, "old", 9), 3);
+  assert.equal(skipHidingLine(rows, "new", 16), 5);
+  assert.equal(skipHidingLine(rows, "new", 5), -1);
 });
 
 test("skip_row_at_the_end_has_no_range_below_it", () => {

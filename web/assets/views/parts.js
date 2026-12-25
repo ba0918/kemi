@@ -3,28 +3,33 @@ import { actions } from "../actions.js";
 import { COPY_ICON, copyText, el, iconButton, textEl } from "../dom.js";
 import { diagramViewport } from "./diagrams/viewport.js";
 import { gridView } from "./diagrams/grid.js";
+import { excerptView } from "./excerpt.js";
 
-/** @param {string | {body: string|null, parts?: import('../diagrams/types.js').Part[]|null}} content */
+/**
+ * 返信・発言の本文。lines は parts の位置（文字列の添字）から、その抜粋の保存した行への表。
+ * @param {string | {body: string|null, parts?: import('../content-types.js').ContentPart[]|null, lines?: Record<string, import('../content-types.js').PartLines>|null}} content
+ */
 export function contentView(content) {
   if (typeof content === "string" || !content.parts) {
     const body = typeof content === "string" ? content : (content.body ?? "");
     return partView({ type: "text", body });
   }
   const host = el("div", "content-parts");
-  for (const part of content.parts) {
-    host.append(partView(part));
+  for (const [index, part] of content.parts.entries()) {
+    host.append(partView(part, { lines: content.lines?.[String(index)] }));
   }
   return host;
 }
 
 /**
- * @typedef {{onMarkdown?: (host: HTMLElement) => void, onDiagramComment?: (button: HTMLButtonElement) => void}} PartHooks
+ * @typedef {{onMarkdown?: (host: HTMLElement) => void, onBlockComment?: (button: HTMLButtonElement) => void, lines?: import('../content-types.js').PartLines}} PartHooks
  * onMarkdown は Markdown の描画が終わった（失敗の表示を含む）後に呼ぶ。描画はサーバで行うので、
- * 見出しや選択の印はこの後でないと付けられない。onDiagramComment を渡した図にだけコメントのボタンを置く。
+ * 見出しや選択の印はこの後でないと付けられない。onBlockComment を渡した図と抜粋にだけコメントのボタンを置く。
+ * lines はそのパーツの保存した行（抜粋の行）。
  */
 
 /**
- * @param {import('../diagrams/types.js').Part} value
+ * @param {import('../content-types.js').ContentPart} value
  * @param {PartHooks} [hooks]
  */
 export function partView(value, hooks = {}) {
@@ -44,10 +49,12 @@ export function partView(value, hooks = {}) {
     pre.append(textEl("code", "", body));
     frame.append(pre, copyCodeButton(body));
     host.append(frame);
+  } else if (value.type === "excerpt") {
+    host.append(excerptView(value, hooks.lines?.excerpt ?? [], hooks.onBlockComment));
   } else if (value.type === "sequence" || value.type === "flow") {
-    host.append(diagramViewport(value, false, { comment: hooks.onDiagramComment }));
+    host.append(diagramViewport(value, false, { comment: hooks.onBlockComment }));
   } else if (value.type === "diagram") {
-    host.append(gridView(value, { comment: hooks.onDiagramComment }));
+    host.append(gridView(value, { comment: hooks.onBlockComment }));
   } else {
     host.append(textEl("pre", "part-original", JSON.stringify(value, null, 2)));
   }

@@ -15,6 +15,7 @@ import {
   currentContentsIndex,
 } from "../explanation-model.js";
 import { partView } from "./parts.js";
+import { lineLocation } from "./excerpt.js";
 
 /** 画面が本文の中へ後から入れる要素（札）の印。選択の位置を数えるときに中へ入らない。 */
 const INJECTED = "data-explanation-injected";
@@ -367,6 +368,17 @@ export function explanationReferences(references, navigate = true) {
   return host;
 }
 
+/**
+ * ブロック全体へのコメントの入力欄に出す引用。図と抜粋は title、title の無い抜粋はパスと行の範囲。
+ * @param {any} part
+ */
+function blockQuote(part) {
+  if (part.type === "excerpt") {
+    return part.title ?? lineLocation(part.reference);
+  }
+  return "title" in part ? String(part.title) : "";
+}
+
 /** 描画のたびに進める。前の描画の Markdown が後から終わっても、今の文書に手を出させない。 */
 let renderToken = 0;
 let refreshQueued = false;
@@ -546,14 +558,15 @@ export function renderExplanationDocument() {
               scheduleReadingRefresh();
             }
           },
-          onDiagramComment: (control) =>
+          onBlockComment: (control) =>
             actions.openExplanationEditor({
               blockId: block.id,
               selection: null,
               anchor: () => control.getBoundingClientRect(),
-              quote: "title" in block.part ? String(block.part.title) : "",
+              quote: blockQuote(block.part),
               returnFocus: control,
             }),
+          lines: version.lines?.[block.id],
         }),
       );
       article.append(explanationReferences(block.references));

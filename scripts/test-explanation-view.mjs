@@ -5,6 +5,7 @@
 //   node scripts/test-explanation-view.mjs <kemi-bin> --navigation        説明の見方（目次・幅・版の更新・2 つの画面・保留と復元・参照）だけ
 //   node scripts/test-explanation-view.mjs <kemi-bin> --live-navigation   --live の説明（ページの参照・保留と復元・渡す）だけ
 //   node scripts/test-explanation-view.mjs <kemi-bin> --range-navigation  コミット範囲のグループ単位の参照だけ
+//   node scripts/test-explanation-view.mjs <kemi-bin> --code-links        抜粋と保存した行（Outdated・Open in Code・畳み・引用・復元・--live）だけ
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
@@ -17,6 +18,10 @@ import { temporaryDirectory } from './lib/fixture.mjs';
 import { getJson, isolatedEnvironment, kemiOutput, launchKemi, postJson, stopKemi } from './lib/kemi.mjs';
 
 const run = promisify(execFile);
+const sectionFlags = ['--parts-only', '--navigation', '--live-navigation', '--range-navigation', '--code-links'];
+const chosenSections = sectionFlags.filter(flag => process.argv.includes(flag));
+/** 節を走らせるか。節を選ぶ引数が無ければ全部の節を走らせる。 */
+const runs = flag => chosenSections.length === 0 || chosenSections.includes(flag);
 const binary = resolve(process.argv[2]);
 let root = await temporaryDirectory('kemi-parts-');
 const session = `kemi-parts-${process.pid}`;
@@ -60,7 +65,7 @@ const longEnd = {type:'flow',title:'Long end label',role:'example',nodes:[{id:'a
 const tallStart = {type:'flow',title:'Tall font start',role:'example',nodes:[{id:'a',kind:'start',label:'n'.repeat(40)}],edges:[]};
 const touching = {type:'flow',title:'Allowed contact and crossing',role:'example',nodes:[{id:'a',kind:'process',label:'A',position:{x:160,y:100},width:180,height:64},{id:'b',kind:'process',label:'B',position:{x:340,y:100},width:180,height:64},{id:'c',kind:'process',label:'C',position:{x:160,y:400}},{id:'d',kind:'process',label:'D',position:{x:500,y:400}}],edges:[{from:'a',to:'d',from_port:'south',to_port:'north',via:[]},{from:'b',to:'c',from_port:'south',to_port:'north',via:[]}]};
 let running;
-if (!process.argv.includes('--navigation') && !process.argv.includes('--live-navigation') && !process.argv.includes('--range-navigation')) try {
+if (runs('--parts-only')) try {
   await writeFile(join(root, 'a.txt'), 'old\n');
   await run('git', ['init', '-q', root]);
   await run('git', ['-C', root, 'add', 'a.txt']);
@@ -195,7 +200,7 @@ if (!process.argv.includes('--navigation') && !process.argv.includes('--live-nav
   if (running) await stopKemi(running);
 }
 
-if (!process.argv.includes('--parts-only') && !process.argv.includes('--live-navigation') && !process.argv.includes('--range-navigation')) try {
+if (runs('--navigation')) try {
   root = await temporaryDirectory('kemi-explanation-');
   await writeFile(join(root, 'a.txt'), 'old\n');
   await run('git', ['init', '-q', root]);
@@ -495,7 +500,7 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--live-nav
   if (running) await stopKemi(running);
 }
 
-if (!process.argv.includes('--parts-only') && !process.argv.includes('--navigation') && !process.argv.includes('--range-navigation')) {
+if (runs('--live-navigation')) {
   root=await temporaryDirectory('kemi-explanation-live-');
   const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end(`<html><body><h1>${req.url}</h1><a href="/other?one=1">Other page</a></body></html>`)});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
@@ -583,7 +588,7 @@ if (!process.argv.includes('--parts-only') && !process.argv.includes('--navigati
   }
 }
 
-if (process.argv.includes('--range-navigation') || process.argv.length===3) {
+if (runs('--range-navigation')) {
   root=await temporaryDirectory('kemi-explanation-range-');
   await writeFile(join(root,'a.txt'),'old\n');await run('git',['init','-q',root]);await run('git',['-C',root,'add','a.txt']);
   const commit=()=>run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qam','fixture']);
@@ -621,5 +626,168 @@ if (process.argv.includes('--range-navigation') || process.argv.length===3) {
   } finally {
     await close();
     if (running) await stopKemi(running);
+  }
+}
+
+if (runs('--code-links')) {
+  // 作業ツリーのレビュー。説明の抜粋と、返信・発言の抜粋は、受け取った時点の行（保存した行）を出す。
+  root=await temporaryDirectory('kemi-explanation-code-');
+  const source=Array.from({length:40},(_,i)=>`fn line_${i+1}() {}`);
+  const changed=source.map((line,i)=>i===2||i===3?`fn changed_${i+1}() {}`:line);
+  const write=lines=>writeFile(join(root,'src','a.rs'),`${lines.join('\n')}\n`);
+  await mkdir(join(root,'src'));await write(source);
+  await run('git',['init','-q',root]);await run('git',['-C',root,'add','src/a.rs']);
+  await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+  await write(changed);
+  const lineRef=(start,end)=>({type:'code',unit:null,group_id:'worktree',path:'src/a.rs',side:'new',start_line:start,end_line:end});
+  const shortExcerpt={type:'excerpt',title:'Short excerpt',reference:lineRef(2,5)};
+  const longExcerpt={type:'excerpt',title:'Long excerpt',reference:lineRef(10,29)};
+  const sections=[{id:'code',title:'Code links',blocks:[
+    {id:'intro',part:{type:'text',body:'Excerpts below.'},references:[]},
+    {id:'short',part:shortExcerpt,references:[]},
+    {id:'long',part:longExcerpt,references:[]},
+    ...Array.from({length:6},(_,i)=>({id:`after-${i}`,part:{type:'text',body:`After paragraph ${i}\n\n${'Reader context. '.repeat(40)}`},references:[]})),
+  ]}];
+  await writeFile(join(root,'explanation.json'),JSON.stringify({sections}));
+  const block=id=>`document.querySelector('[data-explanation-block="${id}"]')`;
+  const rowsOf=host=>`Array.from(${host}?.querySelectorAll('.saved-line .saved-line-text')??[]).map(e=>e.textContent)`;
+  const outdatedIn=host=>`!!${host}?.querySelector('.t-outdated-mark:not([hidden])')`;
+  const updateCode=async()=>{
+    await wait(`document.querySelector('#update-badge')?.checkVisibility()`);
+    await browser('find','role','button','click','--name','Update available','--exact');
+  };
+  try {
+    running=await start(['--worktree','--explanation',join(root,'explanation.json')]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`${rowsOf(block('short'))}.length===6`);
+    // 新側の 2〜5 行は、変更の塊の中で消した 2 行を先に、足した 2 行を後に置いた 6 行。
+    assert.deepEqual(await evaluate(rowsOf(block('short'))),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn changed_3() {}','fn changed_4() {}','fn line_5() {}']);
+    assert.equal(await evaluate(`${block('short')}.querySelector('.line-reference-path').textContent`),'src/a.rs:2–5 (new)');
+    // 20 行の抜粋は最初の 8 行と最後の 4 行、間に Show 8 more lines。押すと全部の行が出る。
+    assert.equal(await evaluate(`${rowsOf(block('long'))}.length`),12);
+    await evaluate(`Array.from(${block('long')}.querySelectorAll('button')).find(e=>e.textContent.includes('Show 8 more lines')).click();true`);
+    assert.equal(await evaluate(`${rowsOf(block('long'))}.length`),20);
+    assert.equal(await evaluate(`${outdatedIn(block('short'))} || ${outdatedIn(block('long'))}`),false);
+    console.log('PASS: excerpts show the saved diff rows with the deleted lines first, and 20 rows fold to 12 with Show 8 more lines');
+    // 抜粋の行は選べるが、選んでもコメントのボタンは出さない。コメントは見出しの行のボタンから、ブロック全体に付ける。
+    await selectText(`${block('short')}.querySelector('.saved-line-text').firstChild`,0,6);
+    assert.equal(await evaluate(`getSelection().toString()`),'fn lin');
+    assert.equal(await evaluate(`!!document.querySelector('.explanation-selection-comment')?.checkVisibility()`),false);
+    await evaluate(`getSelection().removeAllRanges();true`);
+    await browser('find','role','button','click','--name','Comment on Short excerpt','--exact');
+    await wait(`document.querySelector('.explanation-comment-editor')?.checkVisibility()`);
+    assert.equal(await evaluate(`document.querySelector('.explanation-comment-quote').textContent`),'Short excerpt');
+    assert.ok(await evaluate(`document.querySelector('.explanation-comment-target').textContent.includes('Whole block')`));
+    await evaluate(`(()=>{const input=document.querySelector('.explanation-comment-editor textarea');input.value='Why these lines?';input.dispatchEvent(new Event('input'));return true})()`);
+    await browser('find','role','button','click','--name','Add comment','--exact');
+    await wait(`${block('short')}.querySelector(':scope > .explanation-cards')?.textContent.includes('Why these lines?')`);
+    console.log('PASS: excerpt lines can be selected without a selection comment button, and the heading button comments on the whole block quoting its title');
+    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(root)});
+    const comment=(await getJson(running.url,'api/review')).comments.find(c=>c.body==='Why these lines?');
+    const replyExcerpt={type:'excerpt',title:'Reply excerpt',reference:lineRef(3,4)};
+    const messageExcerpt={type:'excerpt',title:'Message excerpt',reference:lineRef(6,7)};
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+      {type:'reply',comment_id:comment.id,parts:[{type:'text',body:'Because of this.'},replyExcerpt]},
+      {type:'message',parts:[messageExcerpt]},
+    ]})});
+    await evaluate(`${block('short')}.querySelector('.explanation-card').click();true`);
+    const thread=`document.querySelector('#cv-thread-body')`;
+    await wait(`${rowsOf(`${thread}.querySelector('.part-excerpt')`)}.length===6`);
+    // スレッドの引用は元のブロックの抜粋、返信は返信の抜粋（新側の 3〜4 行は足した 2 行。消した行は範囲の最初の行より前）。
+    assert.deepEqual(await evaluate(`Array.from(${thread}.querySelectorAll('.part-excerpt')).map(e=>e.querySelector('.line-reference-path').textContent)`),['src/a.rs:2–5 (new)','src/a.rs:3–4 (new)']);
+    assert.deepEqual(await evaluate(rowsOf(`${thread}.querySelectorAll('.part-excerpt')[1]`)),['fn changed_3() {}','fn changed_4() {}']);
+    await browser('find','role','button','click','--name','‹ Conversation');
+    const list=`document.querySelector('#cv-list')`;
+    const message=`Array.from(${list}.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Message excerpt'))`;
+    await wait(`${rowsOf(message)}.length===2`);
+    assert.deepEqual(await evaluate(rowsOf(message)),['fn line_6() {}','fn line_7() {}']);
+    console.log('PASS: the thread quotes the excerpt with its saved lines, and replies and messages show their own excerpts');
+    // 指した範囲の前に行を足して取り込み直すと、行はそのままで Outdated が付く。元に戻して取り込み直すと消える。
+    await write(['// inserted',...changed]);
+    await updateCode();
+    await wait(`${outdatedIn(block('short'))} && ${outdatedIn(block('long'))}`);
+    assert.deepEqual(await evaluate(rowsOf(block('short'))),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn changed_3() {}','fn changed_4() {}','fn line_5() {}']);
+    await write(changed);
+    await updateCode();
+    await wait(`!${outdatedIn(block('short'))} && !${outdatedIn(block('long'))}`);
+    console.log('PASS: after inserting a line before the range and updating, excerpts keep their saved rows with Outdated, and reverting removes it');
+    // Open in Code は Code の見方のその行へ移り、Back to explanation で元の読み位置へ戻る。
+    await evaluate(`${block('long')}.scrollIntoView({block:'start'});true`);
+    await frames();
+    const readingTop=await evaluate(`document.querySelector('[aria-label="Explanation"][role="region"]').scrollTop`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:10–29 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_10() {}'))`);
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    await frames();
+    assert.equal(await evaluate(`document.querySelector('[aria-label="Explanation"][role="region"]').scrollTop`),readingTop);
+    console.log('PASS: Open in Code moves to the line in the Code view and Back to explanation restores the reading position');
+    // 版 1 の抜粋にコメントした後、コードを変えて同じ抜粋の版 2 を受け取る。本文は版 2 の行、引用は版 1 の行。
+    const edited=changed.map((line,i)=>i===4?'fn edited_5() {}':line);
+    await write(edited);
+    await updateCode();
+    await wait(`${outdatedIn(block('short'))}`);
+    const current=JSON.parse(await cli('explain',id,'--context'));
+    await writeFile(join(root,'update.json'),JSON.stringify({expected_revision:current.explanation_revision,base_display_version:current.diff_display_version,sections}));
+    await cli('explain',id,'--file',join(root,'update.json'));
+    await wait(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent.includes('Open explanation revision 2'))`);
+    await browser('find','role','button','click','--name','Open explanation revision 2');
+    await wait(`${rowsOf(block('short'))}.includes('fn edited_5() {}')`);
+    assert.equal(await evaluate(outdatedIn(block('short'))),false);
+    await evaluate(`${block('short')}.querySelector('.explanation-card').click();true`);
+    await wait(`${rowsOf(`${thread}.querySelector('.part-excerpt')`)}.length===6`);
+    assert.deepEqual(await evaluate(rowsOf(`${thread}.querySelector('.part-excerpt')`)),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn changed_3() {}','fn changed_4() {}','fn line_5() {}']);
+    console.log('PASS: revision 2 shows the lines read at revision 2 while the thread quote keeps the revision 1 lines');
+    // 保留して復元しても同じ行が出る。
+    await stopKemi(running);
+    running=await start(['--resume',id]);await browser('open',running.url);
+    await wait(`${rowsOf(block('short'))}.length===7`);
+    assert.deepEqual(await evaluate(rowsOf(block('short'))),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn line_5() {}','fn changed_3() {}','fn changed_4() {}','fn edited_5() {}']);
+    await browser('find','role','button','click','--name','‹ Conversation').catch(()=>{});
+    await evaluate(`${block('short')}.querySelector('.explanation-card').click();true`);
+    await wait(`Array.from(${thread}.querySelectorAll('.part-excerpt')).length===2`);
+    assert.deepEqual(await evaluate(rowsOf(`${thread}.querySelectorAll('.part-excerpt')[1]`)),['fn changed_3() {}','fn changed_4() {}']);
+    console.log('PASS: suspended and resumed excerpts show the same saved lines in the explanation and the conversation');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
+  }
+  // --live のレビュー。返信と発言の抜粋が出て、同じ手順で Outdated が付いて消える。
+  root=await temporaryDirectory('kemi-explanation-code-live-');
+  const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
+  await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
+  try {
+    await mkdir(join(root,'src'));await write(source);
+    await run('git',['init','-q',root]);await run('git',['-C',root,'add','src/a.rs']);
+    await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+    await write(changed);
+    running=await start(['--live',`http://127.0.0.1:${dev.address().port}/`]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
+    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+      {type:'message',parts:[{type:'text',body:'Live excerpt'},{type:'excerpt',title:'Live excerpt',reference:lineRef(2,5)}]},
+    ]})});
+    const live=`Array.from(document.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Live excerpt'))`;
+    await evaluate(`document.querySelector('button[aria-label^="Conversation ("]').click();true`);
+    await wait(`${rowsOf(live)}.length===6`);
+    assert.equal(await evaluate(outdatedIn(live)),false);
+    await write(['// inserted',...changed]);
+    await updateCode();
+    await wait(outdatedIn(live));
+    await write(changed);
+    await updateCode();
+    await wait(`!${outdatedIn(live)}`);
+    // 範囲がいまの行数を超えると、Outdated に加えて理由を出し、Open in Code を使えなくする。
+    await write(changed.slice(0,3));
+    await updateCode();
+    await wait(`${live}?.querySelector('.line-reference-unavailable:not([hidden])')?.textContent==='Reference unavailable for this display version · The requested lines are no longer present.'`);
+    assert.equal(await evaluate(`${outdatedIn(live)} && ${live}.querySelector('.line-reference-open').disabled`),true);
+    console.log('PASS: --live messages show excerpts that become Outdated after an inserted line and clear after reverting; a range past the end gives the reason and disables Open in Code');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
+    dev.close();
   }
 }

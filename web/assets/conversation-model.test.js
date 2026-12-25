@@ -45,6 +45,12 @@ test("text パーツの無い parts は、最初のパーツの種類の呼び�
   );
 });
 
+test("an_excerpt_only_post_is_listed_as_Excerpt", () => {
+  const excerpt = { type: "excerpt", reference: { type: "code", unit: null, group_id: "worktree", path: "a.rs", side: "new", start_line: 1, end_line: 2 } };
+
+  assert.equal(firstLine({ body: null, parts: [excerpt] }), "Excerpt");
+});
+
 test("chip_shows_the_first_line_of_the_body", () => {
   assert.equal(firstLine("一行目\n二行目"), "一行目");
   assert.equal(firstLine("\n\n本文"), "本文");

@@ -415,7 +415,7 @@ function threadBody(comment, info) {
       selected.setAttribute('aria-label', 'Selected text');
       context.append(selected);
     }
-    context.append(partView(quote.block.part));
+    context.append(partView(quote.block.part, { lines: comment.quote_lines ?? undefined }));
     if (quote.block.references.length) {
       context.append(
         textEl('p', '', 'Saved references. Open the original explanation to navigate using your current display version.'),

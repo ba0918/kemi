@@ -35,6 +35,7 @@
  *   openExplanationEditor: (request: EditorRequest) => void,
  *   liveView: (view: 'code'|'page', page?: string) => void,
  *   renderPartMarkdown: (body: string, host: HTMLElement) => Promise<void>,
+ *   checkSavedLines: (reference: import("./content-types.js").LineReference, saved: import("./content-types.js").SavedLine[]) => Promise<import("./content-types.js").LineStatus>,
  *   closeThread: () => void,
  *   loadCommitGroups: () => void,
  *   reloadThreadLines: () => void,

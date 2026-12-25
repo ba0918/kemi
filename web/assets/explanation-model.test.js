@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshness, resolveCodeReference, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex } from './explanation-model.js';
+import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex } from './explanation-model.js';
 
 test('reading and notification freshness use their own base and the screen Code token', () => {
   assert.equal(freshness('review:1', null), 'pending');
@@ -15,11 +15,39 @@ test('Code references resolve only in the screen list of the same generation', (
   assert.ok(resolveCodeReference({...reference,path:'missing'}, review, 'r:1').reason);
   assert.ok(resolveCodeReference({...reference,side:'old'}, {...review,groups:[{id:'all',files:[{id:'f',path:'a',status:'add'}]}]}, 'r:1').reason);
 });
-test('line references never infer unknown totals or shorten a requested range', () => {
+test('line references never shorten a requested range past a known total', () => {
   const line = {...reference,start_line:2,end_line:3};
-  assert.ok(resolveCodeReference(line, review, 'r:1').reason);
   assert.ok(resolveCodeReference(line, review, 'r:1', {new_total:2}).reason);
   assert.equal(resolveCodeReference(line, review, 'r:1', {new_total:3}).reason, null);
+  const counted = {...review,groups:[{id:'all',files:[{id:'f',path:'a',status:'modify',new_lines:2}]}]};
+  assert.ok(resolveCodeReference(line, counted, 'r:1').reason);
+});
+test('a_null_line_count_does_not_make_a_reference_unavailable', () => {
+  const line = {...reference,start_line:2,end_line:3};
+  const unknown = {...review,groups:[{id:'all',files:[{id:'f',path:'a',status:'modify',new_lines:null}]}]};
+  assert.equal(resolveCodeReference(line, unknown, 'r:1').reason, null);
+  assert.equal(resolveCodeReference(line, unknown, 'r:1').entry.file.id, 'f');
+  assert.ok(resolveCodeReference(line, unknown, 'r:1', {binary:true}).reason);
+});
+/** @returns {import('./content-types.js').SavedLine} */
+const savedLine = (/** @type {number} */ n) => ({kind:'unchanged',old_line:n,new_line:n,text:`line ${n}`});
+test('fourteen_saved_lines_are_not_folded_and_twenty_fold_to_twelve_with_eight_hidden', () => {
+  const fourteen = Array.from({length:14}, (_, i) => savedLine(i + 1));
+  assert.deepEqual(foldSavedLines(fourteen), {head:fourteen, hidden:0, tail:[]});
+  const twenty = Array.from({length:20}, (_, i) => savedLine(i + 1));
+  const folded = foldSavedLines(twenty);
+  assert.deepEqual(folded.head.map(line => line.new_line), [1,2,3,4,5,6,7,8]);
+  assert.equal(folded.hidden, 8);
+  assert.deepEqual(folded.tail.map(line => line.new_line), [17,18,19,20]);
+});
+test('saved lines differ from the current lines when any kind, line number or text differs', () => {
+  /** @type {import('./content-types.js').SavedLine[]} */
+  const saved = [savedLine(1), {kind:'add',old_line:null,new_line:2,text:'b'}];
+  assert.equal(sameSavedLines(saved, structuredClone(saved)), true);
+  assert.equal(sameSavedLines(saved, [savedLine(1)]), false);
+  assert.equal(sameSavedLines(saved, [savedLine(1), {...saved[1],kind:'delete'}]), false);
+  assert.equal(sameSavedLines(saved, [{...savedLine(1),old_line:5}, saved[1]]), false);
+  assert.equal(sameSavedLines(saved, [savedLine(1), {...saved[1],text:'c'}]), false);
 });
 
 test('an explicitly absent side is unavailable even when the entry is labelled modified', () => {

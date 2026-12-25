@@ -2,9 +2,10 @@
 import * as api from "../api.js";
 import { actions } from "../actions.js";
 import { dom } from "../dom.js";
-import { state, currentUnit, fileCacheKey, explanationInteractable } from "../state.js";
+import { state, fileCacheKey, explanationInteractable } from "../state.js";
 import { resolveCodeReference, explanationElementId } from "../explanation-model.js";
-import { onResize } from "./display.js";
+import { skipHidingLine } from "../model.js";
+import { expandSkip, onResize } from "./display.js";
 import { applyReview, jumpToEntry, selectIndex } from "./files.js";
 import { updateComments } from "./comments.js";
 import { renderHeader } from "../views/header.js";
@@ -19,6 +20,8 @@ import {
 import { showOverlay } from "../views/overlay.js";
 import { setupExplanationSelection } from "./explanation/selection.js";
 import { syncSidePane } from "./side-pane.js";
+import { confirmReference, forgetCurrentLines, reviewForUnit } from "./code-lines.js";
+import { recheckLineReferences } from "../views/excerpt.js";
 
 let closeSelection = () => {};
 
@@ -56,7 +59,7 @@ function editorScope(request, block) {
   if (request.selection) {
     return "Selected text";
   }
-  if (block.part.type === "text" || block.part.type === "code") {
+  if (block.part.type === "text" || block.part.type === "code" || block.part.type === "excerpt") {
     return "Whole block";
   }
   return "Whole diagram";
@@ -220,7 +223,8 @@ export async function startExplanation(review) {
   const current = history?.versions.find(
     (/** @type {any} */ version) => version.revision === history.current_revision,
   );
-  state.explanation.latest = current ?? null;
+  // 一覧は今の版の保存した行を版の外に持つ。api/explanation の版と同じ形にそろえる。
+  state.explanation.latest = current ? { ...current, lines: history.lines ?? {} } : null;
   if (current) {
     await openLatestExplanation();
   } else {
@@ -276,6 +280,8 @@ export function explanationChanged() {
 
 export function explanationCodeChanged() {
   renderExplanationStatus();
+  forgetCurrentLines();
+  recheckLineReferences();
 }
 
 /**
@@ -309,51 +315,44 @@ async function commentOnExplanation(block, body, revision, selection = null) {
   }
 }
 
-/** @param {any} reference */
+/**
+ * 参照で Code の見方（Page 参照は Page の見方）へ移る。説明のブロックの参照と、抜粋・面の `Open in Code` が使う。
+ * 読んでいる説明が無くても（会話パネルの返信から）移れる。`Back to explanation` は EXPLANATION の見方から
+ * 移ったときだけ出す。
+ * @param {any} reference
+ */
 export async function followExplanationReference(reference) {
   const unavailable = (/** @type {string} */ reason) =>
     showOverlay("Reference unavailable for this display version", reason);
   const version = state.explanation.reading;
-  if (!version) {
-    return;
+  const fromExplanation = state.view === "explanation" && Boolean(version);
+  if (fromExplanation) {
+    state.explanation.scrollTop = dom.explanationDocument.scrollTop;
   }
-  state.explanation.scrollTop = dom.explanationDocument.scrollTop;
   try {
-    await api.holdExplanation(state.explanation.screen, version.revision);
+    if (fromExplanation) {
+      await api.holdExplanation(state.explanation.screen, version.revision);
+    }
     if (reference.type === "page") {
       if (!state.review?.live) {
         unavailable("Page is available only in a live review.");
         return;
       }
-      state.explanation.returnTo = true;
+      state.explanation.returnTo = fromExplanation;
       actions.liveView("page", reference.url);
       state.view = "page";
       showView();
       return;
     }
-    const review = reference.unit === currentUnit() ? state.review : state.reviews.get(reference.unit);
+    const review = reviewForUnit(reference.unit);
     // 最新一覧の取得は、参照移動だけで読者が選んだCodeの世代を変えてしまう。
-    const whole = resolveCodeReference(
-      { ...reference, start_line: null, end_line: null },
-      review,
-      state.codeToken,
-    );
-    if (whole.reason) {
-      unavailable(whole.reason);
+    const resolved = await confirmReference(reference);
+    if (!resolved.entry) {
+      unavailable(resolved.reason ?? "");
       return;
     }
-    const entry = whole.entry;
-    const resolved = resolveCodeReference(
-      reference,
-      review,
-      state.codeToken,
-      state.cache.get(fileCacheKey(entry)),
-    );
-    if (resolved.reason) {
-      unavailable(resolved.reason);
-      return;
-    }
-    state.explanation.returnTo = true;
+    const entry = resolved.entry;
+    state.explanation.returnTo = fromExplanation;
     if (review !== state.review) {
       applyReview(review, false);
     }
@@ -373,6 +372,11 @@ export async function followExplanationReference(reference) {
       if (after.reason) {
         unavailable(after.reason);
         return;
+      }
+      // 指した行が折りたたみの中なら、その折りたたみを開いてから移る（開かないと行が無く、移った先が分からない）。
+      const fold = skipHidingLine(state.rows, reference.side, reference.start_line);
+      if (fold >= 0) {
+        await expandSkip(fold);
       }
       await jumpToEntry(entry, { side: reference.side, line: reference.start_line });
     }

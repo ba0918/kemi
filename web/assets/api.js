@@ -108,6 +108,22 @@ export function getFile(id, range, options = {}) {
 }
 
 /**
+ * 参照の範囲にかかる、いまの内容の差分の行（R-EXPLANATION-LINES）。保存した行と同じ 1 列の並び。
+ * 読めない・片側が無い・範囲がいまの行数を超えるときは、その理由で断られる。
+ * @param {string} id
+ * @param {import('./content-types.js').LineReference} reference
+ * @returns {Promise<{lines: import('./content-types.js').SavedLine[]}>}
+ */
+export function getLines(id, reference) {
+  const params = new URLSearchParams({
+    side: reference.side,
+    start: String(reference.start_line),
+    end: String(reference.end_line),
+  });
+  return getJson(`api/lines/${encodeURIComponent(id)}?${params}`);
+}
+
+/**
  * 描画表示の HTML とブロックの一覧（R-RENDER）。表示時に初めて計算される。
  * @param {string} id
  * @param {{dark?: boolean, highlight?: string}} [options]

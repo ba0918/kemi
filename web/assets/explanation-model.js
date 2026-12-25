@@ -46,15 +46,64 @@ export function resolveCodeReference(reference, review, token, data) {
     return unavailable("The requested side is absent.");
   }
   if (reference.start_line !== null) {
-    const total = data?.[`${reference.side}_total`] ?? entry.file[`${reference.side}_lines`];
-    if (!Number.isInteger(total) || data?.binary || data?.content_skipped) {
-      return unavailable("The line count is unknown or this content cannot be loaded.");
+    if (data?.binary || data?.content_skipped) {
+      return unavailable(UNREADABLE_LINES);
     }
-    if (reference.end_line > total) {
-      return unavailable("The requested lines are no longer present.");
+    // 行数を先に数えない入力（コミットの範囲・作業ツリー・ステージ）では行数が null。null は理由にせず、
+    // 範囲は内容を読んでから確かめる（R-EXPLANATION-LINES）。
+    const total = data?.[`${reference.side}_total`] ?? entry.file[`${reference.side}_lines`];
+    if (Number.isInteger(total) && reference.end_line > total) {
+      return unavailable(MISSING_LINES);
     }
   }
   return { entry, reason: null };
+}
+
+/** 行を読めないエントリ（バイナリ・内容を省いたファイル）を指す行参照の理由。 */
+export const UNREADABLE_LINES = "The line count is unknown or this content cannot be loaded.";
+/** 範囲がいまの行数を超える行参照の理由。 */
+export const MISSING_LINES = "The requested lines are no longer present.";
+
+/** 抜粋の保存した行を畳む境目（R-EXPLANATION-CODE-PANEL）。これを超えたら最初と最後だけを残す。 */
+const FOLD_LIMIT = 14;
+const FOLD_HEAD = 8;
+const FOLD_TAIL = 4;
+
+/**
+ * 抜粋に出す行。14 行を超えたら最初の 8 行と最後の 4 行を残し、間の行の数を hidden に返す。
+ * @template T
+ * @param {T[]} lines
+ * @returns {{head: T[], hidden: number, tail: T[]}}
+ */
+export function foldSavedLines(lines) {
+  if (lines.length <= FOLD_LIMIT) {
+    return { head: lines, hidden: 0, tail: [] };
+  }
+  return {
+    head: lines.slice(0, FOLD_HEAD),
+    hidden: lines.length - FOLD_HEAD - FOLD_TAIL,
+    tail: lines.slice(lines.length - FOLD_TAIL),
+  };
+}
+
+/** @typedef {import('./content-types.js').SavedLine} SavedLine */
+
+/**
+ * 保存した行といまの行が同じか。行の数と、各行の種類・旧側と新側の行番号・本文をすべて比べる。
+ * @param {SavedLine[]} saved
+ * @param {SavedLine[]} current
+ */
+export function sameSavedLines(saved, current) {
+  return (
+    saved.length === current.length &&
+    saved.every(
+      (line, index) =>
+        line.kind === current[index].kind &&
+        line.old_line === current[index].old_line &&
+        line.new_line === current[index].new_line &&
+        line.text === current[index].text,
+    )
+  );
 }
 
 /**

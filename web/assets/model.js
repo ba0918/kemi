@@ -1662,6 +1662,39 @@ export function lineHasAnchor(line, side, number) {
 }
 
 /**
+ * その側の行番号 line を畳んでいる折りたたみの行の位置。畳まれていなければ -1。折りたたみが隠すのは、
+ * 前の行と後ろの行の、その側の行番号の間の行（後ろに行が無ければ前の行より後の全部）。
+ * @param {{ kind: string, old?: { number: number | string } | null, new?: { number: number | string } | null }[]} rows
+ * @param {"old" | "new"} side
+ * @param {number} line
+ * @returns {number}
+ */
+export function skipHidingLine(rows, side, line) {
+  /** @param {number} index @param {number} step */
+  const neighbour = (index, step) => {
+    for (let at = index + step; at >= 0 && at < rows.length; at += step) {
+      const row = rows[at];
+      if (row.kind === "skip") {
+        return null;
+      }
+      const number = row[side]?.number;
+      if (number !== undefined && number !== null) {
+        return Number(number);
+      }
+    }
+    return null;
+  };
+  return rows.findIndex((row, index) => {
+    if (row.kind !== "skip") {
+      return false;
+    }
+    const before = neighbour(index, -1) ?? 0;
+    const after = neighbour(index, 1) ?? Infinity;
+    return before < line && line < after;
+  });
+}
+
+/**
  * 行にコメントを付けるときの既定の側。新側があれば新側、無ければ旧側。
  * @param {DisplayLine} line
  * @returns {{ side: "old" | "new", number: number } | null}

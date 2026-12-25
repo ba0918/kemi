@@ -247,7 +247,7 @@ function threadFolded(comment, folded) {
  * text パーツの無い parts の 1 行目に出す、最初のパーツの種類の呼び名（R-VIEW）。図はどの型も Diagram。
  * @type {Record<string, string>}
  */
-const PART_LABELS = { code: "Code", diagram: "Diagram", sequence: "Diagram", flow: "Diagram" };
+const PART_LABELS = { code: "Code", excerpt: "Excerpt", diagram: "Diagram", sequence: "Diagram", flow: "Diagram" };
 
 /**
  * コメントの札と会話パネルの項目に出す、本文の最初の空でない行。

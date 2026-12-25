@@ -5,6 +5,7 @@ import { onHorizontalScroll, onCodeWheel, onHorizontalKey } from "./features/hor
 import * as api from "./api.js";
 import { bindActions } from "./actions.js";
 import { renderPartMarkdown } from './features/parts.js';
+import { checkSavedLines } from './features/code-lines.js';
 import {
   collapseAll,
   expandAll,
@@ -370,6 +371,7 @@ bindActions({
   openExplanationEditor,
   liveView: (view, page) => live.setView(view, page),
   renderPartMarkdown,
+  checkSavedLines,
   addComment,
   closeThread,
   loadCommitGroups: () => void loadCommitGroups(),
