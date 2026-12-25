@@ -5,7 +5,7 @@
 // 面は開いた見方のもの。ほかの見方へ移ると覚えて閉じ、その見方へ戻ると開き直す。
 import { dom } from "../dom.js";
 import { CONVERSATION_MAX_WIDTH, CONVERSATION_MIN_WIDTH, state } from "../state.js";
-import { elementStep, findShownPart, panelsAfterViewChange, referencedElements, shownParts } from "../element-references.js";
+import { elementStep, findShownPart, panelMemory, referencedElements, shownParts } from "../element-references.js";
 import { rightColumnKeyWidth } from "../model.js";
 import { saveCodePanelWidth, saveConversationOpen } from "../storage.js";
 import { renderConversation } from "../views/conversation.js";
@@ -23,9 +23,9 @@ let origin = null;
 /**
  * ほかの見方へ移ったときに閉じた面。見方ごとに 1 つ。
  * @typedef {{view: "explanation" | "code" | "page", part: ContentPart, key: string | null, element: string, tab: "code" | "conversation"}} ParkedPanel
- * @type {Partial<Record<"explanation" | "code" | "page", ParkedPanel>>}
+ * @type {{viewChanged: (open: ParkedPanel | null, view: "explanation" | "code" | "page", returning: boolean) => ParkedPanel | null}}
  */
-let parked = {};
+const parked = panelMemory();
 
 /** いま出しうるパーツ（読んでいる説明、スレッドの引用、返信・発言）。 */
 function candidates() {
@@ -211,24 +211,24 @@ export function showCodeTab() {
 
 /**
  * 見方が変わった。面を開いた見方から離れたら、面を覚えて閉じる（右の列は × で閉じたときと同じになる）。
- * 面を覚えている見方へ戻ったら、同じ要素とタブで開き直す。要素が消えていれば開き直さない。
+ * 戻る操作で面を覚えている見方へ戻ったら、同じ要素とタブで開き直す。要素が消えていれば開き直さない。
+ * ほかの移り方（コメントしたブロックへ移る、最新の説明を開く、`--live` の見方の同期など）では開き直さず、その見方の面を忘れる。
  * 読み位置とフォーカスは変えない（見方が戻す読み位置は、面を開いたままの列の幅で覚えたものなので、
  * 見方がそれを戻す前に呼ぶ）。
  * @param {"explanation" | "code" | "page"} view
+ * @param {boolean} returning `Back to explanation` か見方の切り替えで移ったか
  */
-export function followView(view) {
+export function followView(view, returning) {
   const panel = state.codePanel;
   /** @type {ParkedPanel | null} */
   const open = panel.open && panel.part && panel.element !== null
     ? { view: panel.view, part: panel.part, key: panel.key, element: panel.element, tab: panel.tab }
     : null;
-  const change = panelsAfterViewChange(open, parked, view);
-  parked = change.parked;
+  const reopen = parked.viewChanged(open, view, returning);
   if (open && open.view !== view) {
     origin = null;
     shut();
   }
-  const reopen = change.reopen;
   const found = reopen && findShownPart(candidates(), reopen);
   if (!reopen || !found) {
     return;

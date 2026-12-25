@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { referencedElements, elementStep, elementMark, withElementMarks, keepMarkWhole, shownParts, findShownPart, panelsAfterViewChange } from './element-references.js';
+import { referencedElements, elementStep, elementMark, withElementMarks, keepMarkWhole, shownParts, findShownPart, panelMemory } from './element-references.js';
 
 /** @typedef {import('./content-types.js').ContentPart & import('./content-types.js').WithElementReferences} Part */
 /** @returns {import('./content-types.js').LineReference} */
@@ -148,20 +148,45 @@ test('the_remembered_diagram_is_found_as_it_was_or_by_its_place_while_the_elemen
   assert.equal(findShownPart([], {part:before.block, key:null, element:'a'}), null);
 });
 
-test('leaving_a_view_remembers_its_panel_and_coming_back_reopens_it', () => {
-  const panel = {view:/** @type {'explanation'} */ ('explanation'), element:'a'};
-  const left = panelsAfterViewChange(panel, {}, 'code');
-  assert.deepEqual(left, {parked:{explanation:panel}, reopen:null});
-  assert.deepEqual(panelsAfterViewChange(null, left.parked, 'page'), {parked:{explanation:panel}, reopen:null});
-  assert.deepEqual(panelsAfterViewChange(null, left.parked, 'explanation'), {parked:{}, reopen:panel});
+/** @typedef {{view: 'explanation' | 'code' | 'page', element: string}} Remembered */
+/**
+ * 見方の移動を順に与え、移るたびに開き直す面（無ければ null）を並べる。
+ * @param {[Remembered | null, 'explanation' | 'code' | 'page', boolean][]} moves いま開いている面、移った先、戻る操作か
+ */
+const reopened = (moves) => {
+  const memory = panelMemory();
+  return moves.map(([open, view, returning]) => memory.viewChanged(open, view, returning));
+};
+/** @type {Remembered} */
+const inExplanation = {view:'explanation', element:'a'};
+/** @type {Remembered} */
+const inCode = {view:'code', element:'b'};
+
+test('leaving_a_view_remembers_its_panel_and_returning_to_it_reopens_it_once', () => {
+  assert.deepEqual(reopened([
+    [inExplanation, 'code', false], [null, 'page', true], [null, 'explanation', true], [inExplanation, 'code', true], [null, 'explanation', true],
+  ]), [null, null, inExplanation, null, inExplanation]);
+  // 開き直した面をまた閉じずにいれば、覚えた面はもう無い。
+  assert.deepEqual(reopened([[inExplanation, 'code', true], [null, 'explanation', true], [null, 'code', true], [null, 'explanation', true]]),
+    [null, inExplanation, null, null]);
 });
 
 test('each_view_keeps_its_own_panel_and_staying_in_the_view_changes_nothing', () => {
-  /** @typedef {{view: 'explanation' | 'code' | 'page', element: string}} Remembered */
-  /** @type {Remembered} */
-  const mine = {view:'code', element:'b'};
-  /** @type {Remembered} */
-  const other = {view:'explanation', element:'a'};
-  assert.deepEqual(panelsAfterViewChange(mine, {explanation:other}, 'explanation'), {parked:{code:mine}, reopen:other});
-  assert.deepEqual(panelsAfterViewChange(mine, {explanation:other}, 'code'), {parked:{explanation:other}, reopen:null});
+  assert.deepEqual(reopened([[inExplanation, 'code', true], [inCode, 'explanation', true], [null, 'code', true]]), [null, inExplanation, inCode]);
+  assert.deepEqual(reopened([[inCode, 'code', true], [null, 'explanation', true], [null, 'code', true]]), [null, null, null]);
+});
+
+test('arriving_in_a_view_by_a_move_other_than_a_return_forgets_its_panel', () => {
+  assert.deepEqual(reopened([[inExplanation, 'code', true], [null, 'explanation', false], [null, 'code', true], [null, 'explanation', true]]),
+    [null, null, null, null]);
+  // 忘れるのは移った先の見方の面だけ。離れた見方の面は覚えたまま。
+  assert.deepEqual(reopened([[inExplanation, 'code', true], [inCode, 'page', false], [null, 'explanation', false], [null, 'code', true]]),
+    [null, null, null, inCode]);
+});
+
+test('a_panel_closed_with_close_or_escape_is_not_reopened', () => {
+  // × か Esc で閉じると、次に見方を移るときには開いている面が無い。
+  assert.deepEqual(reopened([[inExplanation, 'code', true], [null, 'explanation', true], [null, 'code', true], [null, 'explanation', true]]),
+    [null, inExplanation, null, null]);
+  assert.deepEqual(reopened([[null, 'code', true], [null, 'explanation', true]]), [null, null]);
 });

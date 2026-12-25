@@ -172,8 +172,16 @@ export function openExplanationEditor(request) {
   }
 }
 
-/** @param {'explanation'|'code'|'page'} view */
-export async function selectView(view) {
+/** 読者の見方の切り替えの途中か。`--live` では切り替えの中でページ側の見方の同期（syncReviewView）も走る。 */
+let switching = false;
+
+/**
+ * 見方を移る。returning は読者が見方の切り替え（`Back to explanation` を含む）で移ったときだけ true にする。
+ * そのときだけ、移った先の見方で覚えていたコードの面を開き直す。
+ * @param {'explanation'|'code'|'page'} view
+ * @param {boolean} [returning]
+ */
+export async function selectView(view, returning = false) {
   if (state.view === "explanation" && view !== "explanation") {
     state.explanation.scrollTop = dom.explanationDocument.scrollTop;
   }
@@ -185,10 +193,15 @@ export async function selectView(view) {
     return;
   }
   if (view !== "explanation" && state.review?.live) {
-    actions.liveView(view);
+    switching = returning;
+    try {
+      actions.liveView(view);
+    } finally {
+      switching = false;
+    }
   }
   state.view = view;
-  showView();
+  showView(returning);
   if (view === "code" && !state.current && state.visible.length) {
     await selectIndex(0, { scrollTop: true });
   }
@@ -197,10 +210,11 @@ export async function selectView(view) {
 /** @param {'code'|'page'} view */
 export function syncReviewView(view) {
   state.view = view;
-  showView();
+  showView(switching);
 }
 
-function showView() {
+/** @param {boolean} [returning] 読者の見方の切り替えで移ったか */
+function showView(returning = false) {
   closeSelection();
   document.body.dataset.reviewView = state.view;
   dom.explanationDocument.hidden = state.view !== "explanation";
@@ -214,7 +228,7 @@ function showView() {
   renderHeader();
   renderExplanationStatus();
   // コードの面は開いた見方のもの。読み位置は面を開いたままの列の幅で覚えたので、面を開き直してから戻す。
-  actions.viewShown(state.view);
+  actions.viewShown(state.view, returning);
   if (state.view === "explanation") {
     dom.explanationDocument.scrollTop = state.explanation.scrollTop;
   }

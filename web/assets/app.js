@@ -300,7 +300,7 @@ document.addEventListener("compositionend", endComposition);
 dom.btnTree.addEventListener("click", toggleDrawer);
 dom.viewSwitch.addEventListener('click',event=>{
   const view=/** @type {HTMLElement} */(event.target).closest('button')?.dataset.reviewView;
-  if(view==='code'||view==='page'||view==='explanation') void selectView(view);
+  if(view==='code'||view==='page'||view==='explanation') void selectView(view,true);
 });
 dom.explanationUpdate.addEventListener('click',()=>void openLatestExplanation());
 dom.drawerScrim.addEventListener("click", closeDrawer);

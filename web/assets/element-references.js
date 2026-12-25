@@ -225,23 +225,31 @@ export function findShownPart(candidates, remembered) {
 }
 
 /**
- * 見方が変わったときの面。面は開いた見方のもので、別の見方へ移ると覚えて閉じ、その見方へ戻ると開き直す。
- * 見方ごとに 1 つ覚える。いまの見方で開いている面は覚えない。
+ * 見方ごとに 1 つ、閉じた面を覚える。面は開いた見方のもので、別の見方へ移ると覚え、戻る操作（`Back to explanation`
+ * か見方の切り替え）でその見方へ戻ると開き直す。ほかの移り方でその見方に入ったときは開き直さず、その見方の面を忘れる。
+ * いまの見方で開いている面は覚えない（× か Esc で閉じれば、次に移るときに開いている面が無い）。
  * @template {{view: 'explanation' | 'code' | 'page'}} T
- * @param {T | null} open いま開いている面
- * @param {Partial<Record<'explanation' | 'code' | 'page', T>>} parked 見方ごとに覚えている面
- * @param {'explanation' | 'code' | 'page'} view 移った先の見方
- * @returns {{parked: Partial<Record<'explanation' | 'code' | 'page', T>>, reopen: T | null}}
  */
-export function panelsAfterViewChange(open, parked, view) {
-  if (open && open.view === view) {
-    return { parked, reopen: null };
-  }
-  const next = { ...parked };
-  if (open) {
-    next[open.view] = open;
-  }
-  const reopen = next[view] ?? null;
-  delete next[view];
-  return { parked: next, reopen };
+export function panelMemory() {
+  /** @type {Partial<Record<'explanation' | 'code' | 'page', T>>} */
+  const parked = {};
+  return {
+    /**
+     * @param {T | null} open いま開いている面
+     * @param {'explanation' | 'code' | 'page'} view 移った先の見方
+     * @param {boolean} returning 戻る操作で移ったか
+     * @returns {T | null} 開き直す面
+     */
+    viewChanged(open, view, returning) {
+      if (open && open.view === view) {
+        return null;
+      }
+      if (open) {
+        parked[open.view] = open;
+      }
+      const reopen = returning ? parked[view] ?? null : null;
+      delete parked[view];
+      return reopen;
+    },
+  };
 }

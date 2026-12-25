@@ -1222,6 +1222,51 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Close code','--exact');
     await wait(conversationShown);
     console.log('PASS: a diagram in a reply opens the same panel in the Explanation and Code views, and the Conversation tab returns to the same thread with its draft');
+    // 開き直すのは Back to explanation と見方の切り替えだけ。スレッドからコメントしたブロックへ移ったときは、
+    // 覚えていた面を開き直さずに忘れ、そのブロックを見せる。
+    const sheetClosed=`document.querySelector('#conversation').dataset.open!=='true'`;
+    // コメントしたブロックの始まりが、本文の枠の中に見えている（ブロックは枠より高い）。
+    const commentedShown=`(()=>{const r=${block('intro')}.getBoundingClientRect();const f=${scroller}.getBoundingClientRect();return r.top>=f.top-1 && r.top<=f.bottom-100})()`;
+    const toView=async view=>{
+      await evaluate(`document.querySelector('#review-views [data-review-view="${view}"]').click();true`);
+      await wait(`document.body.dataset.reviewView==='${view}'`);await frames();
+    };
+    const showCommentedBlock=async()=>{
+      if (await evaluate(`innerWidth<720`)) { await evaluate(`document.querySelector('#btn-comments').click();true`);await wait(`document.querySelector('#conversation').dataset.open==='true'`); }
+      if (!(await evaluate(`document.querySelector('#cv-thread').checkVisibility() && document.querySelector('#cv-thread').textContent.includes('Where is this handled?')`))) {
+        if (await evaluate(`document.querySelector('#cv-thread').checkVisibility()`)) await evaluate(`document.querySelector('#cv-thread-head .cv-back').click();true`);
+        await evaluate(`Array.from(document.querySelectorAll('#cv-items .cv-card')).find(b=>b.querySelector('.cv-first')?.textContent==='Where is this handled?').click();true`);
+      }
+      await wait(`document.querySelector('#cv-thread-head .cv-go')?.checkVisibility()`);
+      await evaluate(`document.querySelector('#cv-thread-head .cv-go').click();true`);
+      await wait(`document.body.dataset.reviewView==='explanation' && !!${block('intro')}`);await frames();
+    };
+    await browser('set','viewport','390','800');
+    await frames();
+    if (!(await evaluate(sheetClosed))) { await evaluate(`document.querySelector('#cv-close').click();true`);await wait(sheetClosed); }
+    await toView('explanation');
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    // 狭い画面には端のタブが無く、Comments のボタンでシートを Conversation に替える。
+    await evaluate(`document.querySelector('#btn-comments').click();true`);await wait(`${conversationShown} && !${panelShown}`);
+    await toView('code');
+    assert.equal(await evaluate(panelGone),true);
+    await showCommentedBlock();
+    assert.equal(await evaluate(`${sheetClosed} && !${panelShown}`),true,'at 390px no sheet covers the commented block');
+    assert.equal(await evaluate(commentedShown),true,'at 390px the commented block is visible');
+    await toView('code');await toView('explanation');
+    assert.equal(await evaluate(`${sheetClosed} && !${panelShown}`),true,'at 390px the forgotten panel is not reopened by a later switch');
+    await browser('set','viewport','1280','900');
+    await frames();
+    await toView('explanation');
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    await toView('code');
+    assert.equal(await evaluate(panelGone),true);
+    await showCommentedBlock();
+    assert.equal(await evaluate(panelShown),false,'going to the commented block does not reopen the panel with the Code tab');
+    assert.equal(await evaluate(commentedShown),true,'the commented block is visible');
+    await toView('code');await toView('explanation');
+    assert.equal(await evaluate(panelShown),false,'the panel forgotten on going to the commented block is not reopened by a later switch');
+    console.log('PASS: going to the commented block from a thread does not reopen the remembered panel or its sheet, and forgets it for later switches');
     // スレッドの引用の図からも、コメントの元の説明版の保存した行で面を開く。
     await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'seq',body:'Which code sends this?'});
     await browser('reload');
