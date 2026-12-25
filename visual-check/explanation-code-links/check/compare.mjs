@@ -36,8 +36,8 @@ const SCREENS = [
   { name: 'panel-1000', width: 1000, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 432 },
   { name: 'dark-1280', width: 1280, scheme: 'dark', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 280 },
   { name: 'panel-390', width: 390, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'] },
-  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
-  { name: 'excerpt-1280', width: 1280, scheme: 'light', panel: false, anchor: ['#s3-h0', 's3-b4'], sampleY: 132 },
+  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, conversation: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
+  { name: 'excerpt-1280', width: 1280, scheme: 'light', panel: false, conversation: true, anchor: ['#s3-h0', 's3-b4'], sampleY: 132 },
   { name: 'outdated-1280', width: 1280, scheme: 'light', panel: true, anchor: ['#s3-h1', 's3-b3'], sampleY: 133 },
 ];
 
@@ -160,6 +160,12 @@ if (!baselineOnly) {
       const block = `[data-explanation-block="${screen.anchor[1]}"]`;
       await waitFor(`!!document.querySelector(${JSON.stringify(block)})`);
       await frames();
+      // 見本は、コードの面を出していない画面で会話パネルを開いている。
+      if (screen.conversation) {
+        await evaluate(`document.querySelector('#cv-rail').click()`);
+        await waitFor(`document.querySelector('#conversation .cv-panel').checkVisibility()`);
+        await frames();
+      }
       if (screen.panel) {
         // 図は描き終えてから要素を押せるようになる。キーボードで開き、面が出なければ止める。
         const element = `[data-explanation-block="s2-b2"] [data-element-id="enqueue"]`;
