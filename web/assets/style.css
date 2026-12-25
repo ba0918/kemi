@@ -3190,6 +3190,7 @@ body:not([data-review-view="code"]) #nav {
 .cp-step .btn {
   height: 28px;
   padding: 0 10px;
+  color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
 }
