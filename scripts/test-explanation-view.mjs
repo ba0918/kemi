@@ -1117,6 +1117,21 @@ if (runs('--code-panel')) {
     await wait(panelShown);
     assert.deepEqual(await evaluate(panelState),panelBefore);
     console.log('PASS: switching views closes the panel and switching back reopens it on the same element with the same tab selected');
+    // × か Esc で閉じた面は、見方を移って戻っても開き直さない。
+    for (const closeWith of ['Close code','Escape']) {
+      if (!(await evaluate(panelShown))) { await pressAt(link('seq','ask'));await wait(panelShown); }
+      if (closeWith==='Escape') await browser('press','Escape');
+      else await browser('find','role','button','click','--name','Close code','--exact');
+      await wait(`!${panelShown}`);
+      await evaluate(`document.querySelector('#review-views [data-review-view="code"]').click();true`);
+      await wait(`document.body.dataset.reviewView==='code'`);
+      await evaluate(`document.querySelector('#review-views [data-review-view="explanation"]').click();true`);
+      await wait(`document.body.dataset.reviewView==='explanation'`);await frames();
+      assert.equal(await evaluate(panelShown),false,`a panel closed with ${closeWith} is not reopened by switching views`);
+      assert.equal(await evaluate(`document.querySelector('#rail-code').checkVisibility()`),false,`no Code tab after closing with ${closeWith}`);
+    }
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    console.log('PASS: a panel closed with Close code or Esc is not reopened when switching away and back');
     // 要素から開いたコードは、行を足して取り込み直すと Outdated になり、戻すと消える。
     const cardOutdated=`!!document.querySelector('#cp-cards .t-outdated-mark:not([hidden])')`;
     assert.equal(await evaluate(cardOutdated),false);

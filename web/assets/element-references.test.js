@@ -183,10 +183,3 @@ test('arriving_in_a_view_by_a_move_other_than_a_return_forgets_its_panel', () =>
   assert.deepEqual(reopened([[inExplanation, 'code', true], [inCode, 'page', false], [null, 'explanation', false], [null, 'code', true]]),
     [null, null, null, inCode]);
 });
-
-test('a_panel_closed_with_close_or_escape_is_not_reopened', () => {
-  // × か Esc で閉じると、次に見方を移るときには開いている面が無い。
-  assert.deepEqual(reopened([[inExplanation, 'code', true], [null, 'explanation', true], [null, 'code', true], [null, 'explanation', true]]),
-    [null, inExplanation, null, null]);
-  assert.deepEqual(reopened([[null, 'code', true], [null, 'explanation', true]]), [null, null]);
-});
