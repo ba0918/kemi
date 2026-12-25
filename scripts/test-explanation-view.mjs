@@ -1142,6 +1142,33 @@ if (runs('--code-panel')) {
     await updateCode();
     await wait(`!${cardOutdated}`);
     console.log('PASS: code opened from an element becomes Outdated after an inserted line and clears after reverting');
+    // Code の見方へ移った後でファイルの内容を読めず理由を出して止まっても、押したボタンは閉じた面と一緒に隠れるので、
+    // フォーカスは Back to explanation へ移る。内容の取得を失敗させたまま一覧を取り込み直し、内容を読んでいない状態で押す。
+    await evaluate(`window.unwrappedFetch??=window.fetch; window.failedFileReads=0; window.fetch=(input,init)=> { if(String(input).includes('api/file/')) { failedFileReads++; return Promise.reject(new TypeError('Network connection lost')); } return unwrappedFetch(input,init); }; true`);
+    await write(changed.map((line,i)=>i===39?'fn edited_40() {}':line));
+    await updateCode();
+    await wait(`!document.querySelector('#update-badge')?.checkVisibility() && !!document.querySelector('#cp-cards .line-reference-open:not(:disabled)')`);
+    await frames();
+    if (!(await evaluate(`document.querySelector('#overlay').hidden`))) {
+      await evaluate(`document.querySelector('#overlay button[aria-label="Close"]').click();true`);
+      await wait(`document.querySelector('#overlay').hidden`);
+    }
+    const failedBefore=await evaluate(`failedFileReads`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && document.querySelector('#overlay .overlay-detail')?.textContent==='The target content could not be loaded.'`);
+    await frames();
+    assert.ok(await evaluate(`failedFileReads>${failedBefore}`),'the file content was requested after the view changed');
+    assert.equal(await evaluate(panelGone),true,'the pressed button is hidden with the closed panel');
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Back to explanation'},'focus moves to Back to explanation when the move stops with a reason');
+    await evaluate(`document.querySelector('#overlay button[aria-label="Close"]').click();true`);
+    await wait(`document.querySelector('#overlay').hidden`);
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
+    console.log('PASS: when Open in Code in the panel stops with a reason after moving to the Code view, focus moves to Back to explanation');
+    await evaluate(`window.fetch=unwrappedFetch;true`);
+    await write(changed);
+    await updateCode();
+    await wait(`!document.querySelector('#update-badge')?.checkVisibility()`);
     // 別表示の中の、参照を持つ要素も押せる。押すと別表示を閉じ、インラインで押したときと同じ面を右の列に開く。
     await browser('press','Escape');await wait(`!${panelShown}`);
     const seqInSeparateView={ids:['ask','retry','done'],labels:['Ask ‹›²','Plain','Retry ‹›','Done ‹›'],

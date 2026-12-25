@@ -399,6 +399,8 @@ export async function followExplanationReference(reference, pressed) {
   if (fromExplanation) {
     state.explanation.scrollTop = dom.explanationDocument.scrollTop;
   }
+  // Code の見方へ移り始めたら、押したボタンは隠れうる。理由を出して止まっても、移り切ったときと同じくフォーカスを決める。
+  let leftView = false;
   try {
     if (fromExplanation) {
       await api.holdExplanation(state.explanation.screen, version.revision);
@@ -432,6 +434,7 @@ export async function followExplanationReference(reference, pressed) {
     if (review !== state.review) {
       applyReview(review, false);
     }
+    leftView = true;
     await selectView("code");
     await jumpToEntry(entry);
     if (!state.cache.has(fileCacheKey(entry))) {
@@ -461,9 +464,12 @@ export async function followExplanationReference(reference, pressed) {
       await jumpToEntry(entry, { side: reference.side, line: reference.start_line });
     }
     revealMoved();
-    focusAfterMove(place);
   } catch (error) {
     unavailable(String(error));
+  } finally {
+    if (leftView) {
+      focusAfterMove(place);
+    }
   }
 }
 
