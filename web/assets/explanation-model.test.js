@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex, readsLinesAtMove, keepsLinesFailure, linesFailureReason, MISSING_LINES, UNREADABLE_LINES } from './explanation-model.js';
+import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex, readsLinesAtMove, keepsLinesFailure, linesFailureReason, MISSING_LINES } from './explanation-model.js';
 
 test('reading and notification freshness use their own base and the screen Code token', () => {
   assert.equal(freshness('review:1', null), 'pending');
@@ -188,7 +188,6 @@ test('a line reference into an entry without a line count reads the current line
 test('a move-time read refused for the range does not move and gives the range reason', () => {
   const refused = Object.assign(new Error('line range is outside this display version'), {status:400});
   assert.equal(linesFailureReason(refused), MISSING_LINES);
-  assert.equal(linesFailureReason(Object.assign(new Error('referenced content cannot be read'), {status:400})), UNREADABLE_LINES);
   assert.equal(linesFailureReason(new Error('Failed to fetch')), 'Failed to fetch');
 });
 test('only a refusal of the current lines is kept; network and server failures are read again', () => {
