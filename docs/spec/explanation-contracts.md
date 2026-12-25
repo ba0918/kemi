@@ -23,6 +23,8 @@
 
 この表は説明の承認セットを決めた時点の対応で、表の「版3」はresult・waitの契約の版、R-SESSIONの行の「版3」「版4」はセッション形式の版を指す。
 新しく作るresultとwaitの契約の版は、その後4に進めた（[R-EXPLANATION-RESULT](#r-explanation-result-resultとwaitの版4)）。
+さらに、実コードを見せるパーツを足す改訂で、resultとwaitの契約の版を5に、セッション形式の版を5に進めた（[R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。
+この文書の「版4」は版4で決めた形を指し、新しく作るresult・waitの `kemi` と、書くセッション形式の版は、どちらも5と読む。
 
 見た、File/Pageの対象保存、resolve、handのまとめ方と再配達、submitの一回性、approvalのbytes/identity、suggestionの適用主体は現行正典に従う。
 説明が追加されても、レビューの承認対象を説明の文字列へ置き換えない。
@@ -44,12 +46,13 @@
   base_display_versionは同一reviewの既知token。
   新版番号はサーバが現在値+1とする。同じ内容の再送でも受理すれば進む。
 - `kemi explain <review-id> --context` はstdinを読まず、stdoutにcontextのJSON一つを出す。--fileとは排他。
-  contextは `{kemi:3,review,diff_display_version,explanation_revision,explanation,references}`。
+  contextは `{kemi:4,review,diff_display_version,explanation_revision,explanation,references}`。
   contextの `kemi` はcontextの契約の版で、結果JSONの契約の版（[R-EXPLANATION-RESULT](#r-explanation-result-resultとwaitの版4)）とは別に数える。
-  contextの形を変えるときだけ進め、結果JSONの契約の版が進んでも一緒には進めない。resultとwaitが版4のいまも、contextは3。
+  contextの形を変えるときだけ進め、結果JSONの契約の版が進んでも一緒には進めない。
+  contextの契約の版は、`explanation` の中に実コードを見せるパーツが現れる改訂で3から4に進めた（[R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。
   explanationは現在の説明版の保存値またはnull。referencesは `{code:[...],pages:[...]}`。
   code各項目は `{unit,group_id,path,old_present,new_present,old_lines,new_lines}`。
-  presentは片側の有無を表すboolean。片側なし・行数未取得は行数nullとし、行参照には非nullの行数が必要。
+  presentは片側の有無を表すboolean。片側なし・行数未取得は行数nullとする。行数がnullのエントリへの行参照は、受け取り時に読んで確認する（[R-EXPLANATION-LINES](explanation-code.md#r-explanation-lines-行の確認と保存した行)）。
   pages各項目は登録済みの `{url}`。非liveでは空配列。
   サーバの現在メタデータから作る対象の地図であり、差分本文や全ファイル固定の提供ではない。
   画面が取り込んだCode版とは別で、context取得によってその画面のCodeを更新しない。
@@ -93,7 +96,7 @@
 ### 成功条件
 
 - manifest stdinと別の説明ファイルで開始でき、途中explainで版が1から2になる。
-- resultとwaitの `kemi` が4のkemiで、`kemi explain <review-id> --context` のstdoutの `kemi` は3（e2e）。
+- resultとwaitの `kemi` が5のkemiで、`kemi explain <review-id> --context` のstdoutの `kemi` は4（e2e）。
 - 二つのexpected_revision=1の同時更新は一方だけ成功し、もう一方が再取得できる競合理由を示す。
 - 不正な参照、保存先障害、submit後の更新で元状態が変わらず、stdoutに成功JSONが出ない。
 
@@ -105,11 +108,11 @@
 
 ### 要件
 
-- 新しく生成するsubmitの結果と、waitの外側は常に `kemi:4`（結果JSONの契約の版4）。説明がないレビューも同じ。
-  契約の版3以前のkemiが保存したセッション（セッション形式の版2・3・4）を復元したレビューも、新しく作る結果は版4。
-  結果JSONの契約の版はセッション形式の版（[R-EXPLANATION-SESSION](#r-explanation-session-保存と復元)）とは別に数え、この変更でセッション形式は変えない。
-  digest/manifestの契約の版と、`kemi explain --context` のcontextの契約の版（3。[R-EXPLANATION-CLI](#r-explanation-cli-初期投入と全体更新)）はこの変更で進めない。
-  過去resultを `--result` で読む場合は保存時の契約版と元文字列のまま出す（版1・2・3の結果も）。再シリアライズして版4にしない。
+- 新しく生成するsubmitの結果と、waitの外側は常に `kemi:5`（結果JSONの契約の版5。版4から変わる点は [R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。説明がないレビューも同じ。
+  結果JSONの契約の版4以前のkemiが保存したセッション（セッション形式の版2〜4）と、セッション形式の版5のセッションを復元したレビューも、新しく作る結果は版5。
+  結果JSONの契約の版はセッション形式の版（[R-EXPLANATION-SESSION](#r-explanation-session-保存と復元)）とは別に数える。結果JSONの契約の版4への変更では、セッション形式は変えなかった。
+  digest/manifestの契約の版と、`kemi explain --context` のcontextの契約の版（[R-EXPLANATION-CLI](#r-explanation-cli-初期投入と全体更新)）は、結果JSONの契約の版4への変更では進めなかった。
+  過去resultを `--result` で読む場合は保存時の契約版と元文字列のまま出す（版1〜4の結果も）。再シリアライズして版5にしない。
 - 版3から版4で変わるのは、下の `versions` を空にする条件と、ページへのコメントの矢印とペンの `points` の点の減らし方（丸めと間引き。[R-PAGE-COMMENT](live.md#r-page-comment-コメントの場所)）と、版4のkemiで置いた点の座標の書き方（小数部の無い整数で `12` と書き、`12.0` と書かない）だけ。ほかのキー・形・null規則は版3と同じ。
   それでも、版3だけを知る読み手（版3のスキル）は、知らない契約の版を推測で読まない約束（[R-SUBMIT](output.md#r-submit-送信と契約)）なので、版4の結果を読まずに止まる。
   スキルは本体と別の経路で入れる（[R-DIST](distribution.md#r-dist-名称と配布)）ので、片方だけが新しい状態は起こりうる。版4を出すリリースのCHANGELOGで、スキルと本体を一緒に更新するよう案内する。
@@ -136,9 +139,9 @@
   返信のvariants/chosen/appliedの省略でなく[]/null/nullにする既存規則は維持する。
   Page案は従来の許可対象と適用契約のまま。説明対象へ案を追加できない。
 - waitのeventsの型、順、handed/chosen/submitted、削除コメントはidのみという契約は維持する。
-  handed内のコメント・返信・発言は版4のresultと同じ形。
+  handed内のコメント・返信・発言は、新しく作るresultと同じ形。
   Page imageがwaitのみ保存画像のパスで、submitはnullという既存の違いは維持する。
-  submitted.resultも版4（versionsの規則も上と同じ）。過去の未配達イベントは旧bodyをplainとして版4の形で出す。
+  submitted.resultも新しく作るresultと同じ版（versionsの規則も上と同じ）。過去の未配達イベントは旧bodyをplainとして同じ形で出す。
 - handで新contentを含むイベントを保存する場合は保存予定の追加部分の上限を先に確認する。
   超過時は全体を拒否し、未渡しのコメント・返信・発言、配達済みの位置を変更しない。
   人間には理由を表示する。受理したイベントは従来どおり受け取り確認まで保持する。
@@ -150,7 +153,7 @@
 
 ```json
 {
-  "kemi": 4,
+  "kemi": 5,
   "title": "更新のレビュー例",
   "verdict": "changes_requested",
   "approval": [],
@@ -176,7 +179,7 @@
 
 ```json
 {
-  "kemi": 4,
+  "kemi": 5,
   "title": "更新のレビュー例",
   "verdict": "changes_requested",
   "approval": [],
@@ -195,14 +198,14 @@
 
 ### 成功条件
 
-- File/Pageのみ、説明コメントあり、説明なし、旧セッション復元の各新result/waitがすべて版4を返す。
+- File/Pageのみ、説明コメントあり、説明なし、旧セッション復元の各新result/waitがすべて版5を返す。
 - 説明（現在版2）があり、Fileのコメント一つだけのレビューをsubmitすると、resultのexplanationは `{"current_revision":2,"versions":[]}` になる。
-  同じレビューの `kemi wait` の外側と `submitted.result` の `kemi` も4で、`submitted.result` のexplanationも同じ値になる（e2e）。
+  同じレビューの `kemi wait` の外側と `submitted.result` の `kemi` も5で、`submitted.result` のexplanationも同じ値になる（e2e）。
 - 説明版1のブロックへ説明コメントを一つ付け、その後 `kemi explain` で説明を版2にしてからsubmitすると、versionsは版1と版2の保存値をこの順に持つ（e2e）。
   別のレビューで同じ手順のあと、submitの前にその説明コメントを消し、説明へのコメントがない状態でsubmitすると、versionsは `[]` になる（e2e）。
-- 説明がないレビューのresultはexplanationがnullで、`kemi` は4（e2e）。
-- 結果JSONの契約の版3のkemiが保存したセッションを復元してsubmitすると、resultの `kemi` は4で、説明へのコメントがなければversionsは `[]`（e2e）。
-- 保存された古いresult版1・2・3の `--result` は元文字列とverdict終了コードを保つ。説明の全文をversionsに持つ版3のresultも、そのまま出る。
+- 説明がないレビューのresultはexplanationがnullで、`kemi` は5（e2e）。
+- 結果JSONの契約の版3のkemiが保存したセッションを復元してsubmitすると、resultの `kemi` は5で、説明へのコメントがなければversionsは `[]`（e2e）。
+- 保存された古いresult版1〜4の `--result` は元文字列とverdict終了コードを保つ。説明の全文をversionsに持つ版3のresultも、そのまま出る。
 - 図付き返信と旧plain返信が上記null規則で区別でき、result単独から旧図の全データを読める。
 
 ### 反例
@@ -216,10 +219,10 @@
 
 ### 要件
 
-- セッション形式は版4を書き、版2・3・4を読む。既存の版2返信・通し番号補完を維持する。
+- セッション形式は版5を書き、版2〜5を読む（版5は版4の内容に保存した行を加える。[R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。既存の版2返信・通し番号補完を維持する。
   旧bodyはplain contentとして読む。説明はなし、説明版は0とする。
   旧形式の読み込みでは差分表示版の最初の世代を補完する。非liveはその世代を凍結版にも使う。
-  読み込みだけで旧ファイルや固定済みpayloadを書き換えない。初回の状態保存で版4とともに保存する。
+  読み込みだけで旧ファイルや固定済みpayloadを書き換えない。初回の状態保存で版5とともに保存する。
   補完したtokenを外部へ提供する段階は発行の状態保存に当たり、下の原子的保存規則に従う。
   形式と世代の補完だけでは元の作成・最終更新時刻を進めない。
 - 版4は現在説明、必要な旧説明版、元引用と `selection` を持つ説明コメント、parts返信・発言、未配達イベントを保存する。
@@ -231,7 +234,7 @@
   この保存に失敗した取り込みは理由を示して旧サーバ現在版を残すが、レビュー自体は終えない。
   保存先を持たない従来レビューはメモリ内の同じ採番規則を使い、もともと使えない復元やexplainを提供したとは扱わない。
   入力元の説明ファイルがなくても説明と会話を復元する。復元だけでは説明版を進めない。
-- 非liveの版4復元は既存の凍結payloadを使い、コード表示版を保存済みfrozen_display_versionとする。
+- 非liveの版4・5の復元は既存の凍結payloadを使い、コード表示版を保存済みfrozen_display_versionとする。
   元プロセスの最後のサーバ現在版と凍結payloadの版が違っていれば、後者を選ぶ。新tokenを発行せず、説明の基点を付け替えない。
   復元したサーバの現在版もこの凍結版となるが、発行済み最大世代は減らさない。
 - live復元は現行R-PAGE-SESSIONどおり作業ツリーの新しい一覧を取り込む。
@@ -241,7 +244,7 @@
   説明だけがあるliveも一覧・復元の対象にする。元の説明ファイルは復元の入力にしない。
 - 説明・引用・会話は状態として `<id>.session` に保存する。
   差分の写しは従来の `<id>.payload`、liveの再接続と画像等は従来 `<id>.files/` の契約を使う。
-  説明更新のために差分payloadを読み直したり書き直したりしない。
+  説明更新のために差分payloadを書き直さない。読むのは、行を指された参照の確認と保存した行のための、指されたエントリだけ（[R-EXPLANATION-LINES](explanation-code.md#r-explanation-lines-行の確認と保存した行)）。
   保存と復元の権限、ロック、結果保存後の削除順、liveの例外は既存正典に従う。
 - 全ファイル・全世代の参照一覧をsessionに追加しない。contextは現在のレビューのメタデータから必要時に構成する。
   過去の索引は永続保存せず、旧基点のCodeリンクは説明仕様の利用不可表示と画面一覧による解決を使う。
@@ -266,7 +269,7 @@
 
 ### 成功条件
 
-- 版2・3の固定保存値を読み、旧bodyの文字列と既存対象を保ち、次の状態保存で版4を書く。会話パネルの表示は [R-CONTENT-MARKDOWN](content-parts.md#r-content-markdown-textと画像) に従う。
+- 版2・3の固定保存値を読み、旧bodyの文字列と既存対象を保ち、次の状態保存で版5を書く。会話パネルの表示は [R-CONTENT-MARKDOWN](content-parts.md#r-content-markdown-textと画像) に従う。
 - 版1の図へのコメント、版2の説明、図付き返信、未配達handを保留し、元説明ファイルを除去して復元してもすべて読める。
 - 会話のないliveに説明だけを保存して保留し、元の説明入力ファイルを削除して復元すると、同じ説明版・図・基点を読める。
   同じreviewの新しいCode取り込み版とは不一致になる。説明も会話もないliveは従来どおり残さない。

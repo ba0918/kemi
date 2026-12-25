@@ -20,9 +20,12 @@
 |---|---|---|
 | text | body | なし |
 | code | body, language, role | title |
-| diagram | source, title, role | なし |
-| sequence | title, role, participants, events | layout, canvas |
-| flow | title, role, nodes, edges | canvas |
+| diagram | source, title, role | element_references |
+| sequence | title, role, participants, events | layout, canvas, element_references |
+| flow | title, role, nodes, edges | canvas, element_references |
+| excerpt | reference | title |
+
+- `excerpt` と `element_references`、sequenceのmessageの任意の `id` は [実コードを見せる](explanation-code.md) の契約に従う。
 
 - roleは `proposal` / `example` / `confirmed`。作成者が意味を付ける表示ラベルで、kemiが事実確認した印ではない。
   languageはliteral、予約値 `pseudocode` は `Pseudocode` と表示する。
@@ -89,7 +92,7 @@ body入力のJSON値の例。会話パネルでは太字で表示する。
 
 - この節の波括弧は型記法。`?` 付きだけが省略可能で、型内のJSON文字列は列挙値を示す。
 - sequenceのparticipantは `{id,label,x?}` で配列順が左から右。
-  eventはmessage `{type:"message",from,to,label,kind,gap_after?}`、alt `{type:"alt",branches,gap_after?}`、loop `{type:"loop",condition,messages,gap_after?}`。
+  eventはmessage `{type:"message",id?,from,to,label,kind,gap_after?}`、alt `{type:"alt",branches,gap_after?}`、loop `{type:"loop",condition,messages,gap_after?}`。
   kindは `call` / `return`。branchは `{condition,messages}`。枠内messagesは同じmessage型で、枠を入れ子にしない。
   参照は同じ図のparticipant IDへ解決する。self messageを許可し、callは実線、returnは破線。
   layoutは `participant_gap` / `event_gap` / `self_loop_width` の任意整数で、既定は220/72/48。
@@ -119,7 +122,7 @@ body入力のJSON値の例。会話パネルでは太字で表示する。
   図の上で押してドラッグしても図の文字は選ばれず、図が動く。描けなかった図の理由と元のJSONは選んで写せる。
   マウスだけでなくキーボードでもすべて操作でき、別表示を閉じると元のブロックへ戻る。
   説明の中での操作の置き方は [R-EXPLANATION-READING](explanation.md#r-explanation-reading-読む画面とコメントの入口) に従う。
-  grid図は既存同様非対話表示でよい。コードと全図で入力内容を実行しない。
+  grid図は、参照を持つnodeを押して開く操作（[R-EXPLANATION-CODE-PANEL](explanation-code.md#r-explanation-code-panel-画面と遷移)）のほかは、既存同様非対話表示でよい。コードと全図で入力内容を実行しない。
 - 構造不正は保存前に要求全体を拒否する。ブラウザの幾何・計測の失敗はそのpartだけ理由と完全な元JSONを表示する。
   失敗した図には未完成の図と拡大操作を出さない。入力受理やroleは視覚・意味の正しさを保証しない。
 
@@ -153,6 +156,7 @@ body入力のJSON値の例。会話パネルでは太字で表示する。
 | node幅・高さ / sequenceのgap・self幅 | 80〜640・32〜640 / 16〜512、整数 |
 | grid nodes / edges / rows / 一rowのcolumns | 1〜64 / 0〜128 / 0〜64 / 0〜32 |
 | grid ID・参照 / node・edge label | 1〜64 / 0〜512文字 |
+| 一つの要素の参照（`element_references` の一つの値） | 1〜8 |
 | 一返信・発言のparts | 1〜32、全文字列値の合計524,288バイト以下 |
 | 旧body、一コメント・返信・発言 | 65,536バイト以下 |
 | 説明sections / 全blocks / 一blockのreferences | 1〜128 / 1〜512 / 0〜32。各sectionは1以上のblock |
@@ -162,6 +166,7 @@ body入力のJSON値の例。会話パネルでは太字で表示する。
 | 説明・引用・parts会話・未配達イベントの追加保存部分 | 正準JSON合計16,777,216バイト |
 
 - 文字列値合計は値の葉だけを数え、繰り返したtype、role、ID、portも含める。キー名は数えない。
+  抜粋と図の要素の参照が保存した行の本文も、この合計に加える（[R-EXPLANATION-LINES](explanation-code.md#r-explanation-lines-行の確認と保存した行)）。
   正準JSONサイズは型付き値からキーを辞書順、空白なし、非ASCIIをUTF-8、必要なエスケープだけで書いたサイズ。
   容量算定で文字列や内容の正規化はしない。引用やイベント内の重複も保存する分を数える。
 - 既知tokenはreview所属と発行済み最大世代で判定する。4096個等の保持件数制限を設けず、説明の容量不足を理由にCode更新を拒否しない。

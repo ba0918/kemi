@@ -7,7 +7,7 @@
 
 ## R-SUBMIT 送信と契約
 
-新しく作るresultとwaitの `kemi` は4（結果JSONの契約の版4）。版4の形と追加キー、説明の `versions` の規則は [R-EXPLANATION-RESULT](explanation-contracts.md#r-explanation-result-resultとwaitの版4) を適用する。以下の例と規約は版2の時点の形で（`page` の `points` の規則と、`kemi` の版の移り変わりだけは版4まで書き足した）、R-EXPLANATION-RESULTがこれに優先する。
+新しく作るresultとwaitの `kemi` は5（結果JSONの契約の版5。[R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。版4で決めた形と追加キー、説明の `versions` の規則は [R-EXPLANATION-RESULT](explanation-contracts.md#r-explanation-result-resultとwaitの版4) を適用する。以下の例と規約は版2の時点の形で（`page` の `points` の規則と、`kemi` の版の移り変わりだけは版5まで書き足した）、R-EXPLANATION-RESULTがこれに優先する。
 
 **要件**
 
@@ -125,8 +125,9 @@
     （`replies` に中身が入り、`page` と `messages` が増えた）。説明の改訂で `3`、説明へのコメントが
     無い結果の `explanation.versions` を空にし、矢印とペンの点を整数に丸めて間引く（座標を `12` と書く）改訂で
     `4` に上げた
-    （[R-EXPLANATION-RESULT](explanation-contracts.md#r-explanation-result-resultとwaitの版4)）。新しく作る
-    結果は `4`。読む側は契約の版を見て、知らない契約の版を推測で読まない。
+    （[R-EXPLANATION-RESULT](explanation-contracts.md#r-explanation-result-resultとwaitの版4)）。実コードを見せるパーツを足す改訂で
+    `5` に上げた（[R-EXPLANATION-CODE-VERSION](explanation-code.md#r-explanation-code-version-契約の版)）。新しく作る
+    結果は `5`。読む側は契約の版を見て、知らない契約の版を推測で読まない。
 
 **成功条件**
 
@@ -189,7 +190,7 @@ submit の結果を、エージェントが受け取り損ねても後から読�
   で場所を指定できる）の最新の結果ファイルの中身を stdout に出して終わる。終了コードは
   元の verdict と同じ（承認 0 / 変更要求 1）。該当する結果が無ければ、stdout に何も
   出さず終了コード 2。`--any` を付けると場所に関係なく最新の結果を出す。結果ファイルの中身は
-  書き換えずに出す（ライブ改訂の前に書いた結果 JSON の契約の版 1 の結果も、版 4 より前の版 2・3 の結果もそのまま）。
+  書き換えずに出す（ライブ改訂の前に書いた結果 JSON の契約の版 1 の結果も、版 5 より前の版 2・3・4 の結果もそのまま）。
 
 **成功条件**
 
