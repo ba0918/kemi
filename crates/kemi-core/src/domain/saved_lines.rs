@@ -122,7 +122,12 @@ impl LineBudget {
 
     /// `path` の参照の行を数える。文字列値の合計が上限を超えたら、その参照の場所で拒む。
     pub fn take(&mut self, path: &str, lines: &[SavedLine]) -> Result<Taken, PartError> {
-        self.strings = self.strings.saturating_add(text_bytes(lines));
+        self.take_sizes(path, LineSizes::of(lines))
+    }
+
+    /// 行の代わりに、その大きさで数える。`take` と同じ結果になる。
+    pub fn take_sizes(&mut self, path: &str, sizes: LineSizes) -> Result<Taken, PartError> {
+        self.strings = self.strings.saturating_add(sizes.text);
         if self.strings > self.string_max {
             return Err(PartError {
                 path: path.into(),
@@ -136,7 +141,7 @@ impl LineBudget {
             return Ok(Taken::Skip);
         }
         // 保存表現では参照ごとの行の列を入れ物が囲むので、列ごとの大きさの和は下限になる。
-        self.saved = self.saved.saturating_add(canonical_size(lines));
+        self.saved = self.saved.saturating_add(sizes.canonical);
         if let Err(error) = bound(
             "additional saved content canonical JSON bytes",
             self.saved,
@@ -152,6 +157,47 @@ impl LineBudget {
     /// 作った保存した行だけで追加保存部分の上限を超えたときの誤り。
     pub fn saved_over(&self) -> Option<&PartError> {
         self.saved_over.as_ref()
+    }
+}
+
+/// 参照の行の、上限を数えるための大きさ。本文のバイト数と、保存表現のバイト数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineSizes {
+    text: usize,
+    canonical: usize,
+}
+
+impl LineSizes {
+    pub fn of(lines: &[SavedLine]) -> Self {
+        Self {
+            text: text_bytes(lines),
+            canonical: canonical_size(lines),
+        }
+    }
+}
+
+/// 受け取りの確かめで切り出した 1 つの範囲。上限を数えるための大きさは必ず持ち、行は保存
+/// されうる間だけ持つ。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlicedLines {
+    pub sizes: LineSizes,
+    pub rows: Option<Vec<SavedLine>>,
+}
+
+/// 切り出した範囲の行を持つかを決める数え。範囲ごとの保存表現の大きさの和（同じ範囲は 1 回）が
+/// 追加保存部分の上限を超えたら、`LineBudget` は参照の順にそれ以上を数えるので、その書き込みは
+/// 必ず上限で断られる。それより後の範囲は行を持たず、大きさだけを持つ。
+#[derive(Debug, Default)]
+pub struct SliceKeeper {
+    saved: usize,
+}
+
+impl SliceKeeper {
+    pub fn slice(&mut self, lines: &[SavedLine]) -> SlicedLines {
+        let sizes = LineSizes::of(lines);
+        self.saved = self.saved.saturating_add(sizes.canonical);
+        let rows = (self.saved <= MAX_ADDITIONAL_SAVED_JSON_BYTES).then(|| lines.to_vec());
+        SlicedLines { sizes, rows }
     }
 }
 

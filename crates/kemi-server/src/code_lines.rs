@@ -11,7 +11,7 @@ use kemi_core::domain::parts::Part;
 use kemi_core::domain::parts_validation::PartError;
 use kemi_core::domain::review::{GroupBy, ReviewMeta, Side};
 use kemi_core::domain::saved_lines::{
-    LineBudget, PartLines, SavedLine, Taken, UnifiedLines, saved_references,
+    LineBudget, PartLines, SliceKeeper, SlicedLines, Taken, UnifiedLines, saved_references,
 };
 use kemi_core::source::{ReviewSource, SourceError};
 
@@ -108,7 +108,7 @@ pub(crate) struct Confirmed {
     pub code: Vec<CodeReferenceEntry>,
     pub unreadable: Vec<Key>,
     targets: Targets,
-    lines: HashMap<SliceKey, Option<Vec<SavedLine>>>,
+    lines: HashMap<SliceKey, Option<SlicedLines>>,
 }
 
 /// 保存した行を作れなかった理由。どれも、参照を確かめた後で応答にする。
@@ -163,7 +163,8 @@ pub(crate) fn confirm(
     // ファイル全体の 1 列の差分は、そのファイルの参照を切り出し終えたら捨てる（全ファイル分を
     // 持ったまま上限を確かめると、指されたファイルの大きさの合計だけメモリを使う）。
     let mut counts: HashMap<(String, Side), Result<Option<u32>, ()>> = HashMap::new();
-    let mut lines: HashMap<SliceKey, Option<Vec<SavedLine>>> = HashMap::new();
+    let mut lines: HashMap<SliceKey, Option<SlicedLines>> = HashMap::new();
+    let mut keeper = SliceKeeper::default();
     let mut files: Vec<&str> = Vec::new();
     for (file_id, _) in &wanted {
         if !files.contains(&file_id.as_str()) {
@@ -215,11 +216,8 @@ pub(crate) fn confirm(
             lines
                 .entry((file_id.to_string(), side(pointed), start, end))
                 .or_insert_with(|| {
-                    unified
-                        .as_ref()?
-                        .slice(pointed, start, end)
-                        .ok()
-                        .map(<[SavedLine]>::to_vec)
+                    let rows = unified.as_ref()?.slice(pointed, start, end).ok()?;
+                    Some(keeper.slice(rows))
                 });
         }
     }
@@ -287,12 +285,12 @@ impl Confirmed {
     }
 
     /// 確かめ終えた参照の保存した行。両側を読めていなければ None（確かめる側が先に拒んでいる）。
-    fn lines(&self, reference: &ExplanationReference) -> Option<&[SavedLine]> {
+    fn lines(&self, reference: &ExplanationReference) -> Option<&SlicedLines> {
         let (start, end) = line_range(reference)?;
         let (target, pointed) = self.targets.unique(reference)?;
         self.lines
             .get(&(target.file_id.clone(), side(pointed), start, end))?
-            .as_deref()
+            .as_ref()
     }
 
     /// パーツの保存した行。参照の場所は `prefix` から数え、`budget` に足す。追加保存部分の上限を
@@ -307,8 +305,18 @@ impl Confirmed {
         for saved in saved_references(part) {
             let read = self.lines(saved.reference).ok_or(LinesError::Unreadable)?;
             let path = format!("{prefix}.{}", saved.path);
-            match budget.take(&path, read).map_err(LinesError::Strings)? {
-                Taken::Keep => lines.insert(&saved.slot, read.to_vec()),
+            match budget
+                .take_sizes(&path, read.sizes)
+                .map_err(LinesError::Strings)?
+            {
+                // 行を持たない範囲は、範囲の大きさの和が追加保存部分の上限を超えている。このとき
+                // budget も最後には上限を超えるので、呼び出し側が `LinesError::Saved` で拒み、
+                // ここで写さなかった行は使われない。
+                Taken::Keep => {
+                    if let Some(rows) = &read.rows {
+                        lines.insert(&saved.slot, rows.clone());
+                    }
+                }
                 Taken::Skip => {}
             }
         }
