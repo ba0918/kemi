@@ -30,14 +30,16 @@ const HEIGHT = 800;
  * 見た目まで合意した画面。anchor は位置を合わせる要素で、見本のセレクタと、作った画面の説明のブロックの id。
  * sampleY を持つ画面は、見本の画像でその要素の上端が来る高さ（帯を含む画像の座標）に、見本を巻き取る。
  * 持たない画面は、要素を押したときに見本が自分で巻き取った位置を使う。
+ * beforeEdits を持つ画面は、コードを書き換えて取り込み直す前に撮る。取り込み直した後は、説明の上に
+ * 「別の表示の版の説明」の帯が貼り付き、見本に無いその帯が図の見出しの行や抜粋を隠す。
  */
 const SCREENS = [
   { name: 'panel-1280', width: 1280, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 280 },
   { name: 'panel-1000', width: 1000, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 432 },
   { name: 'dark-1280', width: 1280, scheme: 'dark', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 280 },
   { name: 'panel-390', width: 390, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'] },
-  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, conversation: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
-  { name: 'excerpt-1280', width: 1280, scheme: 'light', panel: false, conversation: true, anchor: ['#s3-h0', 's3-b4'], sampleY: 132 },
+  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, conversation: true, beforeEdits: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
+  { name: 'excerpt-1280', width: 1280, scheme: 'light', panel: false, conversation: true, beforeEdits: true, anchor: ['#s3-h0', 's3-b4'], sampleY: 132 },
   { name: 'outdated-1280', width: 1280, scheme: 'light', panel: true, anchor: ['#s3-h1', 's3-b3'], sampleY: 133 },
 ];
 
@@ -147,12 +149,7 @@ if (!baselineOnly) {
         await kemiOutput(binary, ['reply', kemi.id], { cwd: repo, env: isolatedEnvironment(root), input: JSON.stringify({ writes }) });
       }
     }
-    for (const edit of laterEdits) {
-      const file = files[edit.file];
-      await writeFile(join(repo, file.path), file.new.replace(edit.from, edit.to));
-    }
-    await getJson(kemi.url, 'api/review?refresh=1');
-    for (const screen of SCREENS) {
+    const capture = async (screen) => {
       const height = HEIGHT - screen.band;
       await browser('set', 'viewport', String(screen.width), String(height));
       await browser('set', 'media', screen.scheme);
@@ -183,8 +180,16 @@ if (!baselineOnly) {
       const product = await screenshot(path);
       const diffPath = join(evidence, `${screen.name}-diff.png`);
       const result = await comparePixels(dropTop(screen.baseline, screen.band), product, diffPath);
-      report.push({ screen: screen.name, stage: 'product vs baseline', ...result, diff: result.different > 0 ? name(diffPath) : null });
+      screen.result = { screen: screen.name, stage: 'product vs baseline', ...result, diff: result.different > 0 ? name(diffPath) : null };
+    };
+    for (const screen of SCREENS.filter((s) => s.beforeEdits)) await capture(screen);
+    for (const edit of laterEdits) {
+      const file = files[edit.file];
+      await writeFile(join(repo, file.path), file.new.replace(edit.from, edit.to));
     }
+    await getJson(kemi.url, 'api/review?refresh=1');
+    for (const screen of SCREENS.filter((s) => !s.beforeEdits)) await capture(screen);
+    for (const screen of SCREENS) report.push(screen.result);
   } finally {
     await stopKemi(kemi);
   }

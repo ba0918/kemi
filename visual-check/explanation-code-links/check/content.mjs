@@ -21,8 +21,8 @@ function parseFile(spec) {
   const padding = (count) => Array.from({ length: count - 1 }, (_, i) => `// ${spec.path} line ${i + 1}`);
   const old = [...padding(spec.old), ...rows.filter((r) => r.sign !== '+').map((r) => r.text)];
   const neu = [...padding(spec.new), ...rows.filter((r) => r.sign !== '-').map((r) => r.text)];
-  const range = (mark) => {
-    const numbers = rows.slice(marks[mark].from, marks[mark].to).map((r) => r.nw).filter((n) => n != null);
+  const range = (mark, side = 'new') => {
+    const numbers = rows.slice(marks[mark].from, marks[mark].to).map((r) => (side === 'old' ? r.old : r.nw)).filter((n) => n != null);
     return { start: numbers[0], end: numbers[numbers.length - 1] };
   };
   return { path: spec.path, old: `${old.join('\n')}\n`, new: `${neu.join('\n')}\n`, range };
@@ -38,16 +38,16 @@ export async function sampleFiles(layoutPath) {
   return Object.fromEntries(Object.entries(files).map(([key, spec]) => [key, parseFile(spec)]));
 }
 
-/** 作業ツリーのレビューの、見本の参照 "file#mark" と同じ範囲のコードの参照。 */
-function reference(files, key) {
+/** 作業ツリーのレビューの、見本の参照 "file#mark" と同じ範囲のコードの参照。`side` の行番号で指す。 */
+function reference(files, key, side = 'new') {
   const [file, mark] = key.split('#');
-  const { start, end } = files[file].range(mark);
-  return { type: 'code', unit: null, group_id: 'worktree', path: files[file].path, side: 'new', start_line: start, end_line: end };
+  const { start, end } = files[file].range(mark, side);
+  return { type: 'code', unit: null, group_id: 'worktree', path: files[file].path, side, start_line: start, end_line: end };
 }
 
 /** 見本の説明を写した文書。ブロックの id は見本の data-block と同じにする（位置を合わせるときに使う）。 */
 export function explanation(files) {
-  const ref = (key) => reference(files, key);
+  const ref = (key, side) => reference(files, key, side);
   const text = (id, body, references = []) => ({ id, part: { type: 'text', body }, references });
   const sequence = {
     type: 'sequence',
@@ -125,7 +125,9 @@ export function explanation(files) {
           text('s3-b1', '判定は `retry::classify` に集めた。送り直しても結果が変わらない 4xx は、試行回数に関係なくすぐに dead letter へ移す。'),
           { id: 's3-b2', part: flow, references: [] },
           text('s3-b4', '### 判定の本体\n\n前は `_ => false` で 5xx 以外をまとめて諦めていた。今回、タイムアウトと 408、429 を再試行の側に足し、試行回数の上限を定数 `MAX_ATTEMPTS` に移した。'),
-          { id: 's3-x1', part: { type: 'excerpt', title: '応答の種類で行き先を決める', reference: ref('retry#classify') }, references: [] },
+          // 見本はこの抜粋を、範囲の頭の消した行から出している。保存した行は指した側の行番号が範囲に
+          // 入る最初の行から始まるので、旧側の行番号で指して、消した行を範囲に入れる（行は見本と同じになる）。
+          { id: 's3-x1', part: { type: 'excerpt', title: '応答の種類で行き先を決める', reference: ref('retry#classify', 'old') }, references: [] },
           text('s3-b3', '### 間隔の上限\n\n6 回目の試行までの待ち時間は合計で約 1 分。上限の 1 時間に届くのは試行回数の上限を増やしたときだけで、今の設定では効かない。上限を残したのは、設定で回数を増やしたときに間隔が際限なく伸びないようにするため。'),
           { id: 's3-x2', part: { type: 'excerpt', reference: ref('retry#backoff') }, references: [] },
         ],
