@@ -28,6 +28,20 @@ function savedLineRow(line) {
 }
 
 /**
+ * 行を `host` の後ろに足す。保存した行は数十万行になり得るので、引数に広げず 1 行ずつ足す
+ * （広げると、引数の数の上限で RangeError になる）。
+ * @param {HTMLElement} host
+ * @param {SavedLine[]} lines
+ */
+function appendRows(host, lines) {
+  const rows = document.createDocumentFragment();
+  for (const line of lines) {
+    rows.appendChild(savedLineRow(line));
+  }
+  host.appendChild(rows);
+}
+
+/**
  * 保存した行。fold なら 14 行を超えたとき途中を畳み、`Show N more lines` でその場で全部を出す。
  * @param {SavedLine[]} lines
  * @param {boolean} fold
@@ -35,18 +49,19 @@ function savedLineRow(line) {
 export function savedLinesView(lines, fold) {
   const host = el("div", "saved-lines");
   const { head, hidden, tail } = fold ? foldSavedLines(lines) : { head: lines, hidden: 0, tail: [] };
-  host.append(...head.map(savedLineRow));
+  appendRows(host, head);
   if (hidden > 0) {
     const more = button("saved-lines-more");
     const dots = textEl("span", "saved-lines-dots", "⋯");
     dots.setAttribute("aria-hidden", "true");
     more.append(dots, textEl("span", "", `Show ${hidden} more lines`));
     more.addEventListener("click", () => {
-      host.replaceChildren(...lines.map(savedLineRow));
+      host.replaceChildren();
+      appendRows(host, lines);
     });
     host.append(more);
   }
-  host.append(...tail.map(savedLineRow));
+  appendRows(host, tail);
   return host;
 }
 
