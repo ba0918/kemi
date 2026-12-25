@@ -161,7 +161,11 @@ if (!baselineOnly) {
       await waitFor(`!!document.querySelector(${JSON.stringify(block)})`);
       await frames();
       if (screen.panel) {
-        await evaluate(`document.querySelector('[data-explanation-block="s2-b2"] [data-element-id="enqueue"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+        // 図は描き終えてから要素を押せるようになる。キーボードで開き、面が出なければ止める。
+        const element = `[data-explanation-block="s2-b2"] [data-element-id="enqueue"]`;
+        await waitFor(`!!document.querySelector(${JSON.stringify(element)})`);
+        await evaluate(`document.querySelector(${JSON.stringify(element)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        await waitFor(`!document.querySelector('#code-panel').hidden`);
         await frames();
       }
       await evaluate(scrollTo(block, screen.anchorY - screen.band));
