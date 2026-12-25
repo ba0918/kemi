@@ -1327,3 +1327,166 @@ async fn a_session_saved_by_a_version_three_kemi_submits_version_four_without_ex
     );
     assert_eq!(result["comments"][0]["target_type"], "file");
 }
+
+/// コミットの範囲では行数を先に数えないが、行を指された対象を読んで確かめて受理する
+/// （R-EXPLANATION-LINES）。範囲の終わりが 1 行はみ出すと、URL を出さずに終了コード 2 で止まる。
+#[tokio::test]
+async fn a_commit_range_accepts_line_references_and_refuses_a_range_one_line_past_the_end_before_publication()
+ {
+    let workspace = TempDir::new();
+    let state = TempDir::new();
+    git_repo(&workspace);
+    workspace.write("a.txt", "one\ntwo\nthree\n");
+    git(&workspace.path, &["add", "a.txt"]);
+    git(&workspace.path, &["commit", "-qm", "base"]);
+    let base = String::from_utf8(run_git(&workspace.path, &["rev-parse", "HEAD"]))
+        .unwrap()
+        .trim()
+        .to_string();
+    workspace.write("a.txt", "one\nTWO\nthree\nfour\n");
+    git(&workspace.path, &["commit", "-qam", "change"]);
+    let reference = |end: u32| serde_json::json!({"type":"code","unit":"file","group_id":"all","path":"a.txt","side":"new","start_line":1,"end_line":end});
+    let sections = |end: u32| {
+        serde_json::json!([{
+            "id": "s",
+            "title": "Title",
+            "blocks": [
+                {"id": "b", "part": {"type": "excerpt", "reference": reference(end)}, "references": [reference(end)]},
+                {"id": "d", "part": {"type": "flow", "title": "F", "role": "example",
+                    "nodes": [{"id": "n", "kind": "process", "label": "N"}], "edges": [],
+                    "element_references": {"n": [reference(end)]}}, "references": []},
+            ],
+        }])
+    };
+    workspace.write("explanation.json", &document(&sections(5)));
+    let refused = run(
+        &workspace.path,
+        &[
+            "--from",
+            &base,
+            "--explanation",
+            "explanation.json",
+            "--no-open",
+            "--port",
+            "0",
+        ],
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(refused.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("line range is outside this display version"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("kemi: http"), "{stderr}");
+
+    workspace.write("explanation.json", &document(&sections(4)));
+    let kemi = Kemi::spawn_with_state(
+        &workspace.path,
+        &[
+            "--from",
+            &base,
+            "--explanation",
+            "explanation.json",
+            "--no-open",
+            "--port",
+            "0",
+        ],
+        &state.path,
+    );
+    let review = kemi.review_json().await;
+    assert_eq!(review["explanation"]["current_revision"], 1);
+    let id = review["agent"]["review"].as_str().unwrap();
+    kemi.wait_units_ready().await;
+    explain_with_cli(&workspace, &state, id, 1, &sections(4));
+    let writes = serde_json::json!({"writes":[{"type":"message","parts":[{"type":"excerpt","reference":reference(4)}]}]});
+    let reply = run_agent(
+        &workspace.path,
+        &state.path,
+        &["reply", id],
+        &writes.to_string(),
+    );
+    assert_eq!(
+        reply.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&reply.stderr)
+    );
+    let writes = serde_json::json!({"writes":[{"type":"message","parts":[{"type":"excerpt","reference":reference(5)}]}]});
+    let refused = run_agent(
+        &workspace.path,
+        &state.path,
+        &["reply", id],
+        &writes.to_string(),
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("parts[0].reference: line range is outside this display version")
+    );
+}
+
+/// 復元したレビューは、凍結した写しのコードを表示に使う。新しく受け取る抜粋も、作業ツリーの
+/// いまのファイルではなく、その写しから読んで確かめる（R-EXPLANATION-LINES）。
+#[tokio::test]
+async fn a_resumed_review_reads_new_excerpts_from_its_frozen_copy() {
+    let workspace = TempDir::new();
+    let state = TempDir::new();
+    git_repo(&workspace);
+    workspace.write("a.txt", "one\n");
+    git(&workspace.path, &["add", "a.txt"]);
+    git(&workspace.path, &["commit", "-qm", "base"]);
+    workspace.write("a.txt", "one\ntwo\nthree\n");
+    let kemi = Kemi::spawn_with_state(
+        &workspace.path,
+        &["--worktree", "--no-open", "--port", "0"],
+        &state.path,
+    );
+    let id = kemi.review_json().await["agent"]["review"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(session_id(&wait_for_frozen_session(&state.path).await), id);
+    kemi.kill();
+    workspace.write("a.txt", "one\ntwo\nthree\nfour\nfive\n");
+    let resumed = Kemi::spawn_with_state(
+        &workspace.path,
+        &["--resume", &id, "--no-open", "--port", "0"],
+        &state.path,
+    );
+    resumed.wait_serving().await;
+    let context = run_with_state(&workspace.path, &["explain", &id, "--context"], &state.path);
+    let context: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
+    let excerpt = |end: u32| serde_json::json!([{"id":"s","title":"T","blocks":[{"id":"b","part":{"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"worktree","path":"a.txt","side":"new","start_line":1,"end_line":end}},"references":[]}]}]);
+    workspace.write(
+        "update.json",
+        &update(0, &context["diff_display_version"], &excerpt(5)),
+    );
+    let refused = run_with_state(
+        &workspace.path,
+        &["explain", &id, "--file", "update.json"],
+        &state.path,
+    );
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("line range is outside"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    workspace.write(
+        "update.json",
+        &update(0, &context["diff_display_version"], &excerpt(3)),
+    );
+    let accepted = run_with_state(
+        &workspace.path,
+        &["explain", &id, "--file", "update.json"],
+        &state.path,
+    );
+    assert_eq!(
+        accepted.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    resumed.kill();
+}

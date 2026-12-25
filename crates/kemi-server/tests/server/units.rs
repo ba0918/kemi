@@ -8,6 +8,16 @@ struct GenerationSource {
 }
 
 impl ReviewSource for GenerationSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn fork(&self) -> Result<Option<Arc<dyn ReviewSource>>, SourceError> {
         Ok(Some(Arc::new(Self {
             inner: self.inner.fork()?.unwrap_or_else(|| self.inner.clone()),
@@ -43,6 +53,16 @@ struct UnitFailureSource {
 }
 
 impl ReviewSource for UnitFailureSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn fork(&self) -> Result<Option<Arc<dyn ReviewSource>>, SourceError> {
         Ok(Some(Arc::new(Self {
             inner: self.inner.fork()?.unwrap_or_else(|| self.inner.clone()),
@@ -178,6 +198,16 @@ struct ReviewCountingSource {
 }
 
 impl ReviewSource for ReviewCountingSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         let review = self.inner.review();
         self.reviews.fetch_add(1, Ordering::SeqCst);
@@ -608,6 +638,7 @@ async fn range_startup_reads_no_content_including_background_build() {
     let source = CountingSource {
         inner: Box::new(range_source(&repo, &base, "HEAD", GroupBy::File)),
         reads: reads.clone(),
+        sides: Default::default(),
     };
     let server = TestServer::start_source(Arc::new(source)).await;
 

@@ -85,6 +85,14 @@ impl ReviewSource for FocusSource {
         self.inner.content(file_id)
     }
 
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        self.inner.content_side(file_id, side)
+    }
+
     fn units(&self) -> Vec<GroupBy> {
         self.inner.units()
     }
@@ -159,6 +167,16 @@ mod tests {
     }
 
     impl ReviewSource for StaticSource {
+        fn content_side(
+            &self,
+
+            file_id: &str,
+
+            side: crate::domain::review::Side,
+        ) -> Result<Option<Vec<u8>>, SourceError> {
+            Ok(self.content(file_id)?.into_side(side))
+        }
+
         fn review(&self) -> Result<ReviewMeta, SourceError> {
             Ok(self.meta.clone())
         }

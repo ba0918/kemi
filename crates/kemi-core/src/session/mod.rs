@@ -143,6 +143,8 @@ pub struct SessionState {
     /// このレビューでページへのコメントを一度でも保存したか。コメントを全部消しても
     /// 戻さない（始め方の案内を出し直さないため。live.md の R-PAGE-COMMENT）。
     pub page_comment_saved: bool,
+    /// 抜粋と図の要素の参照の保存した行（R-EXPLANATION-LINES）。説明版ごとと、返信・発言ごと。
+    pub saved_lines: crate::domain::saved_lines::SavedLineStore,
 }
 
 /// `apply_agent_writes` の結果。

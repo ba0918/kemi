@@ -7,6 +7,16 @@ pub struct FileContent {
     pub new: Option<Vec<u8>>,
 }
 
+impl FileContent {
+    /// 片側だけを取り出す。
+    pub fn into_side(self, side: crate::domain::review::Side) -> Option<Vec<u8>> {
+        match side {
+            crate::domain::review::Side::Old => self.old,
+            crate::domain::review::Side::New => self.new,
+        }
+    }
+}
+
 /// CRLF と CR を LF に揃える。改行コードの変更だけを差分として見せないため。
 pub fn normalize(content: &str) -> String {
     content.replace("\r\n", "\n").replace('\r', "\n")

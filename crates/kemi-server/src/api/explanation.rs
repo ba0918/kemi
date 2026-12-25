@@ -8,14 +8,16 @@ use axum::{
 use kemi_core::domain::agent::{AgentEvent, HandedComment};
 use kemi_core::domain::explanation::{
     CONTEXT_CONTRACT_VERSION, CodeReferenceEntry, ExplanationDocument, ExplanationHistory,
-    ExplanationSection, ExplanationVersion, ReferenceContext, ReferenceUnit, RetainedVersions,
-    history_candidate, validate_update, validate_version,
+    ExplanationReference, ExplanationSection, ExplanationVersion, ReferenceContext, ReferenceUnit,
+    RetainedVersions, history_candidate, validate_saved_line_total, validate_update,
+    validate_version,
 };
 use kemi_core::domain::review::{Comment, CommentTarget};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, ensure_display_persisted};
+use crate::code_lines::{Targets, confirm, explanation_lines};
 use crate::explanation::reference_map;
 use crate::{AppState, Event, PersistGuarded};
 
@@ -44,32 +46,42 @@ fn current_map(state: &AppState) -> Result<Vec<CodeReferenceEntry>, ApiError> {
 }
 
 /// 説明の参照を確かめる相手。今のレビューの参照の一覧と、反対の単位がまだできて
-/// いないときに個別に引く `(単位, グループ, パス)` の要求。
+/// いないときに個別に引く `(単位, グループ, パス)` の要求（全ファイル参照だけが使う）。
 fn update_references(
     review: &crate::units::ReviewState,
     source: &dyn kemi_core::source::ReviewSource,
     document: &ExplanationDocument,
-) -> (
-    Vec<CodeReferenceEntry>,
-    Vec<(ReferenceUnit, String, String)>,
-) {
-    let mut code = reference_map(&review.startup, review.startup_unit, source);
+) -> (Targets, Vec<(ReferenceUnit, String, String)>) {
+    let targets = current_targets(review, source);
     let mut requested = Vec::new();
+    if let Some(unit) = targets.unready {
+        requested.extend(
+            document
+                .unit_code_references()
+                .filter(|(wanted, ..)| *wanted == unit)
+                .map(|(unit, group_id, path)| (unit, group_id.clone(), path.clone())),
+        );
+    }
+    (targets, requested)
+}
+
+/// 現在のメタデータの一覧。反対の単位がまだできていなければ、その単位を「まだ利用できない」とする。
+pub(crate) fn current_targets(
+    review: &crate::units::ReviewState,
+    source: &dyn kemi_core::source::ReviewSource,
+) -> Targets {
+    let mut targets = Targets::default();
+    if review.code_error.is_some() {
+        return targets;
+    }
+    targets.push_meta(&review.startup, review.startup_unit, source);
     if let Some(other) = &review.other {
         match review.meta(Some(other.unit)) {
-            Ok((_, meta)) => code.extend(reference_map(&meta, Some(other.unit), source)),
-            Err(_) => {
-                let unit = ReferenceUnit::from(other.unit);
-                requested.extend(
-                    document
-                        .unit_code_references()
-                        .filter(|(wanted, ..)| *wanted == unit)
-                        .map(|(unit, group_id, path)| (unit, group_id.clone(), path.clone())),
-                );
-            }
+            Ok((_, meta)) => targets.push_meta(&meta, Some(other.unit), source),
+            Err(_) => targets.unready = Some(ReferenceUnit::from(other.unit)),
         }
     }
-    (code, requested)
+    targets
 }
 
 fn pages(state: &AppState, guarded: &PersistGuarded) -> Vec<String> {
@@ -161,6 +173,7 @@ fn explanation_candidate(
     session: &crate::session::Session,
     incoming: &ExplanationVersion,
     revision: u64,
+    lines: std::collections::BTreeMap<String, kemi_core::domain::saved_lines::PartLines>,
 ) -> Result<kemi_core::session::SessionState, ApiError> {
     let comments = comment_revisions(&session.state.comments);
     let events = event_revisions(&session.state.channel.events);
@@ -169,6 +182,19 @@ fn explanation_candidate(
         current_revision: revision,
         versions: vec![],
     });
+    let mut explanation_lines = std::mem::take(&mut candidate.saved_lines.explanation);
+    if !lines.is_empty() {
+        explanation_lines.insert(revision, lines);
+    }
+    let line_sizes: std::collections::BTreeMap<u64, usize> = explanation_lines
+        .iter()
+        .map(|(revision, lines)| {
+            (
+                *revision,
+                kemi_core::domain::explanation::canonical_size(lines),
+            )
+        })
+        .collect();
     let other_saved_bytes = kemi_core::session::additional_saved_size(&candidate);
     let screens: Vec<_> = guarded
         .explanation_holds
@@ -188,10 +214,12 @@ fn explanation_candidate(
             events: &events,
             screens: &screens,
             other_saved_bytes,
-            saved_lines: &Default::default(),
+            saved_lines: &line_sizes,
         },
     )
     .map_err(|error| ApiError::too_large(error.to_string()))?;
+    explanation_lines.retain(|revision, _| versions.iter().any(|v| v.revision == *revision));
+    candidate.saved_lines.explanation = explanation_lines;
     candidate.explanation = Some(ExplanationHistory {
         current_revision: revision,
         versions,
@@ -214,7 +242,11 @@ pub(crate) async fn explain(
     };
     kemi_core::domain::explanation::validate_document(&document)
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let (captured_token, mut code, source, requested) = {
+    let blocks: Vec<_> = document.sections.iter().flat_map(|s| &s.blocks).collect();
+    let saves = blocks
+        .iter()
+        .any(|block| !kemi_core::domain::saved_lines::saved_references(&block.part).is_empty());
+    let (captured_token, targets, source, requested, current_base) = {
         let _gate = state.persist.lock().expect("persist poisoned");
         let review = state.review.read().expect("review poisoned");
         let session = state.session.lock().expect("session poisoned");
@@ -227,21 +259,51 @@ pub(crate) async fn explain(
             .clone();
         let token = review.code_error.is_none().then_some(token);
         let source = state.sources.current();
-        let (code, requested) = if Some(update.base_display_version.as_str()) == token.as_deref() {
+        let current_base = Some(update.base_display_version.as_str()) == token.as_deref();
+        let (targets, requested) = if current_base {
             update_references(&review, source.as_ref(), &document)
+        } else if saves {
+            (current_targets(&review, source.as_ref()), Vec::new())
         } else {
-            (Vec::new(), Vec::new())
+            (Targets::default(), Vec::new())
         };
-        (token, code, source, requested)
+        (token, targets, source, requested, current_base)
     };
-    if !requested.is_empty() {
-        code.extend(
-            tokio::task::spawn_blocking(move || source.select_references(&requested))
-                .await
-                .map_err(ApiError::internal)?
-                .map_err(ApiError::internal)?,
+    let links: Vec<ExplanationReference> = if current_base {
+        blocks
+            .iter()
+            .flat_map(|block| block.references.iter().cloned())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let saved: Vec<ExplanationReference> = blocks
+        .iter()
+        .flat_map(|block| {
+            kemi_core::domain::saved_lines::saved_references(&block.part)
+                .into_iter()
+                .map(|saved| saved.reference.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let (mut confirmed, selected) = tokio::task::spawn_blocking(move || {
+        let selected = if requested.is_empty() {
+            Vec::new()
+        } else {
+            source.select_references(&requested)?
+        };
+        let confirmed = confirm(
+            targets,
+            source.as_ref(),
+            &links.iter().collect::<Vec<_>>(),
+            &saved.iter().collect::<Vec<_>>(),
         );
-    }
+        Ok::<_, kemi_core::source::SourceError>((confirmed, selected))
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(ApiError::internal)?;
+    confirmed.code.extend(selected);
     let gate = super::mutation_gate(&state)?;
     let sink = state
         .session_sink
@@ -257,7 +319,7 @@ pub(crate) async fn explain(
     let mut session = state.session.lock().expect("session poisoned");
     let display = session.state.display.as_ref().expect("display assigned");
     let current_token = code_available.then_some(display.current.as_str());
-    if Some(update.base_display_version.as_str()) == current_token
+    if (Some(update.base_display_version.as_str()) == current_token || saves)
         && captured_token.as_deref() != current_token
     {
         return Err(ApiError::conflict(
@@ -279,22 +341,30 @@ pub(crate) async fn explain(
             current_token,
             range,
             issued_generation: display.issued,
-            code: &code,
+            code: &confirmed.code,
             pages: &pages,
+            unready: confirmed.unready(),
+            unreadable: &confirmed.unreadable,
         },
     )
     .map_err(update_error)?;
+    let (lines, sizes) = explanation_lines(&confirmed, &blocks).ok_or_else(|| {
+        ApiError::internal("saved lines could not be read after the references were confirmed")
+    })?;
     let incoming = ExplanationVersion {
         revision,
         base_display_version: update.base_display_version,
-        sections: document.sections,
+        sections: document.sections.clone(),
     };
     validate_version(&incoming).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let candidate = explanation_candidate(&gate, &session, &incoming, revision)?;
+    validate_saved_line_total(&incoming, &sizes)
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let candidate = explanation_candidate(&gate, &session, &incoming, revision, lines)?;
     sink.save_explanation_state(candidate.clone())
         .map_err(ApiError::internal)?;
     session.state.explanation = candidate.explanation;
     session.state.comments = candidate.comments;
+    session.state.saved_lines = candidate.saved_lines;
     let result = json!({"revision":revision,"base_display_version":incoming.base_display_version});
     let _ = state.events.send(Event::Explanation(result.clone()));
     Ok(Json(result))

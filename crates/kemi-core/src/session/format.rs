@@ -457,6 +457,7 @@ impl StateDto<'_> {
             channel: self.channel.into_channel()?,
             mocks: self.mocks.into_owned(),
             page_comment_saved: self.page_comment_saved,
+            saved_lines: Default::default(),
         };
         if unnumbered {
             number_in_creation_order(&mut state);

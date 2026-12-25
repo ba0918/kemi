@@ -4,6 +4,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
 mod api;
+mod code_lines;
 mod explanation;
 mod freeze;
 mod highlight;

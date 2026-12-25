@@ -183,7 +183,7 @@ fn initial_session_state(
             .live
             .as_ref()
             .map_or_else(Vec::new, |live| vec![live.target.start()]);
-        initial_state.explanation = Some(explanation::initial_history(
+        let (history, lines) = explanation::initial_history(
             document,
             initial_source.as_ref(),
             &review,
@@ -191,7 +191,14 @@ fn initial_session_state(
             &display,
             &display_id,
             &pages,
-        )?);
+        )?;
+        if !lines.is_empty() {
+            initial_state
+                .saved_lines
+                .explanation
+                .insert(history.current_revision, lines);
+        }
+        initial_state.explanation = Some(history);
         kemi_core::session::validate_additional(&initial_state).map_err(ServerError::Session)?;
         sink.save_explanation_state(initial_state.clone())
             .map_err(ServerError::Session)?;

@@ -268,6 +268,16 @@ fn text_pair() -> (String, String) {
 }
 
 impl ReviewSource for FakeSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         Ok(self.meta.clone())
     }
@@ -660,6 +670,16 @@ struct GenerationGate {
 }
 
 impl ReviewSource for GatedSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        self.inner.content_side(file_id, side)
+    }
+
     fn select_references(
         &self,
         requested: &[(
@@ -693,11 +713,15 @@ impl ReviewSource for GatedSource {
     }
 }
 
-/// 内容の取得（`content`）の呼び出しを数える。
+/// 内容の取得（`content`）の呼び出しを数え、片側だけの読み取りを、読んだファイルと側の順に残す。
 struct CountingSource {
     inner: Box<dyn ReviewSource>,
     reads: Arc<AtomicUsize>,
+    sides: SideReads,
 }
+
+/// 片側だけを読んだ `(ファイル id, 側)` の記録。
+type SideReads = Arc<Mutex<Vec<(String, Side)>>>;
 
 impl ReviewSource for CountingSource {
     fn select_references(
@@ -720,6 +744,11 @@ impl ReviewSource for CountingSource {
     fn content(&self, file_id: &str) -> Result<FileContent, SourceError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.content(file_id)
+    }
+
+    fn content_side(&self, file_id: &str, side: Side) -> Result<Option<Vec<u8>>, SourceError> {
+        self.sides.lock().unwrap().push((file_id.to_string(), side));
+        self.inner.content_side(file_id, side)
     }
 
     fn units(&self) -> Vec<GroupBy> {
@@ -1330,6 +1359,14 @@ struct GatedContentSource {
     blocked: AtomicBool,
 }
 impl ReviewSource for GatedContentSource {
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         self.inner.review()
     }

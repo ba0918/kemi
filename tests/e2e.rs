@@ -285,6 +285,21 @@ impl Kemi {
         }
     }
 
+    /// コミットの範囲で、起動時の単位でない側の一覧ができるまで待つ（context はそれまで拒否される）。
+    async fn wait_units_ready(&self) {
+        for _ in 0..500 {
+            let units = self.review_json().await["units"].clone();
+            if units
+                .as_array()
+                .is_some_and(|units| units.iter().all(|unit| unit["state"] == "ready"))
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the other unit never became ready");
+    }
+
     async fn wait_agent_status(&self, expected: &str) {
         for _ in 0..500 {
             if self.review_json().await["agent"]["status"] == expected {

@@ -46,6 +46,16 @@ struct FailingRefreshSource {
 }
 
 impl ReviewSource for FailingRefreshSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(SourceError::Git("disk went away".to_string()));
@@ -1273,4 +1283,37 @@ async fn plain_writes_keep_legacy_container_extensions_without_relaxing_part_fie
             .0,
         400
     );
+}
+
+#[tokio::test]
+async fn a_reply_with_an_excerpt_is_accepted_and_one_bad_reference_writes_nothing() {
+    let server = AgentServer::start().await;
+    let comment = server.page.add_comment_with_body(11, "question").await;
+    let excerpt = |path: &str, end: u32| json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"g1","path":path,"side":"new","start_line":1,"end_line":end},"title":"Code"});
+    let diagram = json!({"type":"diagram","title":"G","role":"example","source":"a = A\n| a |","element_references":{"a":[{"type":"code","unit":null,"group_id":"g1","path":"src/a.rs","side":"old","start_line":11,"end_line":11}]}});
+    let (status, body) = server
+        .reply(json!([
+            {"type":"reply","comment_id":comment["id"],"parts":[excerpt("src/a.rs", 2)]},
+            {"type":"message","parts":[{"type":"text","body":"see"},diagram]}
+        ]))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let before: Value = server.page.get("api/review").await.json().await.unwrap();
+    assert_eq!(
+        before["comments"][0]["replies"][0]["parts"][0]["reference"]["end_line"],
+        2
+    );
+    for bad in [excerpt("src/missing.rs", 1), excerpt("src/a.rs", 22)] {
+        let (status, body) = server
+            .reply(json!([
+                {"type":"message","parts":[excerpt("src/a.rs", 1)]},
+                {"type":"message","parts":[bad]}
+            ]))
+            .await;
+        assert_eq!(status, 400);
+        assert!(body.to_string().contains("parts[0].reference"), "{body}");
+    }
+    let after: Value = server.page.get("api/review").await.json().await.unwrap();
+    assert_eq!(before["messages"], after["messages"]);
+    assert_eq!(before["comments"], after["comments"]);
 }

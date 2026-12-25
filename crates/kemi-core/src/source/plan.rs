@@ -138,6 +138,21 @@ impl PlanStore {
         })
     }
 
+    /// 1 ファイルの片側だけを、その側の参照で読む。
+    pub fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        let file = self
+            .planned(file_id)
+            .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))?;
+        read_owned_side(match side {
+            crate::domain::review::Side::Old => file.old,
+            crate::domain::review::Side::New => file.new,
+        })
+    }
+
     /// ファイル id の内容参照の計画。
     pub fn planned(&self, file_id: &str) -> Option<PlannedFile> {
         self.state

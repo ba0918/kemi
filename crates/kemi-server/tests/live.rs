@@ -34,6 +34,16 @@ const MOCK_SECRET: &str = "mock-secret";
 struct EmptySource;
 
 impl ReviewSource for EmptySource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         Ok(ReviewMeta {
             title: "Live review of the test page".to_string(),
@@ -1496,6 +1506,14 @@ struct ToggleScan {
     fail: std::sync::atomic::AtomicBool,
 }
 impl ReviewSource for ToggleScan {
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
             Err(SourceError::Git("scan failed".into()))

@@ -19,6 +19,16 @@ struct TwoUnitSource {
 }
 
 impl ReviewSource for TwoUnitSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         Ok(self.first.clone())
     }

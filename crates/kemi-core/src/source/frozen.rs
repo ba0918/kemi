@@ -103,6 +103,17 @@ impl ReviewSource for FrozenSource {
             .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))
     }
 
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        self.contents
+            .get(file_id)
+            .map(|content| content.clone().into_side(side))
+            .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))
+    }
+
     fn units(&self) -> Vec<GroupBy> {
         match self.startup_unit {
             Some(unit) => vec![unit, unit.other()],

@@ -695,6 +695,7 @@ async fn initial_explanation_accepts_opposite_units_while_the_full_build_is_gate
             inner: Box::new(CountingSource {
                 inner: Box::new(range_source(&repo, &base, "HEAD", startup)),
                 reads: reads.clone(),
+                sides: Default::default(),
             }),
             gated: startup.other(),
             gate: Mutex::new(gate),
@@ -1205,4 +1206,338 @@ async fn an_explanation_comment_carries_every_retained_version_until_it_is_delet
             assert_eq!(versions[1]["sections"], second);
         }
     }
+}
+
+// ---- 抜粋と図の要素の参照の受け取り（R-EXPLANATION-LINES） ----
+
+fn line_reference(path: &str, side: &str, start: u32, end: u32) -> Value {
+    json!({"type":"code","unit":null,"group_id":"g1","path":path,"side":side,"start_line":start,"end_line":end})
+}
+
+fn excerpt(path: &str, start: u32, end: u32) -> Value {
+    json!({"type":"excerpt","reference":line_reference(path, "new", start, end)})
+}
+
+/// 1 つの節に、各パーツを 1 つずつ持つブロックを並べた説明。
+fn sections_with(parts: Vec<Value>, references: Value) -> Value {
+    let blocks: Vec<Value> = parts
+        .into_iter()
+        .enumerate()
+        .map(|(i, part)| json!({"id":format!("b{i}"),"part":part,"references":if i == 0 { references.clone() } else { json!([]) }}))
+        .collect();
+    json!([{"id":"overview","title":"Overview","blocks":blocks}])
+}
+
+async fn agent_context(server: &AgentServer) -> Value {
+    server
+        .agent_post("context", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap()
+}
+
+async fn explain_at(
+    server: &AgentServer,
+    expected: u64,
+    base: &Value,
+    sections: Value,
+) -> (u16, String) {
+    let response = server
+        .agent_post(
+            "explain",
+            json!({"expected_revision":expected,"base_display_version":base,"sections":sections}),
+        )
+        .await;
+    let status = response.status().as_u16();
+    (status, response.text().await.unwrap())
+}
+
+fn counted(source: FakeSource) -> (Arc<CountingSource>, SideReads) {
+    let sides = Arc::new(Mutex::new(Vec::new()));
+    let source = Arc::new(CountingSource {
+        inner: Box::new(source),
+        reads: Arc::default(),
+        sides: sides.clone(),
+    });
+    (source, sides)
+}
+
+fn with_text_file(source: FakeSource, id: &str, path: &str, old: &str, new: &str) -> FakeSource {
+    source.with_file(
+        file_entry(id, path),
+        FileContent {
+            old: Some(old.as_bytes().to_vec()),
+            new: Some(new.as_bytes().to_vec()),
+        },
+    )
+}
+
+#[tokio::test]
+async fn line_references_on_entries_without_line_counts_are_confirmed_by_reading_only_the_pointed_entries()
+ {
+    let source = with_text_file(
+        FakeSource::new(),
+        "f20",
+        "src/b.rs",
+        "b1\nb2\n",
+        "b1\nB2\nb3\n",
+    );
+    let source = with_text_file(source, "f21", "src/c.rs", "c\n", "C\n");
+    let (source, sides) = counted(source);
+    let server = AgentServer::start_with(source).await;
+    let context = agent_context(&server).await;
+    let sections = sections_with(
+        vec![
+            json!({"type":"text","body":"see"}),
+            excerpt("src/b.rs", 2, 3),
+        ],
+        json!([line_reference("src/a.rs", "new", 11, 11)]),
+    );
+    let (status, body) = explain_at(&server, 0, &context["diff_display_version"], sections).await;
+    assert_eq!(status, 200, "{body}");
+    let mut read = sides.lock().unwrap().clone();
+    read.sort_by(|a, b| (a.0.as_str(), a.1 as u8).cmp(&(b.0.as_str(), b.1 as u8)));
+    assert_eq!(
+        read,
+        [
+            ("f1".to_string(), Side::New),
+            ("f20".to_string(), Side::Old),
+            ("f20".to_string(), Side::New),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn context_line_counts_stay_null_after_an_excerpt_was_read() {
+    let server = AgentServer::start().await;
+    let context = agent_context(&server).await;
+    let sections = sections_with(vec![excerpt("src/a.rs", 1, 2)], json!([]));
+    let (status, body) = explain_at(&server, 0, &context["diff_display_version"], sections).await;
+    assert_eq!(status, 200, "{body}");
+    let after = agent_context(&server).await;
+    assert_eq!(after["references"]["code"][0]["path"], "src/a.rs");
+    assert!(after["references"]["code"][0]["new_lines"].is_null());
+    assert!(after["references"]["code"][0]["old_lines"].is_null());
+}
+
+#[tokio::test]
+async fn excerpts_and_element_references_are_confirmed_against_current_metadata_even_for_an_old_base()
+ {
+    let server = AgentServer::start().await;
+    let old = agent_context(&server).await["diff_display_version"].clone();
+    let current: Value = server
+        .page
+        .get("api/review?refresh=1")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(old, current["diff_display_version"]);
+    let flow = |reference: Value| json!({"type":"flow","title":"F","role":"example","nodes":[{"id":"work","kind":"process","label":"W"}],"edges":[],"element_references":{"work":[reference]}});
+    let missing_block = json!([{"type":"code","unit":null,"group_id":"missing","path":"not-present.txt","side":"new","start_line":1,"end_line":1}]);
+    let accepted = sections_with(
+        vec![
+            excerpt("src/a.rs", 11, 11),
+            flow(line_reference("src/a.rs", "old", 1, 21)),
+        ],
+        missing_block.clone(),
+    );
+    let (status, body) = explain_at(&server, 0, &old, accepted).await;
+    assert_eq!(status, 200, "{body}");
+    for (part, reason) in [
+        (
+            excerpt("src/a.rs", 21, 22),
+            "blocks[0].part.reference: line range is outside this display version",
+        ),
+        (
+            excerpt("missing.rs", 1, 1),
+            "blocks[0].part.reference: reference target is missing or ambiguous",
+        ),
+        (
+            flow(line_reference("src/a.rs", "old", 1, 22)),
+            "blocks[0].part.element_references.work[0]: line range is outside",
+        ),
+    ] {
+        let (status, body) = explain_at(
+            &server,
+            1,
+            &old,
+            sections_with(vec![part], missing_block.clone()),
+        )
+        .await;
+        assert_eq!(status, 400);
+        assert!(body.contains(reason), "{body}");
+    }
+    assert_eq!(agent_context(&server).await["explanation_revision"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_excerpt_on_a_binary_or_skipped_entry_or_an_unready_unit_is_refused_with_its_reason() {
+    let mut skipped = file_entry("f22", "src/skipped.rs");
+    skipped.content_skipped = true;
+    let source = FakeSource::new()
+        .with_file(
+            skipped,
+            FileContent {
+                old: Some(b"a\n".to_vec()),
+                new: Some(b"a\n".to_vec()),
+            },
+        )
+        .with_file(
+            file_entry("f23", "src/gone.rs"),
+            FileContent {
+                old: None,
+                new: None,
+            },
+        );
+    let mut source = source;
+    source.contents.remove("f23");
+    let server = AgentServer::start_with(Arc::new(source)).await;
+    let base = agent_context(&server).await["diff_display_version"].clone();
+    for (path, reason) in [
+        (
+            "assets/logo.png",
+            "line count is unknown for this display version",
+        ),
+        (
+            "src/skipped.rs",
+            "line count is unknown for this display version",
+        ),
+        ("src/gone.rs", "referenced content cannot be read"),
+    ] {
+        let (status, body) = explain_at(
+            &server,
+            0,
+            &base,
+            sections_with(vec![excerpt(path, 1, 1)], json!([])),
+        )
+        .await;
+        assert_eq!(status, 400, "{path}");
+        assert!(
+            body.contains(&format!("blocks[0].part.reference: {reason}")),
+            "{body}"
+        );
+    }
+
+    let (repo, base) = range_repo();
+    let (release, gate) = std::sync::mpsc::channel();
+    let source = Arc::new(GatedSource {
+        inner: Box::new(range_source(&repo, &base, "HEAD", GroupBy::File)),
+        gated: GroupBy::Commit,
+        gate: Mutex::new(gate),
+    });
+    let server = AgentServer::start_with(source).await;
+    let review: Value = server.page.get("api/review").await.json().await.unwrap();
+    let commit = repo.git(&["rev-parse", "HEAD~1"]).trim().to_string();
+    let part = json!({"type":"excerpt","reference":{"type":"code","unit":"commit","group_id":commit,"path":"b.txt","side":"new","start_line":1,"end_line":1}});
+    let (status, body) = explain_at(
+        &server,
+        0,
+        &review["diff_display_version"],
+        sections_with(vec![part], json!([])),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(
+        body.contains(
+            "blocks[0].part.reference: reference list is not ready for this display version"
+        ),
+        "{body}"
+    );
+    release.send(()).unwrap();
+    server.page.task.abort();
+}
+
+#[tokio::test]
+async fn saved_lines_that_push_an_explanation_or_a_reply_one_byte_over_the_string_total_are_refused_with_the_reference_path()
+ {
+    const LIMIT: usize = 524_288;
+    let titled = |title: &str| json!({"type":"excerpt","reference":line_reference("src/long.rs", "new", 1, 1),"title":title});
+    // 本文 1 行のファイル。長さは、説明の文字列値の合計がちょうど上限になるように後で決める。
+    let probe = AgentServer::start().await;
+    let base = agent_context(&probe).await["diff_display_version"].clone();
+    let sections = sections_with(vec![titled("a")], json!([]));
+    let without_lines = kemi_core::domain::parts_validation::string_bytes(
+        &json!({"revision":1,"base_display_version":base,"sections":sections}),
+    );
+    let reply_excerpt = |title: &str| json!({"type":"excerpt","reference":line_reference("src/reply.rs", "new", 1, 1),"title":title});
+    let reply_without_lines =
+        kemi_core::domain::parts_validation::string_bytes(&json!([reply_excerpt("a")]));
+    let line = |length: usize| format!("{}\n", "x".repeat(length));
+    let source = with_text_file(
+        FakeSource::new(),
+        "f24",
+        "src/long.rs",
+        "",
+        &line(LIMIT - without_lines),
+    );
+    let source = with_text_file(
+        source,
+        "f25",
+        "src/reply.rs",
+        "",
+        &line(LIMIT - reply_without_lines),
+    );
+    let server = AgentServer::start_with(Arc::new(source)).await;
+    let base = agent_context(&server).await["diff_display_version"].clone();
+    assert_eq!(base, json!(base.as_str().unwrap()));
+    let (status, body) = explain_at(
+        &server,
+        0,
+        &base,
+        sections_with(vec![titled("a")], json!([])),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = explain_at(
+        &server,
+        1,
+        &base,
+        sections_with(vec![titled("ab")], json!([])),
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(
+        body.contains("blocks[0].part.reference: saved lines"),
+        "{body}"
+    );
+    assert_eq!(agent_context(&server).await["explanation_revision"], 1);
+
+    let (status, body) = server
+        .reply(json!([{"type":"message","parts":[reply_excerpt("a")]}]))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = server
+        .reply(json!([{"type":"message","parts":[reply_excerpt("ab")]}]))
+        .await;
+    assert_eq!(status, 400);
+    assert!(
+        body.to_string().contains("parts[0].reference: saved lines"),
+        "{body}"
+    );
+    let review: Value = server.page.get("api/review").await.json().await.unwrap();
+    assert_eq!(review["messages"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn line_references_are_read_one_side_under_a_focus_source() {
+    let sides = Arc::new(Mutex::new(Vec::new()));
+    let focused = FocusSource::new(
+        Box::new(CountingSource {
+            inner: Box::new(FakeSource::new()),
+            reads: Arc::default(),
+            sides: sides.clone(),
+        }),
+        serde_json::from_value(json!({})).unwrap(),
+    );
+    let server = AgentServer::start_with(Arc::new(focused)).await;
+    let base = agent_context(&server).await["diff_display_version"].clone();
+    let sections = sections_with(
+        vec![json!({"type":"text","body":"see"})],
+        json!([line_reference("src/a.rs", "old", 1, 2)]),
+    );
+    let (status, body) = explain_at(&server, 0, &base, sections).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(*sides.lock().unwrap(), [("f1".to_string(), Side::Old)]);
 }

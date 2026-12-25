@@ -605,6 +605,14 @@ impl ReviewSource for GitSource {
         self.store.content(file_id)
     }
 
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        self.store.content_side(file_id, side)
+    }
+
     fn origin(&self, file_id: &str, force: bool) -> Result<Option<FileOrigin>, SourceError> {
         let (range, paths) = {
             let guard = self.final_origin.lock().expect("origin lock poisoned");

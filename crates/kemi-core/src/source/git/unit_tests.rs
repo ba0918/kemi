@@ -242,6 +242,16 @@ struct CountingSource {
 }
 
 impl ReviewSource for CountingSource {
+    fn content_side(
+        &self,
+
+        file_id: &str,
+
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+
     fn review(&self) -> Result<ReviewMeta, SourceError> {
         self.inner.review()
     }

@@ -311,6 +311,14 @@ impl ReviewSource for ManifestSource {
         self.store.content(file_id)
     }
 
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        self.store.content_side(file_id, side)
+    }
+
     fn watch_paths(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for group in &self.manifest.groups {

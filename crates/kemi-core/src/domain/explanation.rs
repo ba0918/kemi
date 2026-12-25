@@ -93,6 +93,23 @@ pub fn validate_version(version: &ExplanationVersion) -> Result<(), ExplanationE
     validate_explanation_size(&value)
 }
 
+/// 保存した行の本文を、その説明の文字列値の合計に足して上限を判定する。`saved` は参照の場所と
+/// 本文のバイト数を文書の順に並べたもの。
+pub fn validate_saved_line_total(
+    version: &ExplanationVersion,
+    saved: &[(String, usize)],
+) -> Result<(), ExplanationError> {
+    let value =
+        serde_json::to_value(version).expect("ExplanationVersion contains only JSON values");
+    super::parts_validation::saved_line_total(
+        "",
+        string_bytes(&value),
+        MAX_EXPLANATION_STRING_BYTES,
+        saved,
+    )?;
+    Ok(())
+}
+
 fn validate_explanation_size(value: &serde_json::Value) -> Result<(), ExplanationError> {
     bound(
         "explanation UTF-8 bytes",
@@ -207,8 +224,13 @@ pub struct ReferenceContext<'a> {
     pub review_id: &'a str,
     pub current_token: Option<&'a str>,
     pub issued_generation: u128,
+    /// 行数がメタデータに無いエントリは、受け取りのときに読んだ行数を入れて渡す。
     pub code: &'a [CodeReferenceEntry],
     pub pages: &'a [String],
+    /// 一覧がまだ利用できないグループ単位（コミットの範囲で、まだ作っていない側）。
+    pub unready: Option<ReferenceUnit>,
+    /// 行を確認するために読もうとして読めなかった `(単位, グループ, パス)`。
+    pub unreadable: &'a [(Option<ReferenceUnit>, String, String)],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,6 +260,8 @@ pub enum ReferenceFailure {
     LinesUnknown,
     LinesOutside,
     PageUnregistered,
+    Unreadable,
+    NotReady,
 }
 impl std::fmt::Display for ExplanationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -265,6 +289,9 @@ impl std::fmt::Display for ExplanationError {
                     ReferenceFailure::LinesOutside => "line range is outside this display version",
                     ReferenceFailure::PageUnregistered =>
                         "page must already be registered in this live review",
+                    ReferenceFailure::Unreadable => "referenced content cannot be read",
+                    ReferenceFailure::NotReady =>
+                        "reference list is not ready for this display version",
                 }
             ),
             Self::UnknownBlock => f.write_str("block_id: explanation block not found"),
@@ -436,49 +463,98 @@ pub fn validate_references(
                         return Err(reference_failure(&path, ReferenceFailure::PageUnregistered));
                     }
                 }
-                ExplanationReference::Code {
-                    unit,
-                    group_id,
-                    path: target,
-                    side,
-                    start_line: _,
-                    end_line,
-                } => {
+                ExplanationReference::Code { unit, .. } => {
                     if unit.is_some() != context.range {
                         return Err(reference_failure(&path, ReferenceFailure::UnitShape));
                     }
-                    if Some(base) != context.current_token {
-                        continue;
-                    }
-                    let mut matching = context.code.iter().filter(|e| {
-                        e.unit == *unit && e.group_id == *group_id && e.path == *target
-                    });
-                    let entry = matching.next().ok_or_else(|| {
-                        reference_failure(&path, ReferenceFailure::MissingOrAmbiguous)
-                    })?;
-                    if matching.next().is_some() {
-                        return Err(reference_failure(
-                            &path,
-                            ReferenceFailure::MissingOrAmbiguous,
-                        ));
-                    }
-                    let (present, lines) = match side {
-                        ReferenceSide::Old => (entry.old_present, entry.old_lines),
-                        ReferenceSide::New => (entry.new_present, entry.new_lines),
-                    };
-                    if !present {
-                        return Err(reference_failure(&path, ReferenceFailure::SideAbsent));
-                    }
-                    if let Some(end) = end_line {
-                        let lines = lines.ok_or_else(|| {
-                            reference_failure(&path, ReferenceFailure::LinesUnknown)
-                        })?;
-                        if *end > lines {
-                            return Err(reference_failure(&path, ReferenceFailure::LinesOutside));
-                        }
+                    if Some(base) == context.current_token {
+                        check_code_target(&path, reference, context)?;
                     }
                 }
             }
+        }
+        // 抜粋と要素の参照は保存する行を読むので、説明の基点によらず現在のメタデータで確かめる。
+        validate_saved_references(&block.part, &format!("blocks[{i}].part"), context)?;
+    }
+    Ok(())
+}
+/// 返信・発言の parts の中の参照。返信は基点を持たないので、受け取った時点の現在のメタデータで確かめる。
+pub fn validate_part_references(
+    parts: &[Part],
+    context: &ReferenceContext<'_>,
+) -> Result<(), ExplanationError> {
+    for (i, part) in parts.iter().enumerate() {
+        validate_saved_references(part, &format!("parts[{i}]"), context)?;
+    }
+    Ok(())
+}
+fn validate_saved_references(
+    part: &Part,
+    path: &str,
+    context: &ReferenceContext<'_>,
+) -> Result<(), ExplanationError> {
+    for saved in super::saved_lines::saved_references(part) {
+        let path = format!("{path}.{}", saved.path);
+        if let ExplanationReference::Code { unit, .. } = saved.reference
+            && unit.is_some() != context.range
+        {
+            return Err(reference_failure(&path, ReferenceFailure::UnitShape));
+        }
+        check_code_target(&path, saved.reference, context)?;
+    }
+    Ok(())
+}
+/// Code 参照を、現在のメタデータの一覧で対象・片側・行の範囲まで確かめる。
+fn check_code_target(
+    path: &str,
+    reference: &ExplanationReference,
+    context: &ReferenceContext<'_>,
+) -> Result<(), ExplanationError> {
+    let ExplanationReference::Code {
+        unit,
+        group_id,
+        path: target,
+        side,
+        start_line: _,
+        end_line,
+    } = reference
+    else {
+        return Ok(());
+    };
+    if end_line.is_some() && unit.is_some() && *unit == context.unready {
+        return Err(reference_failure(path, ReferenceFailure::NotReady));
+    }
+    let mut matching = context
+        .code
+        .iter()
+        .filter(|e| e.unit == *unit && e.group_id == *group_id && e.path == *target);
+    let entry = matching
+        .next()
+        .ok_or_else(|| reference_failure(path, ReferenceFailure::MissingOrAmbiguous))?;
+    if matching.next().is_some() {
+        return Err(reference_failure(
+            path,
+            ReferenceFailure::MissingOrAmbiguous,
+        ));
+    }
+    let (present, lines) = match side {
+        ReferenceSide::Old => (entry.old_present, entry.old_lines),
+        ReferenceSide::New => (entry.new_present, entry.new_lines),
+    };
+    if !present {
+        return Err(reference_failure(path, ReferenceFailure::SideAbsent));
+    }
+    if let Some(end) = end_line {
+        if context
+            .unreadable
+            .iter()
+            .any(|(u, g, p)| u == unit && g == group_id && p == target)
+        {
+            return Err(reference_failure(path, ReferenceFailure::Unreadable));
+        }
+        let lines = lines.ok_or_else(|| reference_failure(path, ReferenceFailure::LinesUnknown))?;
+        if *end > lines {
+            return Err(reference_failure(path, ReferenceFailure::LinesOutside));
         }
     }
     Ok(())
@@ -726,6 +802,8 @@ mod tests {
             issued_generation: 2,
             code: &entries,
             pages: &[],
+            unready: None,
+            unreadable: &[],
         };
         assert!(super::validate_update(&input, 0, 0, "review:2", &context).is_ok());
         input.sections[0].blocks[0].references = serde_json::from_value(serde_json::json!([{"type":"code","unit":null,"group_id":"other","path":"src/a.rs","side":"new","start_line":1,"end_line":2}])).unwrap();
@@ -754,6 +832,8 @@ mod tests {
             issued_generation: 1,
             code: &entries,
             pages: &[],
+            unready: None,
+            unreadable: &[],
         };
         for (start, end, accepted) in [
             (None, None, true),
@@ -782,6 +862,8 @@ mod tests {
             issued_generation: 2,
             code: &[],
             pages: &[],
+            unready: None,
+            unreadable: &[],
         };
         assert!(super::validate_update(&input, 0, 0, "review:1", &context).is_err());
         let pages = ["/page?x=1".to_string()];
@@ -801,6 +883,8 @@ mod tests {
             issued_generation: 1,
             code: &[],
             pages: &[],
+            unready: None,
+            unreadable: &[],
         };
         let mut input = document("text");
         input.sections.push(input.sections[0].clone());
@@ -971,6 +1055,8 @@ mod tests {
             issued_generation: 2,
             code: &[],
             pages: &[],
+            unready: None,
+            unreadable: &[],
         };
         assert!(super::validate_update(&input, 1, 0, "review:1", &context).is_err());
         assert!(super::validate_update(&input, 0, 0, "review:1", &context).is_ok());

@@ -371,6 +371,7 @@ async fn reply_api(
                 .map_err(|error| ApiError::bad_request(error.to_string())),
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    let post_lines = confirm_post_lines(&state, &writes).await?;
 
     let (ids, threads, messages) = {
         let mut session = state.session.lock().expect("session poisoned");
@@ -386,10 +387,25 @@ async fn reply_api(
         }
         validate_writes(&writes, &session.state.comments, &session.state.messages)
             .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        if let Some(post_lines) = &post_lines
+            && session.state.display.as_ref().map(|d| d.current.as_str())
+                != post_lines.captured.as_deref()
+        {
+            return Err(ApiError::conflict(
+                "display version changed during reference validation; retrieve context and retry",
+            ));
+        }
         // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
         let previous = session.clone();
         let applied = session.state.apply_agent_writes(writes);
         let ids = applied.ids;
+        if let Some(post_lines) = post_lines {
+            for (id, lines) in ids.iter().zip(post_lines.lines) {
+                if !lines.is_empty() {
+                    session.state.saved_lines.posts.insert(id.clone(), lines);
+                }
+            }
+        }
         let touched = applied.touched;
         let messages: Vec<Value> = applied
             .message_indices
@@ -437,6 +453,103 @@ async fn reply_api(
     }
     notify_agent_state(&state);
     Ok(Json(json!({ "ids": ids })))
+}
+
+/// 返信・発言の保存した行。書き込みの順に、parts の位置から引く表。
+struct PostLines {
+    /// 確かめた時点の差分表示版。書く時点で変わっていたら書かない。
+    captured: Option<String>,
+    lines: Vec<std::collections::BTreeMap<usize, kemi_core::domain::saved_lines::PartLines>>,
+}
+
+/// 返信・発言の中の抜粋と要素の参照を、受け取った時点のサーバの現在のメタデータで確かめ、
+/// 保存した行を読む。1 件でも誤りがあれば全体を拒否する。参照が無ければ何も読まない。
+async fn confirm_post_lines(
+    state: &Arc<AppState>,
+    writes: &[ContentWrite],
+) -> Result<Option<PostLines>, ApiError> {
+    use kemi_core::domain::saved_lines::saved_references;
+    let parts_of = |write: &ContentWrite| match write {
+        ContentWrite::Reply { content, .. } | ContentWrite::Message { content } => {
+            content.parts().map(<[_]>::to_vec).unwrap_or_default()
+        }
+    };
+    let all: Vec<Vec<kemi_core::domain::parts::Part>> = writes.iter().map(parts_of).collect();
+    let saved: Vec<_> = all
+        .iter()
+        .flatten()
+        .flat_map(|part| {
+            saved_references(part)
+                .into_iter()
+                .map(|saved| saved.reference.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if saved.is_empty() {
+        return Ok(None);
+    }
+    let (captured, targets, source, range) = {
+        let review = state.review.read().expect("review poisoned");
+        let session = state.session.lock().expect("session poisoned");
+        let token = session.state.display.as_ref().map(|d| d.current.clone());
+        let source = state.sources.current();
+        let targets = super::explanation::current_targets(&review, source.as_ref());
+        (token, targets, source, review.startup_unit.is_some())
+    };
+    let confirmed = tokio::task::spawn_blocking(move || {
+        crate::code_lines::confirm(
+            targets,
+            source.as_ref(),
+            &[],
+            &saved.iter().collect::<Vec<_>>(),
+        )
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    let context = kemi_core::domain::explanation::ReferenceContext {
+        range,
+        review_id: &state.display_id,
+        current_token: captured.as_deref(),
+        issued_generation: 0,
+        code: &confirmed.code,
+        pages: &[],
+        unready: confirmed.unready(),
+        unreadable: &confirmed.unreadable,
+    };
+    let mut lines = Vec::new();
+    for parts in &all {
+        kemi_core::domain::explanation::validate_part_references(parts, &context)
+            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let mut table = std::collections::BTreeMap::new();
+        let mut sizes = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            if saved_references(part).is_empty() {
+                continue;
+            }
+            let (part_lines, part_sizes) = confirmed
+                .part_lines(part, &format!("parts[{i}]"))
+                .ok_or_else(|| {
+                    ApiError::internal(
+                        "saved lines could not be read after the references were confirmed",
+                    )
+                })?;
+            table.insert(i, part_lines);
+            sizes.extend(part_sizes);
+        }
+        let base: usize = parts
+            .iter()
+            .map(kemi_core::domain::parts_validation::string_bytes)
+            .sum();
+        kemi_core::domain::parts_validation::saved_line_total(
+            "",
+            base,
+            kemi_core::domain::parts_validation::MAX_PARTS_STRING_BYTES,
+            &sizes,
+        )
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        lines.push(table);
+    }
+    Ok(Some(PostLines { captured, lines }))
 }
 
 #[cfg(test)]

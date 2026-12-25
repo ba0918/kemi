@@ -67,7 +67,7 @@ impl GroupBy {
 }
 
 /// コメントや suggestion が指す側。行番号はこの側のファイルのもの。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
     Old,
     New,

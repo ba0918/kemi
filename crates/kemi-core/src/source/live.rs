@@ -105,6 +105,15 @@ impl ReviewSource for LiveSource {
         code.content(&inner)
     }
 
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: crate::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        let (code, inner) = self.inner(file_id)?;
+        code.content_side(&inner, side)
+    }
+
     fn watch_paths(&self) -> Vec<PathBuf> {
         self.code
             .as_ref()
@@ -157,6 +166,33 @@ mod tests {
         let metadata = source.reference_metadata(&file.id).unwrap();
         assert!(!metadata.old_present);
         assert_eq!(metadata.new_lines, Some(2));
+    }
+
+    #[test]
+    fn line_references_are_read_one_side_under_a_live_source() {
+        let repo = crate::testutil::TempRepo::new();
+        repo.write("page.html", "page\n");
+        repo.write("a.txt", "old\n");
+        repo.add_and_commit("base");
+        repo.write("a.txt", "new\nlines\n");
+        let source = LiveSource::new(&LivePage::File("page.html".into()), &repo.path);
+        let review = source.review().unwrap();
+        let file = review.groups[0]
+            .files
+            .iter()
+            .find(|f| f.path == "a.txt")
+            .unwrap();
+        let side = crate::domain::review::Side::Old;
+        assert_eq!(
+            source.content_side(&file.id, side).unwrap(),
+            Some(b"old\n".to_vec())
+        );
+        assert_eq!(
+            source
+                .content_side(&file.id, crate::domain::review::Side::New)
+                .unwrap(),
+            Some(b"new\nlines\n".to_vec())
+        );
     }
 
     #[test]

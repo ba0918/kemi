@@ -1,10 +1,13 @@
 //! 保存した行（R-EXPLANATION-LINES）。抜粋と図の要素の参照が、受け取った時点で指していた
 //! 差分の行。ファイルを読まず、読んだ両側の行から切り出す。
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::diff::{RowKind, align};
-use super::reference::ReferenceSide;
+use super::parts::Part;
+use super::reference::{ExplanationReference, ReferenceSide};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -106,6 +109,121 @@ fn unified_lines(old: &[String], new: &[String]) -> Vec<SavedLine> {
     lines.append(&mut removed);
     lines.append(&mut added);
     lines
+}
+
+/// パーツの中で、保存した行を持つ参照の場所。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineSlot {
+    Excerpt,
+    Element { id: String, index: usize },
+}
+
+/// 保存した行を持つ、パーツの中の参照。`path` はパーツからの相対の場所
+/// （`reference`、`element_references.<要素のID>[k]`）で、誤りと上限の対象フィールドに使う。
+pub struct SavedReference<'a> {
+    pub path: String,
+    pub slot: LineSlot,
+    pub reference: &'a ExplanationReference,
+}
+
+/// パーツの中の、保存した行を持つ参照（抜粋の参照と、図の要素の参照）。抜粋が先、要素の参照は
+/// 要素の ID の順で、1 つの要素の中は書かれた順。
+pub fn saved_references(part: &Part) -> Vec<SavedReference<'_>> {
+    match part {
+        Part::Excerpt { reference, .. } => vec![SavedReference {
+            path: "reference".into(),
+            slot: LineSlot::Excerpt,
+            reference,
+        }],
+        Part::Diagram {
+            element_references, ..
+        }
+        | Part::Sequence {
+            element_references, ..
+        }
+        | Part::Flow {
+            element_references, ..
+        } => element_references
+            .iter()
+            .flatten()
+            .flat_map(|(id, references)| {
+                references
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, reference)| SavedReference {
+                        path: format!("element_references.{id}[{index}]"),
+                        slot: LineSlot::Element {
+                            id: id.clone(),
+                            index,
+                        },
+                        reference,
+                    })
+            })
+            .collect(),
+        Part::Text { .. } | Part::Code { .. } => Vec::new(),
+    }
+}
+
+/// 1 つのパーツの保存した行。抜粋の行と、要素の ID ごとの参照の順の行。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartLines {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<Vec<SavedLine>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub elements: BTreeMap<String, Vec<Vec<SavedLine>>>,
+}
+
+impl PartLines {
+    /// 参照の順に足す。同じ要素の参照は `index` の順に届く。
+    pub fn insert(&mut self, slot: &LineSlot, lines: Vec<SavedLine>) {
+        match slot {
+            LineSlot::Excerpt => self.excerpt = Some(lines),
+            LineSlot::Element { id, .. } => {
+                self.elements.entry(id.clone()).or_default().push(lines);
+            }
+        }
+    }
+
+    /// パーツの保存した行を持つ参照すべてに、行がそろっているか。
+    pub fn covers(&self, part: &Part) -> bool {
+        saved_references(part)
+            .iter()
+            .all(|saved| match &saved.slot {
+                LineSlot::Excerpt => self.excerpt.is_some(),
+                LineSlot::Element { id, index } => self
+                    .elements
+                    .get(id)
+                    .is_some_and(|lines| lines.len() > *index),
+            })
+    }
+
+    pub fn text_bytes(&self) -> usize {
+        self.excerpt.as_deref().map_or(0, text_bytes)
+            + self
+                .elements
+                .values()
+                .flatten()
+                .map(|lines| text_bytes(lines))
+                .sum::<usize>()
+    }
+}
+
+/// レビューの保存した行。説明は版ごとにブロックの ID から、返信・発言はその ID と
+/// parts の位置から引く。どれも書いた形のパーツの外に持ち、エージェントへ返す JSON に載せない。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedLineStore {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub explanation: BTreeMap<u64, BTreeMap<String, PartLines>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub posts: BTreeMap<String, BTreeMap<usize, PartLines>>,
+}
+
+impl SavedLineStore {
+    pub fn is_empty(&self) -> bool {
+        self.explanation.is_empty() && self.posts.is_empty()
+    }
 }
 
 /// 保存した行の本文の UTF-8 バイト数。文字列値の合計に足す量。
