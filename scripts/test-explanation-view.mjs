@@ -1332,6 +1332,19 @@ if (runs('--code-panel')) {
     await browser('press','Escape');
     await wait(conversationShown);
     console.log('PASS: in the --live Page view a diagram in a message opens the panel and the Conversation tab returns to the conversation');
+    // --live でタブを押すと、ページ側の見方の同期が先に走る。その同期も読者の見方の切り替えの一部なので、
+    // Page の見方で開いた面は Code の見方で閉じ、Page のタブで戻ると同じ要素・同じ位置で開き直す。
+    await pressAt(liveLink);
+    await wait(panelShown);
+    const livePanel=await evaluate(panelState);
+    await pressAt(`document.querySelector('#review-views [data-review-view="code"]')`);
+    await wait(`document.body.dataset.reviewView==='code'`);await frames();
+    assert.equal(await evaluate(panelGone),true,'the Code view shows neither the panel opened in the Page view nor the Code tab');
+    await pressAt(`document.querySelector('#review-views [data-review-view="page"]')`);
+    await wait(`document.body.dataset.reviewView==='page'`);await frames();
+    assert.equal(await evaluate(panelShown),true,'the Page tab reopens the panel opened in the Page view');
+    assert.deepEqual(await evaluate(`({name:document.querySelector('#cp-name').textContent,pos:document.querySelector('#cp-pos').textContent})`),{name:livePanel.name,pos:livePanel.pos},'the reopened panel shows the same element and position');
+    console.log('PASS: in --live the Code tab closes the panel opened in the Page view and the Page tab reopens it on the same element');
   } finally {
     await close();
     if (running) await stopKemi(running);
