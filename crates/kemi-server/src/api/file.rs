@@ -180,7 +180,7 @@ fn comments_for(state: &AppState, file_id: &str) -> Vec<Value> {
         .comments
         .iter()
         .filter(|comment| comment.file().is_some_and(|file| file.file_id == file_id))
-        .map(page_comment_json)
+        .map(|comment| page_comment_json(comment, &session.state.saved_lines))
         .collect()
 }
 

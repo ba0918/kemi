@@ -392,7 +392,9 @@ pub(super) async fn get_version(
         .iter()
         .find(|version| version.revision == revision)
         .ok_or_else(|| ApiError::not_found("explanation revision is no longer available"))?;
-    Ok(Json(json!(version)))
+    let mut value = json!(version);
+    value["lines"] = super::review_json::revision_lines(&session.state.saved_lines, revision);
+    Ok(Json(value))
 }
 
 #[derive(Deserialize)]

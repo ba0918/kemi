@@ -1541,3 +1541,233 @@ async fn line_references_are_read_one_side_under_a_focus_source() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(*sides.lock().unwrap(), [("f1".to_string(), Side::Old)]);
 }
+
+// ---- 保存した行の保存と画面への応答（R-EXPLANATION-LINES） ----
+
+/// 差し替えられるソース。取り込み直し（`api/review?refresh=1`）でコードが変わったことにする。
+struct SwapSource {
+    current: Mutex<Arc<FakeSource>>,
+}
+
+impl SwapSource {
+    fn new(source: FakeSource) -> Arc<Self> {
+        Arc::new(SwapSource {
+            current: Mutex::new(Arc::new(source)),
+        })
+    }
+
+    fn swap(&self, source: FakeSource) {
+        *self.current.lock().unwrap() = Arc::new(source);
+    }
+
+    fn now(&self) -> Arc<FakeSource> {
+        self.current.lock().unwrap().clone()
+    }
+}
+
+impl ReviewSource for SwapSource {
+    fn review(&self) -> Result<ReviewMeta, SourceError> {
+        self.now().review()
+    }
+
+    fn content(&self, file_id: &str) -> Result<FileContent, SourceError> {
+        self.now().content(file_id)
+    }
+
+    fn content_side(&self, file_id: &str, side: Side) -> Result<Option<Vec<u8>>, SourceError> {
+        self.now().content_side(file_id, side)
+    }
+}
+
+/// 保存した行の本文だけを、並びのまま取り出す。
+fn line_texts(lines: &Value) -> Vec<String> {
+    lines
+        .as_array()
+        .unwrap_or_else(|| panic!("saved lines: {lines}"))
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn saved_lines_are_absent_from_result_wait_context_and_the_comment_quote() {
+    let source = with_text_file(
+        FakeSource::new(),
+        "f20",
+        "src/s.rs",
+        "keep\nSAVED_OLD_TEXT\n",
+        "keep\nSAVED_NEW_TEXT\n",
+    );
+    let server = AgentServer::start_with(Arc::new(source)).await;
+    let context = agent_context(&server).await;
+    let sections = sections_with(vec![excerpt("src/s.rs", 1, 2)], json!([]));
+    let (status, body) = explain_at(&server, 0, &context["diff_display_version"], sections).await;
+    assert_eq!(status, 200, "{body}");
+    let comment: Value = server
+        .page
+        .post(
+            "api/comment",
+            json!({"op":"add_explanation","explanation_revision":1,"block_id":"b0","body":"question"}),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let reply = server
+        .agent_post(
+            "reply",
+            json!({"writes":[{"type":"reply","comment_id":comment["id"],"parts":[excerpt("src/s.rs", 2, 2)]},{"type":"message","parts":[excerpt("src/s.rs", 1, 1)]}]}),
+        )
+        .await;
+    assert_eq!(reply.status(), 200, "{}", reply.text().await.unwrap());
+    // 画面には出る。
+    let review = server.page.get_json("api/review").await;
+    assert_eq!(
+        line_texts(&review["explanation"]["lines"]["b0"]["excerpt"]),
+        ["keep", "SAVED_OLD_TEXT", "SAVED_NEW_TEXT"]
+    );
+    assert_eq!(
+        line_texts(&review["comments"][0]["quote_lines"]["excerpt"]),
+        ["keep", "SAVED_OLD_TEXT", "SAVED_NEW_TEXT"]
+    );
+    assert_eq!(
+        line_texts(&review["comments"][0]["replies"][0]["lines"]["0"]["excerpt"]),
+        ["SAVED_NEW_TEXT"]
+    );
+    assert_eq!(
+        line_texts(&review["messages"][0]["lines"]["0"]["excerpt"]),
+        ["keep"]
+    );
+    let after = agent_context(&server).await.to_string();
+    let waiting = {
+        let url = server.agent_url(&server.agent_token, "wait");
+        tokio::spawn(async move {
+            http()
+                .post(url)
+                .json(&json!({ "timeout_ms": null }))
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        })
+    };
+    server.wait_until_status("waiting").await;
+    let response = server
+        .page
+        .post("api/submit", json!({"verdict": "changes_requested"}))
+        .await;
+    assert_eq!(response.status(), 200);
+    let wait = tokio::time::timeout(WAIT_LIMIT, waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    let result = server.page.finish().await;
+    assert_eq!(
+        result["comments"][0]["explanation"]["quote"]["block"]["part"],
+        excerpt("src/s.rs", 1, 2)
+    );
+    for (name, json) in [
+        ("context", after),
+        ("wait", wait.to_string()),
+        ("result", result.to_string()),
+    ] {
+        assert!(!json.contains("SAVED_"), "{name}: {json}");
+        assert!(!json.contains("\"lines\""), "{name}: {json}");
+        assert!(!json.contains("quote_lines"), "{name}: {json}");
+    }
+}
+
+#[tokio::test]
+async fn a_comment_on_a_revision_one_excerpt_keeps_revision_one_lines_after_revision_two_reads_new_ones()
+ {
+    let first = || {
+        with_text_file(
+            FakeSource::new(),
+            "f20",
+            "src/s.rs",
+            "a\nb\nc\n",
+            "a\nb\nc\n",
+        )
+    };
+    let source = SwapSource::new(first());
+    let server = AgentServer::start_with(source.clone()).await;
+    let sections = sections_with(vec![excerpt("src/s.rs", 1, 2)], json!([]));
+    let context = agent_context(&server).await;
+    let (status, body) = explain_at(
+        &server,
+        0,
+        &context["diff_display_version"],
+        sections.clone(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let comment = server
+        .page
+        .post(
+            "api/comment",
+            json!({"op":"add_explanation","explanation_revision":1,"block_id":"b0","body":"question"}),
+        )
+        .await;
+    assert_eq!(comment.status(), 200);
+    source.swap(with_text_file(
+        FakeSource::new(),
+        "f20",
+        "src/s.rs",
+        "a\nb\nc\n",
+        "x\nb\nc\n",
+    ));
+    assert_eq!(server.page.get("api/review?refresh=1").await.status(), 200);
+    let context = agent_context(&server).await;
+    let (status, body) = explain_at(&server, 1, &context["diff_display_version"], sections).await;
+    assert_eq!(status, 200, "{body}");
+
+    let second = server.page.get_json("api/explanation?revision=2").await;
+    assert_eq!(line_texts(&second["lines"]["b0"]["excerpt"]), ["x", "b"]);
+    let first = server.page.get_json("api/explanation?revision=1").await;
+    assert_eq!(line_texts(&first["lines"]["b0"]["excerpt"]), ["a", "b"]);
+    let review = server.page.get_json("api/review").await;
+    assert_eq!(
+        line_texts(&review["explanation"]["lines"]["b0"]["excerpt"]),
+        ["x", "b"]
+    );
+    assert_eq!(
+        line_texts(&review["comments"][0]["quote_lines"]["excerpt"]),
+        ["a", "b"]
+    );
+}
+
+#[tokio::test]
+async fn the_current_lines_of_a_reference_are_read_by_file_id_and_refused_with_a_reason_otherwise()
+{
+    let server = TestServer::start().await;
+    let lines = server
+        .get_json("api/lines/f1?side=new&start=10&end=11")
+        .await;
+    assert_eq!(
+        lines["lines"],
+        json!([
+            {"kind":"unchanged","old_line":10,"new_line":10,"text":"top9"},
+            {"kind":"delete","old_line":11,"new_line":null,"text":"old"},
+            {"kind":"add","old_line":null,"new_line":11,"text":"new"},
+        ])
+    );
+    for (query, status, reason) in [
+        (
+            "f1?side=new&start=21&end=22",
+            422,
+            "line range is outside this display version",
+        ),
+        (
+            "f2?side=new&start=1&end=1",
+            422,
+            "referenced content cannot be read",
+        ),
+        ("missing?side=new&start=1&end=1", 404, "file not found"),
+    ] {
+        let response = server.get(&format!("api/lines/{query}")).await;
+        assert_eq!(response.status(), status, "{query}");
+        assert!(response.text().await.unwrap().contains(reason), "{query}");
+    }
+}

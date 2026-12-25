@@ -69,7 +69,7 @@ fn old_format_ignores_new_field_names_and_opaque_extensions_under_its_original_c
 }
 
 #[test]
-fn fixed_version_three_plain_session_is_supplemented_and_first_written_as_four_without_timestamp_or_payload_changes()
+fn fixed_version_three_plain_session_is_supplemented_and_first_written_as_five_without_timestamp_or_payload_changes()
  {
     const META: &str = r#"{"info":{"id":"01HF7YAT00AAAAAAAAAAAAAAAA","created":111,"updated":222,"workspace":"/tmp/fixture","workspace_key":"00000000000000aa","mode":{"kind":"worktree"},"title":"Working tree changes","total_files":1},"state":{"comments":[],"seen":[],"collapsed":{},"messages":[{"id":"m1","author":"agent","body":"**plain**"}]},"copy":{"state":"ready"}}"#;
     let scratch = Scratch::new("session");
@@ -99,11 +99,46 @@ fn fixed_version_three_plain_session_is_supplemented_and_first_written_as_four_w
     assert_eq!(
         encoding::decode_version(&std::fs::read(session_path(&scratch.dir(), id)).unwrap())
             .unwrap(),
-        4
+        5
     );
     assert_eq!(
         std::fs::read(payload_path(&scratch.dir(), id)).unwrap(),
         payload
+    );
+}
+
+#[test]
+fn fixed_version_four_session_is_read_and_first_written_as_five() {
+    const META: &str = r#"{"copy":{"state":"ready"},"info":{"created":1,"id":"01HF7YAT00DDDDDDDDDDDDDDDD","mode":{"kind":"worktree"},"title":"Working tree changes","total_files":2,"updated":100,"workspace":"/tmp/workspace","workspace_key":"00000000000000aa"},"state":{"channel":{"called":false,"events":[],"handed_comments":[],"unhanded":{"comments":[],"messages":[],"replies":[]}},"collapsed":{"f1":true},"comments":[{"body":"please change","content_hash":"hash","end_line":2,"explanation":{"block_id":"b","quote":{"block":{"id":"b","part":{"body":"literal\r\n","language":"pseudocode","role":"example","type":"code"},"references":[]},"section_title":"Section"},"revision":1},"file_id":null,"group_id":"all","group_title":"final","id":"c1","outdated":false,"path":null,"quote":["one","two"],"replies":[{"author":"reviewer","body":null,"id":"r1","parts":[{"body":"**parts**","type":"text"}],"seq":0}],"resolved":true,"seq":0,"side":null,"start_line":1,"suggestion":"replaced"}],"diff_display_version":"01HF7YAT00DDDDDDDDDDDDDDDD:2","explanation":{"current_revision":1,"versions":[{"base_display_version":"01HF7YAT00DDDDDDDDDDDDDDDD:2","revision":1,"sections":[{"blocks":[{"id":"b","part":{"body":"literal\r\n","language":"pseudocode","role":"example","type":"code"},"references":[]}],"id":"s","title":"Section"}]}]},"frozen_display_version":null,"issued_display_generation":"2","last_comment":1,"last_message":0,"last_reply":1,"last_seq":0,"messages":[],"seen":["f1"]}}"#;
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00DDDDDDDDDDDDDDDD";
+    drop(store.create(info(id, 100)).unwrap());
+    let mut oldcopy = copy();
+    oldcopy.startup_unit = None;
+    oldcopy.units[0].unit = None;
+    let payload = encoding::gzip(&crate::session::encode_copy(&oldcopy).unwrap());
+    std::fs::write(payload_path(&scratch.dir(), id), &payload).unwrap();
+    let original = encoding::encode_session(4, META.as_bytes());
+    std::fs::write(session_path(&scratch.dir(), id), &original).unwrap();
+    let open = store.open(id).unwrap();
+    let state = open.state().clone();
+    assert_eq!(state.explanation.as_ref().unwrap().current_revision, 1);
+    assert!(matches!(
+        &state.comments[0].target,
+        crate::domain::review::CommentTarget::Explanation(target) if target.block_id == "b"
+    ));
+    assert!(state.comments[0].replies[0].body.parts().is_some());
+    assert_eq!(
+        std::fs::read(session_path(&scratch.dir(), id)).unwrap(),
+        original
+    );
+    let mut open = open;
+    open.save_issued_state(state).unwrap();
+    assert_eq!(
+        encoding::decode_version(&std::fs::read(session_path(&scratch.dir(), id)).unwrap())
+            .unwrap(),
+        5
     );
 }
 
@@ -592,7 +627,7 @@ fn version_3_session_written_before_the_page_comment_mark_reads_as_never_saved()
         .as_object_mut()
         .unwrap()
         .remove("page_comment_saved");
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     std::fs::write(
         &path,
         encoding::encode_session(3, &serde_json::to_vec(&meta).unwrap()),
@@ -603,4 +638,143 @@ fn version_3_session_written_before_the_page_comment_mark_reads_as_never_saved()
 
     assert!(!state.page_comment_saved);
     assert_eq!(state.comments, state_with_comment().comments);
+}
+
+/// 抜粋の説明・返信・発言と、それぞれの保存した行を持つ状態。
+fn state_with_saved_lines(id: &str) -> SessionState {
+    use crate::domain::display_version::DisplayVersions;
+    use crate::domain::explanation::{ExplanationHistory, ExplanationVersion};
+    use crate::domain::saved_lines::{PartLines, SavedLine, SavedLineKind};
+    let excerpt = serde_json::json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"all","path":"src/a.rs","side":"new","start_line":1,"end_line":2}});
+    let lines = |text: &str| PartLines {
+        excerpt: Some(vec![
+            SavedLine {
+                kind: SavedLineKind::Unchanged,
+                old_line: Some(1),
+                new_line: Some(1),
+                text: text.into(),
+            },
+            SavedLine {
+                kind: SavedLineKind::Delete,
+                old_line: Some(2),
+                new_line: None,
+                text: "gone".into(),
+            },
+        ]),
+        ..PartLines::default()
+    };
+    let parts = |value: serde_json::Value| {
+        crate::domain::conversation_content::ConversationContent::Parts(
+            serde_json::from_value(value).unwrap(),
+        )
+    };
+    let mut state = state_with_comment();
+    state.display = Some(DisplayVersions {
+        current: format!("{id}:1"),
+        frozen: None,
+        issued: 1,
+    });
+    state.explanation = Some(ExplanationHistory {
+        current_revision: 1,
+        versions: vec![ExplanationVersion {
+            revision: 1,
+            base_display_version: format!("{id}:1"),
+            sections: serde_json::from_value(serde_json::json!([{"id":"s","title":"S","blocks":[{"id":"b","part":excerpt,"references":[]}]}])).unwrap(),
+        }],
+    });
+    state.comments[0].replies.push(Reply {
+        id: "r2".into(),
+        seq: 2,
+        author: Author::Agent,
+        body: parts(serde_json::json!([{"type":"text","body":"see"}, excerpt])),
+    });
+    state.messages.push(crate::domain::review::Message {
+        id: "m1".into(),
+        seq: 3,
+        author: Author::Agent,
+        body: parts(serde_json::json!([excerpt])),
+    });
+    state.last_reply = 2;
+    state.last_message = 1;
+    state.last_seq = 3;
+    state.saved_lines.explanation = [(
+        1,
+        [("b".to_string(), lines("explained"))]
+            .into_iter()
+            .collect(),
+    )]
+    .into_iter()
+    .collect();
+    state.saved_lines.posts = [
+        (
+            "r2".to_string(),
+            [(1, lines("replied"))].into_iter().collect(),
+        ),
+        ("m1".to_string(), [(0, lines("said"))].into_iter().collect()),
+    ]
+    .into_iter()
+    .collect();
+    state
+}
+
+#[test]
+fn version_five_restores_the_saved_lines_of_explanations_replies_and_messages() {
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00EEEEEEEEEEEEEEEE";
+    let mut open = store.create(info(id, 100)).unwrap();
+    let state = state_with_saved_lines(id);
+    open.save_issued_state(state.clone()).unwrap();
+    drop(open);
+    assert_eq!(
+        encoding::decode_version(&std::fs::read(session_path(&scratch.dir(), id)).unwrap())
+            .unwrap(),
+        5
+    );
+    let restored = store.read(id).unwrap();
+    assert_eq!(restored.state.saved_lines, state.saved_lines);
+}
+
+#[test]
+fn a_version_five_session_missing_saved_lines_for_an_excerpt_is_corrupt() {
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00EEEEEEEEEEEEEEEE";
+    drop(store.create(info(id, 100)).unwrap());
+    let state = state_with_saved_lines(id);
+    let value = serde_json::to_value(MetaDto::from_parts(
+        &info(id, 100),
+        &state,
+        &CopyStatus::Pending,
+    ))
+    .unwrap();
+    let write = |value: &serde_json::Value| {
+        std::fs::write(
+            session_path(&scratch.dir(), id),
+            encoding::encode_session(5, &serde_json::to_vec(value).unwrap()),
+        )
+        .unwrap();
+    };
+    write(&value);
+    assert!(store.read(id).is_ok(), "the session with every line");
+    for remove in [
+        "/state/saved_lines/explanation/1",
+        "/state/saved_lines/posts/r2",
+        "/state/saved_lines/posts/m1/0/excerpt",
+    ] {
+        let mut broken = value.clone();
+        let (parent, key) = remove.rsplit_once('/').unwrap();
+        broken
+            .pointer_mut(parent)
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap()
+            .remove(key)
+            .unwrap();
+        write(&broken);
+        let result = store.read(id);
+        assert!(
+            matches!(result, Err(SessionError::Corrupt { .. })),
+            "{remove}: {result:?}"
+        );
+    }
 }

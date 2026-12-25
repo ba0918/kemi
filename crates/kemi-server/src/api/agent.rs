@@ -410,7 +410,9 @@ async fn reply_api(
         let messages: Vec<Value> = applied
             .message_indices
             .iter()
-            .map(|&index| page_message_json(&session.state.messages[index]))
+            .map(|&index| {
+                page_message_json(&session.state.messages[index], &session.state.saved_lines)
+            })
             .collect();
         let threads: Vec<Value> = touched
             .iter()
@@ -421,7 +423,7 @@ async fn reply_api(
                     .iter()
                     .find(|comment| &comment.id == id)
             })
-            .map(page_comment_json)
+            .map(|comment| page_comment_json(comment, &session.state.saved_lines))
             .collect();
         if let Err(error) = kemi_core::session::validate_additional(&session.state) {
             *session = previous;

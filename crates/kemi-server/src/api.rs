@@ -8,6 +8,7 @@ mod comments;
 pub(crate) mod explanation;
 mod file;
 mod json;
+mod lines;
 mod mock;
 mod parts;
 mod rendered;
@@ -69,6 +70,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/s/{token}/api/origin/{id}", get(origin))
         .route("/s/{token}/api/render/{id}", get(render_file))
         .route("/s/{token}/api/parts", post(parts::render_part))
+        .route("/s/{token}/api/lines/{id}", get(lines::current_lines))
         .route(
             "/s/{token}/api/explanation",
             get(explanation::get_version).post(explanation::hold_version),
@@ -409,7 +411,10 @@ async fn review(
             json!(session.state.display.as_ref().map(|d| &d.current))
         };
         body["code_unavailable"] = json!(review.code_error);
-        body["explanation"] = current_explanation_json(session.state.explanation.as_ref());
+        body["explanation"] = current_explanation_json(
+            session.state.explanation.as_ref(),
+            &session.state.saved_lines,
+        );
         (
             body,
             session.state.page_comment_saved,

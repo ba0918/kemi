@@ -480,6 +480,6 @@ fn session_roundtrips_replies_messages_and_the_agent_channel() {
     drop(open);
 
     let bytes = std::fs::read(scratch.dir().join(format!("{id}.session"))).unwrap();
-    assert_eq!(encoding::decode_version(&bytes).unwrap(), 4);
+    assert_eq!(encoding::decode_version(&bytes).unwrap(), 5);
     assert_eq!(store.read(&id).unwrap().state, state_with_agent_channel());
 }

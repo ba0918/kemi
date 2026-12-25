@@ -36,7 +36,7 @@ pub(super) async fn message_api(
         session_state
             .channel
             .note_message(&session_state.messages[index].id);
-        page_message_json(&session_state.messages[index])
+        page_message_json(&session_state.messages[index], &session_state.saved_lines)
     };
     drop(gate);
     persist(&state);

@@ -2,6 +2,7 @@
 
 use kemi_core::domain::agent::{AgentEvent, HandedComment};
 use kemi_core::domain::review::{Comment, CommentTarget, Message, PageTarget, Reply};
+use kemi_core::domain::saved_lines::SavedLineStore;
 use serde_json::{Value, json};
 
 /// R-SUBMIT の契約に合わせたコメントの JSON。`content_hash` は出さない。ページへのコメントの
@@ -130,22 +131,34 @@ pub(super) fn message_json(message: &Message) -> serde_json::Value {
 
 /// ページに返すコメントの JSON。R-SUBMIT の形に、会話パネルの並びに使う通し番号
 /// （`seq`）をコメントと返信に足す。番号は結果 JSON と `kemi wait` には出さない（R-SESSION）。
-pub(super) fn page_comment_json(comment: &Comment) -> serde_json::Value {
+/// 保存した行（R-EXPLANATION-LINES）も画面にだけ足す。返信の `lines` は parts の位置から
+/// その行への表で、説明コメントの `quote_lines` はコメントの元の説明版のブロックの行。
+pub(super) fn page_comment_json(comment: &Comment, lines: &SavedLineStore) -> serde_json::Value {
     let mut value = comment_json(comment);
     value["seq"] = json!(comment.seq);
+    if let CommentTarget::Explanation(target) = &comment.target {
+        value["quote_lines"] = json!(
+            lines
+                .explanation
+                .get(&target.revision)
+                .and_then(|blocks| blocks.get(&target.block_id))
+        );
+    }
     let replies = value["replies"]
         .as_array_mut()
         .expect("comment_json は replies を必ず配列として生成する");
     for (value, reply) in replies.iter_mut().zip(&comment.replies) {
         value["seq"] = json!(reply.seq);
+        value["lines"] = json!(lines.posts.get(&reply.id));
     }
     value
 }
 
-/// ページに返す発言の JSON。R-SUBMIT の形に通し番号（`seq`）を足す。
-pub(super) fn page_message_json(message: &Message) -> serde_json::Value {
+/// ページに返す発言の JSON。R-SUBMIT の形に通し番号（`seq`）と保存した行（`lines`）を足す。
+pub(super) fn page_message_json(message: &Message, lines: &SavedLineStore) -> serde_json::Value {
     let mut value = message_json(message);
     value["seq"] = json!(message.seq);
+    value["lines"] = json!(lines.posts.get(&message.id));
     value
 }
 

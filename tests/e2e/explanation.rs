@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(unix)]
 #[tokio::test]
-async fn version_four_process_resume_uses_frozen_d1_and_keeps_d2_explanation_parts_and_undelivered_hand()
+async fn version_five_process_resume_uses_frozen_d1_and_keeps_d2_explanation_parts_and_undelivered_hand()
  {
     use kemi_core::domain::conversation_content::ConversationContent;
     use kemi_core::domain::display_version::DisplayVersions;
@@ -1487,6 +1487,75 @@ async fn a_resumed_review_reads_new_excerpts_from_its_frozen_copy() {
         Some(0),
         "{}",
         String::from_utf8_lossy(&accepted.stderr)
+    );
+    resumed.kill();
+}
+
+/// 抜粋を含む説明と発言を保留して復元すると、画面への応答に同じ保存した行が出る
+/// （R-EXPLANATION-LINES）。作業ツリーのファイルを変えても、受け取った時点の行のまま。
+#[cfg(unix)]
+#[tokio::test]
+async fn suspended_excerpts_show_the_same_saved_lines_after_resume() {
+    let workspace = TempDir::new();
+    let state = TempDir::new();
+    git_repo(&workspace);
+    workspace.write("a.txt", "one\n");
+    git(&workspace.path, &["add", "a.txt"]);
+    git(&workspace.path, &["commit", "-qm", "base"]);
+    workspace.write("a.txt", "one\ntwo\n");
+    let reference = serde_json::json!({"type":"code","unit":null,"group_id":"worktree","path":"a.txt","side":"new","start_line":1,"end_line":2});
+    let sections = serde_json::json!([{"id":"s","title":"T","blocks":[{"id":"b","part":{"type":"excerpt","reference":reference},"references":[]}]}]);
+    workspace.write("explanation.json", &document(&sections));
+    let mut kemi = Kemi::spawn_with_state(
+        &workspace.path,
+        &[
+            "--worktree",
+            "--explanation",
+            "explanation.json",
+            "--no-open",
+        ],
+        &state.path,
+    );
+    let id = kemi.review_id();
+    kemi.wait_serving().await;
+    wait_for_frozen_session(&state.path).await;
+    let writes = serde_json::json!({"writes":[{"type":"message","parts":[{"type":"excerpt","reference":reference}]}]});
+    let reply = run_agent(
+        &workspace.path,
+        &state.path,
+        &["reply", &id],
+        &writes.to_string(),
+    );
+    assert_eq!(
+        reply.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&reply.stderr)
+    );
+    let before = kemi.review_json().await;
+    let explanation_lines = before["explanation"]["lines"]["b"]["excerpt"].clone();
+    let message_lines = before["messages"][0]["lines"]["0"]["excerpt"].clone();
+    assert_eq!(explanation_lines.as_array().map(Vec::len), Some(2));
+    assert_eq!(explanation_lines, message_lines);
+    signal(&kemi.child, "-INT");
+    let (status, _, _) = kemi.wait_with_stderr();
+    assert_eq!(status.code(), Some(130));
+    workspace.write("a.txt", "zero\none\ntwo\n");
+
+    let resumed = Kemi::spawn_with_state(
+        &workspace.path,
+        &["--resume", &id, "--no-open", "--port", "0"],
+        &state.path,
+    );
+    let after = resumed.review_json().await;
+    assert_eq!(
+        after["explanation"]["lines"]["b"]["excerpt"],
+        explanation_lines
+    );
+    assert_eq!(after["messages"][0]["lines"]["0"]["excerpt"], message_lines);
+    assert_eq!(
+        resumed.get_json("api/explanation?revision=1").await["lines"]["b"]["excerpt"],
+        explanation_lines
     );
     resumed.kill();
 }

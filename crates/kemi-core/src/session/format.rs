@@ -25,6 +25,7 @@ use crate::domain::review::{
     Author, Comment, CommentTarget, ExplanationTarget, FileTarget, Message, PageTarget, Place,
     PlaceElement, PlaceKind, Point, Rect, Reply, Side, Suggestion,
 };
+use crate::domain::saved_lines::{SavedLineStore, saved_references};
 use channel::{ChannelDto, EventDto};
 
 pub fn additional_saved_size(state: &SessionState) -> usize {
@@ -61,6 +62,12 @@ pub fn additional_saved_size(state: &SessionState) -> usize {
         .filter(|message| message.body.parts().is_some())
     {
         bytes = bytes.saturating_add(saved_bytes(PostDto::from(message)));
+    }
+    for lines in state.saved_lines.explanation.values() {
+        bytes = bytes.saturating_add(saved_bytes(lines));
+    }
+    for lines in state.saved_lines.posts.values() {
+        bytes = bytes.saturating_add(saved_bytes(lines));
     }
     for event in &state.channel.events {
         let AgentEvent::Handed(handed) = event;
@@ -162,6 +169,9 @@ struct StateDto<'a> {
     /// 立っていなければ書かない（印を足す前の形のまま）。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     page_comment_saved: bool,
+    /// 版 5 から。抜粋と図の要素の参照が無ければ書かない。
+    #[serde(default, skip_serializing_if = "SavedLineStore::is_empty")]
+    saved_lines: Cow<'a, SavedLineStore>,
 }
 
 /// 返信と発言の保存形式。ドメインでは別の型（スレッドの中か全体か）だが、保存の規則は同じ。
@@ -311,6 +321,7 @@ impl<'a> MetaDto<'a> {
                 }
             }
         }
+        validate_saved_lines(&state)?;
         validate_additional(&state).map_err(|e| e.to_string())?;
         state.refresh_explanation_comments();
         let copy = match self.copy {
@@ -320,6 +331,54 @@ impl<'a> MetaDto<'a> {
         };
         Ok((info, state, copy))
     }
+}
+
+/// 抜粋と図の要素の参照のそれぞれに、保存した行があるか。保存した行は読み直せない
+/// （受け取った時点の行なので、いまの内容で補うと別の行になる）ので、欠けていれば壊れたセッション。
+fn validate_saved_lines(state: &SessionState) -> Result<(), String> {
+    let lines = &state.saved_lines;
+    for version in state.explanation.iter().flat_map(|h| &h.versions) {
+        for block in version.sections.iter().flat_map(|s| &s.blocks) {
+            if saved_references(&block.part).is_empty() {
+                continue;
+            }
+            let covered = lines
+                .explanation
+                .get(&version.revision)
+                .and_then(|blocks| blocks.get(&block.id))
+                .is_some_and(|part| part.covers(&block.part));
+            if !covered {
+                return Err(format!(
+                    "saved_lines.explanation.{}.{}: saved lines are missing",
+                    version.revision, block.id
+                ));
+            }
+        }
+    }
+    let posts = state
+        .comments
+        .iter()
+        .flat_map(|c| &c.replies)
+        .map(|reply| (&reply.id, &reply.body))
+        .chain(state.messages.iter().map(|m| (&m.id, &m.body)));
+    for (id, body) in posts {
+        for (index, part) in body.parts().into_iter().flatten().enumerate() {
+            if saved_references(part).is_empty() {
+                continue;
+            }
+            let covered = lines
+                .posts
+                .get(id)
+                .and_then(|parts| parts.get(&index))
+                .is_some_and(|lines| lines.covers(part));
+            if !covered {
+                return Err(format!(
+                    "saved_lines.posts.{id}.{index}: saved lines are missing"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl From<InfoDto> for SessionInfo {
@@ -411,6 +470,7 @@ impl<'a> From<&'a SessionState> for StateDto<'a> {
             channel: ChannelDto::from(&state.channel),
             mocks: Cow::Borrowed(&state.mocks),
             page_comment_saved: state.page_comment_saved,
+            saved_lines: Cow::Borrowed(&state.saved_lines),
         }
     }
 }
@@ -457,7 +517,7 @@ impl StateDto<'_> {
             channel: self.channel.into_channel()?,
             mocks: self.mocks.into_owned(),
             page_comment_saved: self.page_comment_saved,
-            saved_lines: Default::default(),
+            saved_lines: self.saved_lines.into_owned(),
         };
         if unnumbered {
             number_in_creation_order(&mut state);
@@ -731,10 +791,16 @@ impl MetaDto<'_> {
     /// `<id>.session` の meta を、セッション形式の版に合わせて読む。読み手のある版は
     /// `encoding::is_readable` が決め、ここに来るのはその版だけ。
     pub(super) fn decode(version: u8, meta: &[u8]) -> Result<Self, String> {
-        if version == 2 || version == 3 {
+        if version <= 4 {
             let mut value: Value =
                 serde_json::from_slice(meta).map_err(|error| error.to_string())?;
-            legacy::upgrade(version, &mut value)?;
+            if version <= 3 {
+                legacy::upgrade(version, &mut value)?;
+            }
+            // 版 4 までの契約に保存した行は無い。同じ名前の項目は、知らない項目として読み飛ばす。
+            if let Some(state) = value.get_mut("state").and_then(Value::as_object_mut) {
+                state.remove("saved_lines");
+            }
             return serde_json::from_value(value).map_err(|error| error.to_string());
         }
         serde_json::from_slice(meta).map_err(|error| error.to_string())
@@ -815,5 +881,46 @@ mod tests {
             .collect();
         assert_eq!(super::super::additional_saved_size(&state), 0);
         assert!(super::super::validate_additional(&state).is_ok());
+    }
+
+    #[test]
+    fn saved_lines_count_toward_the_additional_saved_total_and_not_the_history_total() {
+        use crate::domain::saved_lines::{PartLines, SavedLine, SavedLineKind};
+        let lines = PartLines {
+            excerpt: Some(vec![SavedLine {
+                kind: SavedLineKind::Add,
+                old_line: None,
+                new_line: Some(1),
+                text: "x".repeat(1000),
+            }]),
+            ..PartLines::default()
+        };
+        let base = state_with_comment();
+        let mut with_lines = base.clone();
+        let explanation: BTreeMap<String, PartLines> =
+            [("b".to_string(), lines.clone())].into_iter().collect();
+        let post: BTreeMap<usize, PartLines> = [(0, lines)].into_iter().collect();
+        with_lines.saved_lines.explanation = [(1, explanation.clone())].into_iter().collect();
+        with_lines.saved_lines.posts = [("m1".to_string(), post.clone())].into_iter().collect();
+        assert_eq!(
+            super::super::additional_saved_size(&with_lines),
+            super::super::additional_saved_size(&base)
+                + canonical_size(&explanation)
+                + canonical_size(&post)
+        );
+        // 説明本文の履歴の合計は版の正準 JSON だけから数え、保存した行を持たない状態と同じ値になる。
+        assert_eq!(
+            with_lines
+                .explanation
+                .iter()
+                .flat_map(|h| &h.versions)
+                .map(canonical_size)
+                .sum::<usize>(),
+            base.explanation
+                .iter()
+                .flat_map(|h| &h.versions)
+                .map(canonical_size)
+                .sum::<usize>()
+        );
     }
 }

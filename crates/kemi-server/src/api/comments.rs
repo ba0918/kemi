@@ -211,7 +211,7 @@ fn edit_comment(
         file.suggestion = suggestion.map(|replacement| Suggestion { replacement });
     }
     comment.body = body;
-    let value = page_comment_json(comment);
+    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
     session.state.channel.note_comment(id);
     if let Err(error) = kemi_core::session::validate_additional(&session.state) {
         *session = previous;
@@ -258,7 +258,7 @@ fn reply_to_comment(state: &AppState, id: &str, body: String) -> Result<Json<Val
     let previous = session.clone();
     let reply_id = session.state.add_reply(id, Author::Reviewer, body.into());
     session.state.channel.note_reply(id, &reply_id);
-    let value = page_comment_json(&session.state.comments[index]);
+    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
     if let Err(error) = kemi_core::session::validate_additional(&session.state) {
         *session = previous;
         return Err(ApiError::too_large(error.to_string()));
@@ -279,7 +279,7 @@ fn resolve_comment(state: &AppState, id: &str, resolved: bool) -> Result<Json<Va
     let previous = session.clone();
     let comment = &mut session.state.comments[index];
     comment.resolved = resolved;
-    let value = page_comment_json(comment);
+    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
     if let Err(error) = kemi_core::session::validate_additional(&session.state) {
         *session = previous;
         return Err(ApiError::too_large(error.to_string()));
@@ -373,7 +373,8 @@ async fn add_comment(
             lines: file.start_line.zip(file.end_line),
         });
     }
-    Ok(Json(page_comment_json(&comment)))
+    // 作ったばかりのファイルへのコメントには返信も説明の引用も無く、保存した行を引かない。
+    Ok(Json(page_comment_json(&comment, &Default::default())))
 }
 
 fn add_page_comment(
@@ -448,7 +449,7 @@ fn add_page_comment(
             places: page.places.len(),
         });
     }
-    let mut answer = page_comment_json(&comment);
+    let mut answer = page_comment_json(&comment, &Default::default());
     if image_unsaved {
         // 20 MB の規則で保存しなかったことは画面に出す（R-PAGE-SESSION）。
         answer["image_unsaved"] = json!(true);
@@ -510,7 +511,10 @@ fn add_explanation_comment(
     candidate.refresh_explanation_comments();
     kemi_core::session::validate_additional(&candidate)
         .map_err(|error| ApiError::too_large(error.to_string()))?;
-    let value = page_comment_json(candidate.comments.last().expect("new comment appended"));
+    let value = page_comment_json(
+        candidate.comments.last().expect("new comment appended"),
+        &candidate.saved_lines,
+    );
     session.state.last_comment = candidate.last_comment;
     session.state.last_seq = candidate.last_seq;
     session.state.comments = candidate.comments;
