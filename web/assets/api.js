@@ -26,7 +26,9 @@ async function errorMessage(response, fallback) {
 async function getJson(path) {
   const response = await fetch(path, { headers: { Accept: "application/json" } });
   if (!response.ok) {
-    throw new Error(await errorMessage(response, `${path}: HTTP ${response.status}`));
+    const message = await errorMessage(response, `${path}: HTTP ${response.status}`);
+    // 断られた応答と、サーバや通信の失敗とを呼び手が分けられるよう、status も持たせる。
+    throw Object.assign(new Error(message), { status: response.status });
   }
   return response.json();
 }

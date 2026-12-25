@@ -64,6 +64,43 @@ export const UNREADABLE_LINES = "The line count is unknown or this content canno
 /** 範囲がいまの行数を超える行参照の理由。 */
 export const MISSING_LINES = "The requested lines are no longer present.";
 
+/** サーバが行を返せない理由を、画面の一覧で解決できないときと同じ言い方にする。 */
+/** @type {Record<string, string>} */
+const SERVER_LINES_REASONS = {
+  "referenced content cannot be read": UNREADABLE_LINES,
+  "line range is outside this display version": MISSING_LINES,
+  "referenced side is absent": "The requested side is absent.",
+};
+
+/**
+ * いまの行を読めなかったときに画面に出す理由。
+ * @param {unknown} error
+ */
+export function linesFailureReason(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return SERVER_LINES_REASONS[message] ?? message;
+}
+
+/**
+ * いまの行を読めなかった結果を控えてよいか。断られた応答（4xx）は同じ読み込みの間は同じ理由で
+ * 断られるので控える。通信の失敗やサーバの失敗は一時のことがあるので、次に頼み直す。
+ * @param {unknown} error
+ */
+export function keepsLinesFailure(error) {
+  const status = /** @type {{status?: unknown}} */ (error)?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+/**
+ * 参照で移る前に、いまの行を読み直すか。行数が分かっていれば、範囲は解決のときに確かめてある。
+ * 行数が分からなければ、表示のときに読めていても、移る時点の内容で範囲を確かめる（R-EXPLANATION-LINES）。
+ * @param {{start_line: number|null}} reference
+ * @param {unknown} total
+ */
+export function readsLinesAtMove(reference, total) {
+  return reference.start_line !== null && !Number.isInteger(total);
+}
+
 /** 抜粋の保存した行を畳む境目（R-EXPLANATION-CODE-PANEL）。これを超えたら最初と最後だけを残す。 */
 const FOLD_LIMIT = 14;
 const FOLD_HEAD = 8;

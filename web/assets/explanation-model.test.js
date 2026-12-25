@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex } from './explanation-model.js';
+import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex, readsLinesAtMove, keepsLinesFailure, linesFailureReason, MISSING_LINES, UNREADABLE_LINES } from './explanation-model.js';
 
 test('reading and notification freshness use their own base and the screen Code token', () => {
   assert.equal(freshness('review:1', null), 'pending');
@@ -176,4 +176,24 @@ test('the contents keep the item chosen from the contents while its heading is o
 });
 test('the contents stop keeping the chosen item once its heading leaves the screen', () => {
   assert.equal(currentContentsIndex([-900, -100, 150], {top: 100, threshold: 180, bottom: 900, atEnd: false, chosen: 1}), 2);
+});
+
+test('a line reference into an entry without a line count reads the current lines again at move time', () => {
+  const line = {...reference,start_line:2,end_line:3};
+  assert.equal(readsLinesAtMove(line, null), true);
+  assert.equal(readsLinesAtMove(line, undefined), true);
+  assert.equal(readsLinesAtMove(line, 10), false);
+  assert.equal(readsLinesAtMove(reference, null), false);
+});
+test('a move-time read refused for the range does not move and gives the range reason', () => {
+  const refused = Object.assign(new Error('line range is outside this display version'), {status:400});
+  assert.equal(linesFailureReason(refused), MISSING_LINES);
+  assert.equal(linesFailureReason(Object.assign(new Error('referenced content cannot be read'), {status:400})), UNREADABLE_LINES);
+  assert.equal(linesFailureReason(new Error('Failed to fetch')), 'Failed to fetch');
+});
+test('only a refusal of the current lines is kept; network and server failures are read again', () => {
+  assert.equal(keepsLinesFailure(Object.assign(new Error('x'), {status:400})), true);
+  assert.equal(keepsLinesFailure(Object.assign(new Error('x'), {status:404})), true);
+  assert.equal(keepsLinesFailure(Object.assign(new Error('x'), {status:500})), false);
+  assert.equal(keepsLinesFailure(new TypeError('Failed to fetch')), false);
 });
