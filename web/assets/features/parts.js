@@ -69,25 +69,46 @@ const savedLineSources = new WeakMap();
 
 /**
  * 明暗とパスと行ごとの、サーバが色付けした保存した行。抜粋は描き直すたびに作り直すので控える。
- * 上限と捨て方は Markdown の控えと同じ。
+ * 上限と古いものの捨て方は Markdown の控えと同じ。
  * @type {Map<string, Promise<{html: string[] | null}>>}
  */
 const coloredLines = new Map();
 
+/**
+ * 行の並びごとの控えの鍵。描き直すたびに行を全部並べ直さないよう、同じ配列には同じ鍵を返す。
+ * @type {WeakMap<SavedLine[], Map<string, string>>}
+ */
+const coloredLineKeys = new WeakMap();
+
+/** @param {string} path @param {SavedLine[]} lines @param {boolean} dark */
+function colorLinesKey(path, lines, dark) {
+  let keys = coloredLineKeys.get(lines);
+  if (!keys) {
+    keys = new Map();
+    coloredLineKeys.set(lines, keys);
+  }
+  const short = JSON.stringify([dark, path]);
+  let key = keys.get(short);
+  if (key === undefined) {
+    key = JSON.stringify([dark, path, lines]);
+    keys.set(short, key);
+  }
+  return key;
+}
+
 /** @param {string} path @param {SavedLine[]} lines @param {boolean} dark */
 function colorLines(path, lines, dark) {
-  const key = JSON.stringify([dark, path, lines]);
+  const key = colorLinesKey(path, lines, dark);
   const known = coloredLines.get(key);
   if (known) {
     coloredLines.delete(key);
     coloredLines.set(key, known);
     return known;
   }
-  const result = highlightSavedLines(path, lines, dark);
+  // 断られた頼み（本文の上限を超えた行など）も無地として控える。控えから捨てると、描き直すたびに
+  // 同じ行を送り直し、毎回無地で終わる。
+  const result = highlightSavedLines(path, lines, dark).catch(() => ({ html: null }));
   coloredLines.set(key, result);
-  result.catch(() => {
-    if (coloredLines.get(key) === result) coloredLines.delete(key);
-  });
   if (coloredLines.size > RENDERED_LIMIT) {
     const leastRecent = coloredLines.keys().next().value;
     if (leastRecent !== undefined) coloredLines.delete(leastRecent);
