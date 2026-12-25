@@ -892,9 +892,10 @@ if (runs('--code-panel')) {
    * 別表示が閉じ、インラインの同じ要素を押したときと同じ面が開く。もう一度別表示を開き、Enter でも同じように開く。
    * @param {string} diagram 図の .part-diagram を読む式
    * @param {(id: string) => string} inline インラインの要素を読む式
-   * @param {{ids: string[], first: {id: string, state: object, rows?: string[]}, second: {id: string, name: string}, visible?: boolean}} expected
+   * @param {{ids: string[], labels: string[], first: {id: string, state: object, rows?: string[]}, second: {id: string, name: string}, visible?: boolean}} expected
+   *   labels は別表示の中の message のラベル（参照を持つものに ‹›、参照が 2 個なら ‹›²）
    */
-  const pressInSeparateView=async (diagram,inline,{ids,first,second,visible=true})=>{
+  const pressInSeparateView=async (diagram,inline,{ids,labels,first,second,visible=true})=>{
     const view=await evaluate(`document.body.dataset.reviewView`);
     const openSeparately=async()=>{
       await evaluate(`${diagram}.querySelector('button[aria-label="Open diagram separately"]').click();true`);
@@ -908,6 +909,7 @@ if (runs('--code-panel')) {
     };
     await openSeparately();
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog .diagram-link')).map(e=>e.dataset.elementId)`),ids,'only referenced elements are pressable in the separate view');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog text[data-message-label]')).map(e=>e.textContent)`),labels,'the separate view draws the marks on the labels');
     const transform=()=>evaluate(`document.querySelector('dialog .part-diagram-surface svg').style.transform`);
     const before=await transform();
     const start=await centerOf(dialogLink(first.id));
@@ -917,6 +919,12 @@ if (runs('--code-panel')) {
     assert.notEqual(await transform(),before,'the drag moves the separate diagram');
     assert.equal(await evaluate(`!!document.querySelector('dialog')`),true,'the drag keeps the separate view open');
     assert.equal(await evaluate(panelShown),false,'the drag does not open the panel');
+    // 参照のない要素は、押しても何も開かず、別表示も閉じない。
+    const plain=await centerOf(`Array.from(document.querySelectorAll('dialog text[data-message-label]')).find(e=>e.textContent==='Plain')`);
+    await browser('mouse','move',String(plain.x),String(plain.y));await browser('mouse','down');await browser('mouse','up');
+    await frames();
+    assert.equal(await evaluate(`!!document.querySelector('dialog')`),true,'a press on an element without references keeps the separate view open');
+    assert.equal(await evaluate(panelShown),false,'a press on an element without references opens nothing');
     const box=await centerOf(dialogLink(first.id));
     await browser('mouse','move',String(box.x),String(box.y));await browser('mouse','down');await browser('mouse','up');
     await opened('mouse');
@@ -1113,7 +1121,7 @@ if (runs('--code-panel')) {
     console.log('PASS: code opened from an element becomes Outdated after an inserted line and clears after reverting');
     // 別表示の中の、参照を持つ要素も押せる。押すと別表示を閉じ、インラインで押したときと同じ面を右の列に開く。
     await browser('press','Escape');await wait(`!${panelShown}`);
-    const seqInSeparateView={ids:['ask','retry','done'],
+    const seqInSeparateView={ids:['ask','retry','done'],labels:['Ask ‹›²','Plain','Retry ‹›','Done ‹›'],
       first:{id:'ask',state:{from:'SEQUENCE · Panel sequence',name:'Reader → Server: Ask',pos:'1 / 3',prev:true,next:false,paths:['src/a.rs:2–5 (new)','src/a.rs:10–12 (new)']}},
       second:{id:'retry',name:'Reader → Server: Retry'}};
     await pressInSeparateView(`${block('seq')}.querySelector('.part-diagram')`,id=>link('seq',id),seqInSeparateView);
@@ -1200,7 +1208,7 @@ if (runs('--code-panel')) {
     };
     await replyThread('explanation');
     // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
-    await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],
+    await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],labels:['Ask ‹›','Plain','Retry','Done ‹›'],
       first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},rows:['fn line_24() {}','fn line_25() {}']},
       second:{id:'done',name:'Server → Reader: Done'},visible:false});
     await wait(conversationShown);
