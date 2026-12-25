@@ -26,6 +26,7 @@ import { openCommentEditor, updateComments } from "./comments.js";
 import { postMessage, replyTo } from "./agent.js";
 import { switchUnit } from "./units.js";
 import { renderConversation } from "../views/conversation.js";
+import { recheckLineReferences } from "../views/excerpt.js";
 import { showToast } from "../views/overlay.js";
 
 /** @typedef {import("../state.js").Entry} Entry */
@@ -305,6 +306,9 @@ export async function loadCommitGroups() {
   }
   if (reviews === state.reviews) {
     renderConversation();
+    // コミットごとの単位を指す抜粋と面のカードは、一覧が無いあいだ解決できずに Outdated のまま
+    // なので、一覧を読んだら確かめ直す。
+    recheckLineReferences();
     // 開いているコミットごとのスレッドのファイルは、ここで初めて分かることがある。
     const comment = openedThread();
     if (comment) {
