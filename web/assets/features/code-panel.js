@@ -226,8 +226,16 @@ export function followView(view, returning) {
     : null;
   const reopen = parked.viewChanged(open, view, returning);
   if (open && open.view !== view) {
+    const focused = dom.codePanel.contains(document.activeElement);
     origin = null;
     shut();
+    // 面の中のボタン（Open in Code）で移ると、押したボタンが面と一緒に隠れてフォーカスを失う。
+    // 戻る操作があればそこへ、無ければ移った先の見方のボタンへ移し、キーボードで続けられるようにする。
+    if (focused) {
+      const back = dom.explanationReturn.classList.contains("has-return") ? dom.explanationReturn : null;
+      const tab = dom.viewSwitch.querySelector(`[data-review-view="${view}"]`);
+      (back ?? (tab instanceof HTMLElement ? tab : null))?.focus({ preventScroll: true });
+    }
   }
   const found = reopen && findShownPart(candidates(), reopen);
   if (!reopen || !found) {

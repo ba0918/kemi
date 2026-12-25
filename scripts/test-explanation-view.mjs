@@ -1079,6 +1079,8 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:6–7 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_6() {}'))`);
     assert.equal(await evaluate(panelGone),true,'the Code view shows neither the panel nor the Code tab');
+    // 押したボタンは閉じた面と一緒に隠れるので、フォーカスは Back to explanation へ移り、キーボードで続けられる。
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label')})`),{body:false,label:'Back to explanation'},'focus moves to Back to explanation');
     assert.equal(await evaluate(conversationShown),false,'the conversation stays folded as before the panel was opened');
     await browser('find','role','button','click','--name','Back to explanation');
     await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
