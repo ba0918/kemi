@@ -995,7 +995,14 @@ if (runs('--code-panel')) {
     await wait(`!!${link('seq','ask')}`);
     await pressAt(link('seq','ask'));await wait(panelShown);
     assert.equal(await evaluate(panelWidth),460);
-    assert.deepEqual(await evaluate(`[localStorage.getItem('kemi-code-panel-width'),localStorage.getItem('kemi-conversation-width')]`),['460',null]);
+    // 会話パネルの幅は面の幅に合わせて変わらず、初期幅の 366px（端のタブを含む列の幅）のまま。
+    // タブで列を会話パネルに替えて測り、面へ戻す。
+    await pressAt(`document.querySelector('#cv-rail')`);
+    await wait(conversationShown);
+    assert.equal(await evaluate(`Math.round(document.querySelector('#conversation').getBoundingClientRect().width)`),366);
+    await pressAt(`document.querySelector('#rail-code')`);
+    await wait(panelShown);
+    assert.equal(await evaluate(panelWidth),460);
     console.log('PASS: dragging the panel edge and its arrow keys change the panel width, which survives a reload apart from the conversation width');
     // 面の Open in Code で Code の見方のその行へ移り、Back to explanation で元の読み位置へ戻る。
     const readingTop=await evaluate(`${scroller}.scrollTop`);
