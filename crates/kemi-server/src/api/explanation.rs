@@ -9,7 +9,7 @@ use kemi_core::domain::agent::{AgentEvent, HandedComment};
 use kemi_core::domain::explanation::{
     CONTEXT_CONTRACT_VERSION, CodeReferenceEntry, ExplanationDocument, ExplanationHistory,
     ExplanationReference, ExplanationSection, ExplanationVersion, ReferenceContext, ReferenceUnit,
-    RetainedVersions, history_candidate, validate_saved_line_total, validate_update,
+    RetainedVersions, explanation_line_budget, history_candidate, validate_update,
     validate_version,
 };
 use kemi_core::domain::review::{Comment, CommentTarget};
@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, ensure_display_persisted};
-use crate::code_lines::{Targets, confirm, explanation_lines};
+use crate::code_lines::{LinesError, Targets, confirm, explanation_lines};
 use crate::explanation::reference_map;
 use crate::{AppState, Event, PersistGuarded};
 
@@ -147,6 +147,18 @@ fn event_revisions(events: &[AgentEvent]) -> Vec<u64> {
             })
         })
         .collect()
+}
+
+/// 保存した行を作れなかった理由を HTTP の応答にする。追加保存部分の上限は、ほかの保存の
+/// 上限と同じく 413 にする。
+pub(super) fn lines_error(error: LinesError) -> ApiError {
+    match error {
+        LinesError::Unreadable => {
+            ApiError::internal("saved lines could not be read after the references were confirmed")
+        }
+        LinesError::Strings(error) => ApiError::bad_request(error.to_string()),
+        LinesError::Saved(error) => ApiError::too_large(error.to_string()),
+    }
 }
 
 /// 説明の更新の誤りを HTTP の応答にする。版の衝突だけを 409 にする。
@@ -286,7 +298,11 @@ pub(crate) async fn explain(
                 .collect::<Vec<_>>()
         })
         .collect();
-    let (mut confirmed, selected) = tokio::task::spawn_blocking(move || {
+    // 保存した行は、保存の門とセッションのロックを取る前に、ランタイムのスレッドの外で作る。
+    // 上限を超えると分かった時点で作るのを止め、その誤りは参照を確かめた後に返す。
+    let budget = explanation_line_budget(&update.base_display_version, &document);
+    let built = document.clone();
+    let (mut confirmed, selected, lines) = tokio::task::spawn_blocking(move || {
         let selected = if requested.is_empty() {
             Vec::new()
         } else {
@@ -298,7 +314,9 @@ pub(crate) async fn explain(
             &links.iter().collect::<Vec<_>>(),
             &saved.iter().collect::<Vec<_>>(),
         );
-        Ok::<_, kemi_core::source::SourceError>((confirmed, selected))
+        let blocks: Vec<_> = built.sections.iter().flat_map(|s| &s.blocks).collect();
+        let lines = explanation_lines(&confirmed, &blocks, budget);
+        Ok::<_, kemi_core::source::SourceError>((confirmed, selected, lines))
     })
     .await
     .map_err(ApiError::internal)?
@@ -348,17 +366,13 @@ pub(crate) async fn explain(
         },
     )
     .map_err(update_error)?;
-    let (lines, sizes) = explanation_lines(&confirmed, &blocks).ok_or_else(|| {
-        ApiError::internal("saved lines could not be read after the references were confirmed")
-    })?;
     let incoming = ExplanationVersion {
         revision,
         base_display_version: update.base_display_version,
         sections: document.sections.clone(),
     };
     validate_version(&incoming).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    validate_saved_line_total(&incoming, &sizes)
-        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let lines = lines.map_err(lines_error)?;
     let candidate = explanation_candidate(&gate, &session, &incoming, revision, lines)?;
     sink.save_explanation_state(candidate.clone())
         .map_err(ApiError::internal)?;

@@ -93,20 +93,18 @@ pub fn validate_version(version: &ExplanationVersion) -> Result<(), ExplanationE
     validate_explanation_size(&value)
 }
 
-/// 保存した行の本文を、その説明の文字列値の合計に足して上限を判定する。`saved` は参照の場所と
-/// 本文のバイト数を文書の順に並べたもの。
-pub fn validate_saved_line_total(
-    version: &ExplanationVersion,
-    saved: &[(String, usize)],
-) -> Result<(), ExplanationError> {
-    let value =
-        serde_json::to_value(version).expect("ExplanationVersion contains only JSON values");
-    super::parts_validation::saved_line_total(
-        string_bytes(&value),
+/// 説明の保存した行を数える `LineBudget`。文字列値の合計は、版の本文の合計から数え始める
+/// （版の番号は数値なので文字列値の合計に入らず、番号が決まる前に数え始められる）。
+pub fn explanation_line_budget(
+    base_display_version: &str,
+    document: &ExplanationDocument,
+) -> super::saved_lines::LineBudget {
+    let mut budget = super::saved_lines::LineBudget::default();
+    budget.strings(
+        string_bytes(base_display_version).saturating_add(string_bytes(document)),
         MAX_EXPLANATION_STRING_BYTES,
-        saved,
-    )?;
-    Ok(())
+    );
+    budget
 }
 
 fn validate_explanation_size(value: &serde_json::Value) -> Result<(), ExplanationError> {

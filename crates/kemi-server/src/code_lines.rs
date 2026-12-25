@@ -8,8 +8,11 @@ use kemi_core::domain::explanation::{
     CodeReferenceEntry, ExplanationReference, ReferenceSide, ReferenceUnit,
 };
 use kemi_core::domain::parts::Part;
+use kemi_core::domain::parts_validation::PartError;
 use kemi_core::domain::review::{GroupBy, ReviewMeta, Side};
-use kemi_core::domain::saved_lines::{PartLines, SavedLine, saved_lines, saved_references};
+use kemi_core::domain::saved_lines::{
+    LineBudget, PartLines, SavedLine, Taken, UnifiedLines, saved_references,
+};
 use kemi_core::source::{ReviewSource, SourceError};
 
 use crate::explanation::entry_reference_metadata;
@@ -23,9 +26,6 @@ struct Target {
 }
 
 type Key = (Option<ReferenceUnit>, String, String);
-
-/// 文字列値の合計に足す、参照の場所と保存した行の本文のバイト数の列。
-pub(crate) type LineSizes = Vec<(String, usize)>;
 
 /// 参照を確かめる相手。現在のメタデータの一覧と、一覧がまだ利用できない単位。
 #[derive(Default)]
@@ -99,15 +99,24 @@ fn has_lines(reference: &ExplanationReference) -> bool {
     )
 }
 
-/// 読んだ内容。読めなかった側は Err。
-type Read = Result<Option<Vec<u8>>, ()>;
-
-/// 確かめるために読んだ結果。行数を入れた一覧と、読めなかった参照先と、保存した行を作る内容。
+/// 確かめるために読んだ結果。行数を入れた一覧と、読めなかった参照先と、保存した行を切り出す
+/// 1 列の差分（ファイルごとに 1 回だけ並べる。どちらかの側を読めなかったファイルは None）。
 pub(crate) struct Confirmed {
     pub code: Vec<CodeReferenceEntry>,
     pub unreadable: Vec<Key>,
     targets: Targets,
-    reads: HashMap<(String, Side), Read>,
+    unified: HashMap<String, Option<UnifiedLines>>,
+}
+
+/// 保存した行を作れなかった理由。どれも、参照を確かめた後で応答にする。
+#[derive(Debug)]
+pub(crate) enum LinesError {
+    /// 確かめ終えた参照の行を切り出せない。確かめる側が先に拒んでいるはずの場合。
+    Unreadable,
+    /// 文字列値の合計の上限を超えた。超えさせた最初の参照の場所を持つ。
+    Strings(PartError),
+    /// 作った保存した行だけで、追加保存部分の上限を超えた。
+    Saved(PartError),
 }
 
 /// `links` はブロックの参照（行数が分からないときだけ、指された側を読む）、`saved` は抜粋と
@@ -182,11 +191,29 @@ pub(crate) fn confirm(
             entry
         })
         .collect();
+    let mut unified = HashMap::new();
+    for reference in saved {
+        if let Some((target, _)) = targets.unique(reference)
+            && target.loadable
+            && !unified.contains_key(&target.file_id)
+        {
+            let side_lines = |side: Side| match reads.get(&(target.file_id.clone(), side)) {
+                Some(Ok(Some(bytes))) if kemi_core::domain::content::is_binary(bytes) => None,
+                Some(Ok(bytes)) => Some(text_lines(bytes.as_deref())),
+                Some(Err(())) => None,
+                None => Some(Vec::new()),
+            };
+            let lines = side_lines(Side::Old)
+                .zip(side_lines(Side::New))
+                .map(|(old, new)| UnifiedLines::new(&old, &new));
+            unified.insert(target.file_id.clone(), lines);
+        }
+    }
     Confirmed {
         code,
         unreadable,
         targets,
-        reads,
+        unified,
     }
 }
 
@@ -209,7 +236,7 @@ impl Confirmed {
     }
 
     /// 確かめ終えた参照の保存した行。両側を読めていなければ None（確かめる側が先に拒んでいる）。
-    fn lines(&self, reference: &ExplanationReference) -> Option<Vec<SavedLine>> {
+    fn lines(&self, reference: &ExplanationReference) -> Option<&[SavedLine]> {
         let ExplanationReference::Code {
             start_line: Some(start),
             end_line: Some(end),
@@ -219,46 +246,56 @@ impl Confirmed {
             return None;
         };
         let (target, pointed) = self.targets.unique(reference)?;
-        let read = |side: Side| match self.reads.get(&(target.file_id.clone(), side)) {
-            Some(Ok(bytes)) => Some(text_lines(bytes.as_deref())),
-            Some(Err(())) => None,
-            None => Some(Vec::new()),
-        };
-        let old = read(Side::Old)?;
-        let new = read(Side::New)?;
-        saved_lines(&old, &new, pointed, *start, *end).ok()
+        self.unified
+            .get(&target.file_id)?
+            .as_ref()?
+            .slice(pointed, *start, *end)
+            .ok()
     }
 
-    /// パーツの保存した行と、文字列値の合計に足す `(場所, バイト数)` の列。場所は `prefix` から。
-    pub fn part_lines(&self, part: &Part, prefix: &str) -> Option<(PartLines, LineSizes)> {
+    /// パーツの保存した行。参照の場所は `prefix` から数え、`budget` に足す。追加保存部分の上限を
+    /// 超えた後の行は写さない（そのときは呼び出し側が最後に `LinesError::Saved` で拒む）。
+    pub fn part_lines(
+        &self,
+        part: &Part,
+        prefix: &str,
+        budget: &mut LineBudget,
+    ) -> Result<PartLines, LinesError> {
         let mut lines = PartLines::default();
-        let mut sizes = Vec::new();
         for saved in saved_references(part) {
-            let read = self.lines(saved.reference)?;
-            sizes.push((
-                format!("{prefix}.{}", saved.path),
-                kemi_core::domain::saved_lines::text_bytes(&read),
-            ));
-            lines.insert(&saved.slot, read);
+            let read = self.lines(saved.reference).ok_or(LinesError::Unreadable)?;
+            let path = format!("{prefix}.{}", saved.path);
+            match budget.take(&path, read).map_err(LinesError::Strings)? {
+                Taken::Keep => lines.insert(&saved.slot, read.to_vec()),
+                Taken::Skip => {}
+            }
         }
-        Some((lines, sizes))
+        Ok(lines)
     }
 }
 
-/// 説明のブロックの保存した行。ブロックの ID から引く。文字列値の合計に足す列も返す。
+/// 説明のブロックの保存した行。ブロックの ID から引く。
 pub(crate) fn explanation_lines(
     confirmed: &Confirmed,
     blocks: &[&kemi_core::domain::explanation::ExplanationBlock],
-) -> Option<(BTreeMap<String, PartLines>, LineSizes)> {
+    mut budget: LineBudget,
+) -> Result<BTreeMap<String, PartLines>, LinesError> {
     let mut lines = BTreeMap::new();
-    let mut sizes = Vec::new();
     for (i, block) in blocks.iter().enumerate() {
         if saved_references(&block.part).is_empty() {
             continue;
         }
-        let (part, part_sizes) = confirmed.part_lines(&block.part, &format!("blocks[{i}].part"))?;
+        let part = confirmed.part_lines(&block.part, &format!("blocks[{i}].part"), &mut budget)?;
         lines.insert(block.id.clone(), part);
-        sizes.extend(part_sizes);
     }
-    Some((lines, sizes))
+    saved_within(&budget)?;
+    Ok(lines)
+}
+
+/// 作った保存した行が追加保存部分の上限に収まっているか。
+pub(crate) fn saved_within(budget: &LineBudget) -> Result<(), LinesError> {
+    match budget.saved_over() {
+        Some(error) => Err(LinesError::Saved(error.clone())),
+        None => Ok(()),
+    }
 }

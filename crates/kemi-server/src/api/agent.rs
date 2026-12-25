@@ -498,58 +498,56 @@ async fn confirm_post_lines(
         let targets = super::explanation::current_targets(&review, source.as_ref());
         (token, targets, source, review.startup_unit.is_some())
     };
-    let confirmed = tokio::task::spawn_blocking(move || {
-        crate::code_lines::confirm(
+    let review_id = state.display_id.clone();
+    let unready_captured = captured.clone();
+    // 確かめと保存した行づくりは、ランタイムのスレッドの外で行う。書き込みごとに確かめてから
+    // 作り、上限を超えると分かった時点で止める。
+    let lines = tokio::task::spawn_blocking(move || {
+        let confirmed = crate::code_lines::confirm(
             targets,
             source.as_ref(),
             &[],
             &saved.iter().collect::<Vec<_>>(),
-        )
+        );
+        let context = kemi_core::domain::explanation::ReferenceContext {
+            range,
+            review_id: &review_id,
+            current_token: unready_captured.as_deref(),
+            issued_generation: 0,
+            code: &confirmed.code,
+            pages: &[],
+            unready: confirmed.unready(),
+            unreadable: &confirmed.unreadable,
+        };
+        let mut budget = kemi_core::domain::saved_lines::LineBudget::default();
+        let mut lines = Vec::new();
+        for parts in &all {
+            kemi_core::domain::explanation::validate_part_references(parts, &context)
+                .map_err(|error| ApiError::bad_request(error.to_string()))?;
+            budget.strings(
+                parts
+                    .iter()
+                    .map(kemi_core::domain::parts_validation::string_bytes)
+                    .sum(),
+                kemi_core::domain::parts_validation::MAX_PARTS_STRING_BYTES,
+            );
+            let mut table = std::collections::BTreeMap::new();
+            for (i, part) in parts.iter().enumerate() {
+                if saved_references(part).is_empty() {
+                    continue;
+                }
+                let part_lines = confirmed
+                    .part_lines(part, &format!("parts[{i}]"), &mut budget)
+                    .map_err(super::explanation::lines_error)?;
+                table.insert(i, part_lines);
+            }
+            lines.push(table);
+        }
+        crate::code_lines::saved_within(&budget).map_err(super::explanation::lines_error)?;
+        Ok::<_, ApiError>(lines)
     })
     .await
-    .map_err(ApiError::internal)?;
-    let context = kemi_core::domain::explanation::ReferenceContext {
-        range,
-        review_id: &state.display_id,
-        current_token: captured.as_deref(),
-        issued_generation: 0,
-        code: &confirmed.code,
-        pages: &[],
-        unready: confirmed.unready(),
-        unreadable: &confirmed.unreadable,
-    };
-    let mut lines = Vec::new();
-    for parts in &all {
-        kemi_core::domain::explanation::validate_part_references(parts, &context)
-            .map_err(|error| ApiError::bad_request(error.to_string()))?;
-        let mut table = std::collections::BTreeMap::new();
-        let mut sizes = Vec::new();
-        for (i, part) in parts.iter().enumerate() {
-            if saved_references(part).is_empty() {
-                continue;
-            }
-            let (part_lines, part_sizes) = confirmed
-                .part_lines(part, &format!("parts[{i}]"))
-                .ok_or_else(|| {
-                    ApiError::internal(
-                        "saved lines could not be read after the references were confirmed",
-                    )
-                })?;
-            table.insert(i, part_lines);
-            sizes.extend(part_sizes);
-        }
-        let base: usize = parts
-            .iter()
-            .map(kemi_core::domain::parts_validation::string_bytes)
-            .sum();
-        kemi_core::domain::parts_validation::saved_line_total(
-            base,
-            kemi_core::domain::parts_validation::MAX_PARTS_STRING_BYTES,
-            &sizes,
-        )
-        .map_err(|error| ApiError::bad_request(error.to_string()))?;
-        lines.push(table);
-    }
+    .map_err(ApiError::internal)??;
     Ok(Some(PostLines { captured, lines }))
 }
 

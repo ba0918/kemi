@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 
 use kemi_core::domain::explanation::{
     CodeReferenceEntry, ExplanationDocument, ExplanationHistory, ExplanationVersion,
-    ReferenceContext, ReferenceUnit, validate_saved_line_total, validate_update, validate_version,
+    ReferenceContext, ReferenceUnit, explanation_line_budget, validate_update, validate_version,
 };
 use kemi_core::domain::saved_lines::{PartLines, saved_references};
 
-use crate::code_lines::{Targets, confirm, explanation_lines};
+use crate::code_lines::{LinesError, Targets, confirm, explanation_lines};
 use kemi_core::domain::review::{GroupBy, ReviewMeta, Status};
 
 /// 起動時の説明。反対の単位の一覧はまだ無いので、その単位を行で指す参照は拒否する（全ファイル参照は個別に引く）。
@@ -59,19 +59,25 @@ pub(crate) fn initial_history(
         },
     )
     .map_err(|error| crate::ServerError::Stopped(error.to_string()))?;
-    let (lines, sizes) = explanation_lines(&confirmed, &blocks).ok_or_else(|| {
-        crate::ServerError::Stopped(
-            "saved lines could not be read after the references were confirmed".into(),
-        )
-    })?;
+    let lines = explanation_lines(
+        &confirmed,
+        &blocks,
+        explanation_line_budget(&display.current, &document),
+    );
     let version = ExplanationVersion {
         revision,
         base_display_version: display.current.clone(),
         sections: document.sections.clone(),
     };
     validate_version(&version).map_err(|error| crate::ServerError::Stopped(error.to_string()))?;
-    validate_saved_line_total(&version, &sizes)
-        .map_err(|error| crate::ServerError::Stopped(error.to_string()))?;
+    let lines = lines.map_err(|error| {
+        crate::ServerError::Stopped(match error {
+            LinesError::Unreadable => {
+                "saved lines could not be read after the references were confirmed".into()
+            }
+            LinesError::Strings(error) | LinesError::Saved(error) => error.to_string(),
+        })
+    })?;
     Ok((
         ExplanationHistory {
             current_revision: revision,

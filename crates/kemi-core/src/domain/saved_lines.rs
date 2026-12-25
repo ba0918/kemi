@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::diff::{RowKind, align};
+use super::explanation::MAX_ADDITIONAL_SAVED_JSON_BYTES;
+use super::json_size::canonical_size;
 use super::parts::Part;
+use super::parts_validation::{PartError, PartRule, bound};
 use super::reference::{ExplanationReference, ReferenceSide};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,24 +44,115 @@ pub fn saved_lines(
     start: u32,
     end: u32,
 ) -> Result<Vec<SavedLine>, OutsideRange> {
-    let count = match side {
-        ReferenceSide::Old => old.len(),
-        ReferenceSide::New => new.len(),
-    };
-    if start == 0 || end < start || end as usize > count {
-        return Err(OutsideRange);
+    UnifiedLines::new(old, new)
+        .slice(side, start, end)
+        .map(<[SavedLine]>::to_vec)
+}
+
+/// 1 つのファイルの両側を 1 列の差分に並べたもの。同じファイルを指す参照が何件あっても、
+/// 並べるのは 1 回で、各参照はここから切り出す。
+pub struct UnifiedLines {
+    lines: Vec<SavedLine>,
+    old_count: usize,
+    new_count: usize,
+}
+
+impl UnifiedLines {
+    pub fn new(old: &[String], new: &[String]) -> Self {
+        Self {
+            lines: unified_lines(old, new),
+            old_count: old.len(),
+            new_count: new.len(),
+        }
     }
-    let unified = unified_lines(old, new);
-    let pointed = |line: &SavedLine| {
-        let number = match side {
-            ReferenceSide::Old => line.old_line,
-            ReferenceSide::New => line.new_line,
+
+    /// 指した側の行番号が `start..=end` に入る最初の行から最後の行まで。
+    pub fn slice(
+        &self,
+        side: ReferenceSide,
+        start: u32,
+        end: u32,
+    ) -> Result<&[SavedLine], OutsideRange> {
+        let count = match side {
+            ReferenceSide::Old => self.old_count,
+            ReferenceSide::New => self.new_count,
         };
-        number.is_some_and(|n| (start..=end).contains(&n))
-    };
-    let first = unified.iter().position(pointed).ok_or(OutsideRange)?;
-    let last = unified.iter().rposition(pointed).ok_or(OutsideRange)?;
-    Ok(unified[first..=last].to_vec())
+        if start == 0 || end < start || end as usize > count {
+            return Err(OutsideRange);
+        }
+        let pointed = |line: &SavedLine| {
+            let number = match side {
+                ReferenceSide::Old => line.old_line,
+                ReferenceSide::New => line.new_line,
+            };
+            number.is_some_and(|n| (start..=end).contains(&n))
+        };
+        let first = self.lines.iter().position(pointed).ok_or(OutsideRange)?;
+        let last = self.lines.iter().rposition(pointed).ok_or(OutsideRange)?;
+        Ok(&self.lines[first..=last])
+    }
+}
+
+/// 保存した行を作りながら、上限を超えると分かった時点で作るのを止めるための数え。
+/// 文字列値の合計（1 つの説明か、1 つの返信・発言ごと）と、追加保存部分に入る保存した行の
+/// 保存表現のバイト数を、参照の順に足す。
+#[derive(Debug, Default)]
+pub struct LineBudget {
+    strings: usize,
+    string_max: usize,
+    saved: usize,
+    saved_over: Option<PartError>,
+}
+
+/// 参照の行をどう扱うか。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// 保存する行として写す。
+    Keep,
+    /// 追加保存部分の上限を超えたので写さない。文字列値の合計は数え続ける（そちらの誤りを先に返すため）。
+    Skip,
+}
+
+impl LineBudget {
+    /// 文字列値の合計を数え始める。`base` は、保存した行を足す前の合計。
+    pub fn strings(&mut self, base: usize, max: usize) {
+        self.strings = base;
+        self.string_max = max;
+    }
+
+    /// `path` の参照の行を数える。文字列値の合計が上限を超えたら、その参照の場所で拒む。
+    pub fn take(&mut self, path: &str, lines: &[SavedLine]) -> Result<Taken, PartError> {
+        self.strings = self.strings.saturating_add(text_bytes(lines));
+        if self.strings > self.string_max {
+            return Err(PartError {
+                path: path.into(),
+                rule: PartRule::SavedLinesTotal {
+                    max: self.string_max,
+                    actual: self.strings,
+                },
+            });
+        }
+        if self.saved_over.is_some() {
+            return Ok(Taken::Skip);
+        }
+        // 保存表現では参照ごとの行の列を入れ物が囲むので、列ごとの大きさの和は下限になる。
+        self.saved = self.saved.saturating_add(canonical_size(lines));
+        if let Err(error) = bound(
+            "additional saved content canonical JSON bytes",
+            self.saved,
+            0,
+            MAX_ADDITIONAL_SAVED_JSON_BYTES,
+        ) {
+            self.saved_over = Some(error);
+            return Ok(Taken::Skip);
+        }
+        Ok(Taken::Keep)
+    }
+
+    /// 作った保存した行だけで追加保存部分の上限を超えたときの誤り。
+    pub fn saved_over(&self) -> Option<&PartError> {
+        self.saved_over.as_ref()
+    }
 }
 
 fn unified_lines(old: &[String], new: &[String]) -> Vec<SavedLine> {
@@ -233,7 +327,7 @@ pub fn text_bytes(lines: &[SavedLine]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{SavedLine, SavedLineKind, saved_lines};
+    use super::{LineBudget, SavedLine, SavedLineKind, Taken, saved_lines};
     use crate::domain::reference::ReferenceSide;
 
     fn lines(text: &str) -> Vec<String> {
@@ -317,5 +411,31 @@ mod tests {
             saved,
             saved_lines(&old, &new, ReferenceSide::New, 6, 8).unwrap()
         );
+    }
+
+    fn row(text: &str) -> SavedLine {
+        SavedLine {
+            kind: SavedLineKind::Add,
+            old_line: None,
+            new_line: Some(1),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn saved_line_text_counts_toward_the_string_total_and_one_byte_over_names_the_reference() {
+        let take = |last: usize| {
+            let mut budget = LineBudget::default();
+            budget.strings(524_000, 524_288);
+            budget.take("blocks[0].part.reference", &[row(&"a".repeat(200))])?;
+            budget.take(
+                "blocks[1].part.element_references.api[0]",
+                &[row(&"b".repeat(last))],
+            )
+        };
+        assert_eq!(take(88), Ok(Taken::Keep));
+        let error = take(89).unwrap_err();
+        assert_eq!(error.path, "blocks[1].part.element_references.api[0]");
+        assert!(error.to_string().contains("524289"), "{error}");
     }
 }

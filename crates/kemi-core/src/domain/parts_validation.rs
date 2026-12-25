@@ -268,18 +268,6 @@ impl serde_json::ser::Formatter for StringValueBytes<'_> {
         Ok(())
     }
 }
-/// 保存した行の本文を、参照の場所の順に文字列値の合計 `base` へ足し、`max` を超えさせた
-/// 最初の参照の場所で拒む。
-pub fn saved_line_total(base: usize, max: usize, saved: &[(String, usize)]) -> Checked {
-    let mut total = base;
-    for (path, bytes) in saved {
-        total = total.saturating_add(*bytes);
-        if total > max {
-            return Err(fail(path, PartRule::SavedLinesTotal { max, actual: total }));
-        }
-    }
-    Ok(())
-}
 /// 1 つの返信・発言の parts の文字列値の合計バイト数。説明の上限とは別の項目。
 pub const MAX_PARTS_STRING_BYTES: usize = 524_288;
 
@@ -617,23 +605,6 @@ mod tests {
 
     fn lines_reference() -> Value {
         code_reference(json!(10), json!(12))
-    }
-
-    #[test]
-    fn saved_line_text_counts_toward_the_string_total_and_one_byte_over_names_the_reference() {
-        let saved = |last: usize| {
-            vec![
-                ("blocks[0].part.reference".to_string(), 200),
-                ("blocks[1].part.element_references.api[0]".to_string(), last),
-            ]
-        };
-        assert_eq!(
-            super::saved_line_total(524_000, 524_288, &saved(88)),
-            Ok(())
-        );
-        let error = super::saved_line_total(524_000, 524_288, &saved(89)).unwrap_err();
-        assert_eq!(error.path, "blocks[1].part.element_references.api[0]");
-        assert!(error.to_string().contains("524289"), "{error}");
     }
 
     #[test]
