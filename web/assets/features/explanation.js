@@ -4,8 +4,8 @@ import { actions } from "../actions.js";
 import { dom } from "../dom.js";
 import { state, fileCacheKey, explanationInteractable } from "../state.js";
 import { resolveCodeReference, explanationElementId } from "../explanation-model.js";
-import { skipHidingLine } from "../model.js";
-import { expandSkip, onResize } from "./display.js";
+import { collapseDefault, skipHidingLine } from "../model.js";
+import { expandSkip, onResize, showCollapsed } from "./display.js";
 import { applyReview, jumpToEntry, selectIndex } from "./files.js";
 import { updateComments } from "./comments.js";
 import { renderHeader } from "../views/header.js";
@@ -383,7 +383,11 @@ export async function followExplanationReference(reference) {
         unavailable(after.reason);
         return;
       }
-      // 指した行が折りたたみの中なら、その折りたたみを開いてから移る（開かないと行が無く、移った先が分からない）。
+      // ファイルが畳まれていれば（ノイズのファイルは既定で畳む）、行が無いので開く。指した行が
+      // 折りたたみの中なら、その折りたたみも開いてから移る（開かないと移った先が分からない）。
+      if (collapseDefault(entry.file, state.collapsedOverrides)) {
+        showCollapsed(entry);
+      }
       const fold = skipHidingLine(state.rows, reference.side, reference.start_line);
       if (fold >= 0) {
         await expandSkip(fold);
