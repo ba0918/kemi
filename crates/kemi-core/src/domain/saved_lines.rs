@@ -279,16 +279,18 @@ impl PartLines {
         }
     }
 
-    /// パーツの保存した行を持つ参照すべてに、行がそろっているか。
+    /// パーツの保存した行を持つ参照すべてに、行がそろっているか。指した範囲は 1 行以上なので、
+    /// 行の無い参照はそろっていない。
     pub fn covers(&self, part: &Part) -> bool {
         saved_references(part)
             .iter()
             .all(|saved| match &saved.slot {
-                LineSlot::Excerpt => self.excerpt.is_some(),
+                LineSlot::Excerpt => self.excerpt.as_ref().is_some_and(|lines| !lines.is_empty()),
                 LineSlot::Element { id, index } => self
                     .elements
                     .get(id)
-                    .is_some_and(|lines| lines.len() > *index),
+                    .and_then(|lines| lines.get(*index))
+                    .is_some_and(|lines| !lines.is_empty()),
             })
     }
 

@@ -778,3 +778,75 @@ fn a_version_five_session_missing_saved_lines_for_an_excerpt_is_corrupt() {
         );
     }
 }
+
+#[test]
+fn a_version_five_session_whose_saved_lines_for_a_reference_have_no_row_is_corrupt() {
+    use crate::domain::saved_lines::{PartLines, SavedLine, SavedLineKind};
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00EEEEEEEEEEEEEEEE";
+    drop(store.create(info(id, 100)).unwrap());
+    let flow = serde_json::json!({"type":"flow","title":"F","role":"example","nodes":[{"id":"work","kind":"process","label":"W"}],"edges":[],"element_references":{"work":[{"type":"code","unit":null,"group_id":"all","path":"src/a.rs","side":"new","start_line":1,"end_line":1}]}});
+    let empty_row = SavedLine {
+        kind: SavedLineKind::Unchanged,
+        old_line: Some(1),
+        new_line: Some(1),
+        text: String::new(),
+    };
+    let with = |excerpt: Vec<SavedLine>, element: Vec<SavedLine>| {
+        let mut state = state_with_saved_lines(id);
+        state.messages.push(crate::domain::review::Message {
+            id: "m2".into(),
+            seq: 4,
+            author: Author::Agent,
+            body: crate::domain::conversation_content::ConversationContent::Parts(
+                serde_json::from_value(serde_json::json!([flow])).unwrap(),
+            ),
+        });
+        state.last_message = 2;
+        state.last_seq = 4;
+        state
+            .saved_lines
+            .posts
+            .get_mut("m1")
+            .unwrap()
+            .get_mut(&0)
+            .unwrap()
+            .excerpt = Some(excerpt);
+        state.saved_lines.posts.insert(
+            "m2".into(),
+            [(
+                0,
+                PartLines {
+                    elements: [("work".to_string(), vec![element])].into_iter().collect(),
+                    ..PartLines::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+        );
+        std::fs::write(
+            session_path(&scratch.dir(), id),
+            encoding::encode_session(
+                5,
+                &serde_json::to_vec(&MetaDto::from_parts(
+                    &info(id, 100),
+                    &state,
+                    &CopyStatus::Pending,
+                ))
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+        store.read(id)
+    };
+    let one = || vec![empty_row.clone()];
+    assert!(with(one(), one()).is_ok(), "a single row with empty text");
+    for (excerpt, element) in [(Vec::new(), one()), (one(), Vec::new())] {
+        let result = with(excerpt, element);
+        assert!(
+            matches!(result, Err(SessionError::Corrupt { .. })),
+            "{result:?}"
+        );
+    }
+}
