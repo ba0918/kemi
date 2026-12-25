@@ -135,7 +135,7 @@ function referencedDrawing(svg, part) {
 }
 
 /**
- * 印の色だけを付ける（別表示の図。要素は押せない）。
+ * 印の色だけを付ける（押したときの受け手を渡されていない図。要素は押せない）。
  * @param {SVGSVGElement} svg
  * @param {ContentPart} part
  */

@@ -882,6 +882,55 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Update available','--exact');
   };
   const seenFiles=async()=>(await getJson(running.url,'api/review')).groups.flatMap(g=>g.files).filter(f=>f.seen).map(f=>f.path);
+  const centerOf=async selector=>evaluate(`(()=>{const r=${selector}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+  const dialogLink=id=>`document.querySelector('dialog [data-element-id="${id}"]')`;
+  /** 図が、それをスクロールさせる枠の中に見えているか。狭い画面では、図の 100px 以上が下からのシートより上に見えているか。 */
+  const inView=selector=>`(()=>{const e=${selector};const r=e.getBoundingClientRect();let s=e.parentElement;while(s&&!(['auto','scroll'].includes(getComputedStyle(s).overflowY)&&s.scrollHeight>s.clientHeight))s=s.parentElement;const f=s?s.getBoundingClientRect():{top:0,bottom:innerHeight};if(innerWidth<720)return Math.min(r.bottom,document.querySelector('#conversation').getBoundingClientRect().top)-Math.max(r.top,f.top)>=100;return r.height>0&&r.top>=f.top-1&&r.bottom<=f.bottom+1})()`;
+  /**
+   * 図を別表示で開き、中で要素を押す。ドラッグは図を動かすだけで面を開かない。参照を持つ要素をマウスで押すと、
+   * 別表示が閉じ、インラインの同じ要素を押したときと同じ面が開く。もう一度別表示を開き、Enter でも同じように開く。
+   * @param {string} diagram 図の .part-diagram を読む式
+   * @param {(id: string) => string} inline インラインの要素を読む式
+   * @param {{ids: string[], first: {id: string, state: object}, second: {id: string, name: string}, visible?: boolean}} expected
+   */
+  const pressInSeparateView=async (diagram,inline,{ids,first,second,visible=true})=>{
+    const view=await evaluate(`document.body.dataset.reviewView`);
+    const openSeparately=async()=>{
+      await evaluate(`${diagram}.querySelector('button[aria-label="Open diagram separately"]').click();true`);
+      await wait(`!!document.querySelector('dialog text[data-message-label]')`);
+    };
+    const opened=async name=>{
+      await wait(`!document.querySelector('dialog') && ${panelShown}`);
+      await frames();
+      assert.equal(await evaluate(`document.body.dataset.reviewView`),view,`${name}: the view stays`);
+      assert.equal(await evaluate(`document.activeElement?.id`),'cp-title',`${name}: focus is on the panel heading as for an inline keyboard press`);
+    };
+    await openSeparately();
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog .diagram-link')).map(e=>e.dataset.elementId)`),ids,'only referenced elements are pressable in the separate view');
+    const transform=()=>evaluate(`document.querySelector('dialog .part-diagram-surface svg').style.transform`);
+    const before=await transform();
+    const start=await centerOf(dialogLink(first.id));
+    await browser('mouse','move',String(start.x),String(start.y));await browser('mouse','down');
+    await browser('mouse','move',String(start.x+40),String(start.y+10));await browser('mouse','up');
+    await frames();
+    assert.notEqual(await transform(),before,'the drag moves the separate diagram');
+    assert.equal(await evaluate(`!!document.querySelector('dialog')`),true,'the drag keeps the separate view open');
+    assert.equal(await evaluate(panelShown),false,'the drag does not open the panel');
+    const box=await centerOf(dialogLink(first.id));
+    await browser('mouse','move',String(box.x),String(box.y));await browser('mouse','down');await browser('mouse','up');
+    await opened('mouse');
+    assert.deepEqual(await evaluate(panelState),first.state);
+    if (visible) assert.ok(await evaluate(`${inline(first.id)}.classList.contains('current')`));
+    if (visible) assert.equal(await evaluate(inView(`${inline(first.id)}.closest('.part-diagram-surface')`)),true,'the diagram of the pressed element is visible beside the panel');
+    await browser('press','Escape');await wait(`!${panelShown}`);
+    await openSeparately();
+    await evaluate(`${dialogLink(second.id)}.focus();true`);
+    await browser('press','Enter');
+    await opened('keyboard');
+    assert.equal((await evaluate(panelState)).name,second.name);
+    if (visible) assert.equal(await evaluate(inView(`${inline(second.id)}.closest('.part-diagram-surface')`)),true,'the diagram of the element pressed with Enter is visible beside the panel');
+    await browser('press','Escape');await wait(`!${panelShown}`);
+  };
   try {
     running=await start(['--worktree','--explanation',join(root,'explanation.json')]);
     await browser('set','viewport','1280','900');await browser('open',running.url);
@@ -1030,23 +1079,19 @@ if (runs('--code-panel')) {
     await updateCode();
     await wait(`!${cardOutdated}`);
     console.log('PASS: code opened from an element becomes Outdated after an inserted line and clears after reverting');
-    // 別表示の中の要素は、印は出るが押せない。
+    // 別表示の中の、参照を持つ要素も押せる。押すと別表示を閉じ、インラインで押したときと同じ面を右の列に開く。
     await browser('press','Escape');await wait(`!${panelShown}`);
-    await evaluate(`${block('seq')}.querySelector('button[aria-label="Open diagram separately"]').click();true`);
-    await wait(`!!document.querySelector('dialog .part-diagram-surface svg text[data-message-label]')`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog text[data-message-label]')).map(e=>e.textContent)`),['Ask ‹›²','Plain','Retry ‹›','Done ‹›']);
-    assert.equal(await evaluate(`document.querySelectorAll('dialog .diagram-link').length`),0);
-    const modalAsk=`Array.from(document.querySelectorAll('dialog text[data-message-label]')).find(e=>e.textContent.startsWith('Ask'))`;
-    const modalBox=await evaluate(`(()=>{const r=${modalAsk}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
-    await browser('mouse','move',String(modalBox.x),String(modalBox.y));await browser('mouse','down');await browser('mouse','up');
-    await frames();
-    assert.equal(await evaluate(panelShown),false);
-    await browser('press','Escape');
-    await wait(`!document.querySelector('dialog')`);
-    console.log('PASS: the separate diagram view shows the marks but its elements do not open the panel');
+    const seqInSeparateView={ids:['ask','retry','done'],
+      first:{id:'ask',state:{from:'SEQUENCE · Panel sequence',name:'Reader → Server: Ask',pos:'1 / 3',prev:true,next:false,paths:['src/a.rs:2–5 (new)','src/a.rs:10–12 (new)']}},
+      second:{id:'retry',name:'Reader → Server: Retry'}};
+    await pressInSeparateView(`${block('seq')}.querySelector('.part-diagram')`,id=>link('seq',id),seqInSeparateView);
+    console.log('PASS: in the separate diagram view a drag moves the diagram, a mouse press and Enter on a referenced element close it and open the same panel beside the diagram, and plain elements are not pressable');
     // 幅 390px では下からのシートで開き、Prev / Next と Open in Code が使え、閉じられる。
     await browser('set','viewport','390','800');
     await frames();
+    // 別表示の中で押したときも、下からのシートで開き、押した要素はシートの上に見える。
+    await pressInSeparateView(`${block('seq')}.querySelector('.part-diagram')`,id=>link('seq',id),seqInSeparateView);
+    console.log('PASS: at 390px a press in the separate diagram view closes it and opens the bottom sheet with the element visible above it');
     await pressAt(link('seq','ask'));
     await wait(panelShown);
     const sheet=await evaluate(`(()=>{const r=document.querySelector('#conversation').getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom),left:Math.round(r.left),width:Math.round(r.width)}})()`);
@@ -1114,6 +1159,12 @@ if (runs('--code-panel')) {
       assert.ok(await evaluate(`document.querySelector('#cv-thread').checkVisibility()`),view);
     };
     await replyThread('explanation');
+    // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
+    await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],
+      first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']}},
+      second:{id:'done',name:'Server → Reader: Done'},visible:false});
+    await wait(conversationShown);
+    console.log('PASS: a press in the separate view of a reply diagram opens the panel with the reply\'s saved lines');
     await evaluate(`document.querySelector('[data-review-view="code"]').click();true`);
     await wait(`document.body.dataset.reviewView==='code'`);
     await wait(`!!${replyLink('ask')}`);

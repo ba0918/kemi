@@ -49,16 +49,36 @@ function layoutChanged() {
   }
 }
 
+/**
+ * 要素の下の端のうち、画面に描かれる所。図の面の外へパンで外れた要素（別表示の中では押せる）は、
+ * 切り取る面の端までにする。
+ * @param {Element} element
+ * @param {Element} scroller
+ */
+function shownBottom(element, scroller) {
+  let bottom = element.getBoundingClientRect().bottom;
+  for (let node = element.parentElement; node && node !== scroller; node = node.parentElement) {
+    if (getComputedStyle(node).overflowY !== "visible") {
+      const clip = node.getBoundingClientRect();
+      bottom = Math.min(Math.max(bottom, clip.top), clip.bottom);
+    }
+  }
+  return bottom;
+}
+
 /** 狭い画面で、押した要素が下からのシートに隠れるなら、シートの上に見えるまで本文を送る。 */
 function keepAboveSheet() {
   if (!state.narrow || !origin?.isConnected || dom.codePanel.hidden) {
     return;
   }
   const scroller = scrollParent(origin);
-  const box = origin.getBoundingClientRect();
+  if (!scroller) {
+    return;
+  }
+  const bottom = shownBottom(origin, scroller);
   const sheetTop = dom.conversation.getBoundingClientRect().top;
-  if (scroller && box.bottom > sheetTop - 12) {
-    scroller.scrollTop += box.bottom - (sheetTop - 12);
+  if (bottom > sheetTop - 12) {
+    scroller.scrollTop += bottom - (sheetTop - 12);
   }
 }
 
