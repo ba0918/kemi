@@ -99,13 +99,16 @@ fn has_lines(reference: &ExplanationReference) -> bool {
     )
 }
 
-/// 確かめるために読んだ結果。行数を入れた一覧と、読めなかった参照先と、保存した行を切り出す
-/// 1 列の差分（ファイルごとに 1 回だけ並べる。どちらかの側を読めなかったファイルは None）。
+/// 保存した行を切り出した範囲。ファイル id、指した側、始めと終わりの行。
+type SliceKey = (String, Side, u32, u32);
+
+/// 確かめるために読んだ結果。行数を入れた一覧と、読めなかった参照先と、抜粋と要素の参照が指す
+/// 範囲ごとの保存した行（どちらかの側を読めなかったか、範囲を切り出せなければ None）。
 pub(crate) struct Confirmed {
     pub code: Vec<CodeReferenceEntry>,
     pub unreadable: Vec<Key>,
     targets: Targets,
-    unified: HashMap<String, Option<UnifiedLines>>,
+    lines: HashMap<SliceKey, Option<Vec<SavedLine>>>,
 }
 
 /// 保存した行を作れなかった理由。どれも、参照を確かめた後で応答にする。
@@ -156,15 +159,70 @@ pub(crate) fn confirm(
             }
         }
     }
-    let reads: HashMap<_, _> = wanted
-        .into_iter()
-        .map(|(file_id, side)| {
-            let read = source
-                .content_side(&file_id, side)
-                .map_err(|_: SourceError| ());
-            ((file_id, side), read)
-        })
-        .collect();
+    // 1 ファイルずつ読み、行数を数え、保存した行を切り出してから次のファイルへ進む。読んだ内容と
+    // ファイル全体の 1 列の差分は、そのファイルの参照を切り出し終えたら捨てる（全ファイル分を
+    // 持ったまま上限を確かめると、指されたファイルの大きさの合計だけメモリを使う）。
+    let mut counts: HashMap<(String, Side), Result<Option<u32>, ()>> = HashMap::new();
+    let mut lines: HashMap<SliceKey, Option<Vec<SavedLine>>> = HashMap::new();
+    let mut files: Vec<&str> = Vec::new();
+    for (file_id, _) in &wanted {
+        if !files.contains(&file_id.as_str()) {
+            files.push(file_id);
+        }
+    }
+    for file_id in files {
+        let read = |side: Side| {
+            wanted
+                .iter()
+                .any(|(f, s)| f == file_id && *s == side)
+                .then(|| {
+                    source
+                        .content_side(file_id, side)
+                        .map_err(|_: SourceError| ())
+                })
+        };
+        let (old, new) = (read(Side::Old), read(Side::New));
+        for (side, read) in [(Side::Old, &old), (Side::New, &new)] {
+            if let Some(read) = read {
+                let count = read
+                    .as_ref()
+                    .map(|bytes| bytes.as_deref().and_then(line_count))
+                    .map_err(|&()| ());
+                counts.insert((file_id.to_string(), side), count);
+            }
+        }
+        let pointing: Vec<_> = saved
+            .iter()
+            .filter_map(|reference| {
+                let (target, pointed) = targets.unique(reference)?;
+                let (start, end) = line_range(reference)?;
+                (target.loadable && target.file_id == file_id).then_some((pointed, start, end))
+            })
+            .collect();
+        if pointing.is_empty() {
+            continue;
+        }
+        let side_lines = |read: Option<Result<Option<Vec<u8>>, ()>>| match read {
+            Some(Ok(Some(bytes))) if kemi_core::domain::content::is_binary(&bytes) => None,
+            Some(Ok(bytes)) => Some(text_lines(bytes.as_deref())),
+            Some(Err(())) => None,
+            None => Some(Vec::new()),
+        };
+        let unified = side_lines(old)
+            .zip(side_lines(new))
+            .map(|(old, new)| UnifiedLines::new(&old, &new));
+        for (pointed, start, end) in pointing {
+            lines
+                .entry((file_id.to_string(), side(pointed), start, end))
+                .or_insert_with(|| {
+                    unified
+                        .as_ref()?
+                        .slice(pointed, start, end)
+                        .ok()
+                        .map(<[SavedLine]>::to_vec)
+                });
+        }
+    }
     let mut unreadable = Vec::new();
     let code = targets
         .targets
@@ -177,9 +235,8 @@ pub(crate) fn confirm(
             ] {
                 // 読んだ側は、覚えていた行数ではなく、いま読んだ内容の行数で確かめる。ディスクから
                 // 読むエントリは、表示を更新する前に書き換わっていることがある。
-                match reads.get(&(target.file_id.clone(), side)) {
-                    Some(Ok(Some(bytes))) => *lines = line_count(bytes),
-                    Some(Ok(None)) => *lines = None,
+                match counts.get(&(target.file_id.clone(), side)) {
+                    Some(Ok(count)) => *lines = *count,
                     Some(Err(())) => unreadable.push((
                         target.entry.unit,
                         target.entry.group_id.clone(),
@@ -191,30 +248,24 @@ pub(crate) fn confirm(
             entry
         })
         .collect();
-    let mut unified = HashMap::new();
-    for reference in saved {
-        if let Some((target, _)) = targets.unique(reference)
-            && target.loadable
-            && !unified.contains_key(&target.file_id)
-        {
-            let side_lines = |side: Side| match reads.get(&(target.file_id.clone(), side)) {
-                Some(Ok(Some(bytes))) if kemi_core::domain::content::is_binary(bytes) => None,
-                Some(Ok(bytes)) => Some(text_lines(bytes.as_deref())),
-                Some(Err(())) => None,
-                None => Some(Vec::new()),
-            };
-            let lines = side_lines(Side::Old)
-                .zip(side_lines(Side::New))
-                .map(|(old, new)| UnifiedLines::new(&old, &new));
-            unified.insert(target.file_id.clone(), lines);
-        }
-    }
     Confirmed {
         code,
         unreadable,
         targets,
-        unified,
+        lines,
     }
+}
+
+fn line_range(reference: &ExplanationReference) -> Option<(u32, u32)> {
+    let ExplanationReference::Code {
+        start_line: Some(start),
+        end_line: Some(end),
+        ..
+    } = reference
+    else {
+        return None;
+    };
+    Some((*start, *end))
 }
 
 fn text_lines(bytes: Option<&[u8]>) -> Vec<String> {
@@ -237,20 +288,11 @@ impl Confirmed {
 
     /// 確かめ終えた参照の保存した行。両側を読めていなければ None（確かめる側が先に拒んでいる）。
     fn lines(&self, reference: &ExplanationReference) -> Option<&[SavedLine]> {
-        let ExplanationReference::Code {
-            start_line: Some(start),
-            end_line: Some(end),
-            ..
-        } = reference
-        else {
-            return None;
-        };
+        let (start, end) = line_range(reference)?;
         let (target, pointed) = self.targets.unique(reference)?;
-        self.unified
-            .get(&target.file_id)?
-            .as_ref()?
-            .slice(pointed, *start, *end)
-            .ok()
+        self.lines
+            .get(&(target.file_id.clone(), side(pointed), start, end))?
+            .as_deref()
     }
 
     /// パーツの保存した行。参照の場所は `prefix` から数え、`budget` に足す。追加保存部分の上限を
