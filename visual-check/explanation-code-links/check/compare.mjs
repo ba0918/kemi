@@ -32,13 +32,15 @@ const HEIGHT = 800;
  * 持たない画面は、要素を押したときに見本が自分で巻き取った位置を使う。
  * beforeEdits を持つ画面は、コードを書き換えて取り込み直す前に撮る。取り込み直した後は、説明の上に
  * 「別の表示の版の説明」の帯が貼り付き、見本に無いその帯が図の見出しの行や抜粋を隠す。
+ * belowStatus を持つ画面は、説明の上に貼り付く版の行（見本に無い）の下に、ブロックの上端を下げて撮る。
+ * 図の見出しの行（‹› opens code）を隠さないため。
  */
 const SCREENS = [
   { name: 'panel-1280', width: 1280, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 280 },
   { name: 'panel-1000', width: 1000, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 432 },
   { name: 'dark-1280', width: 1280, scheme: 'dark', panel: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 280 },
   { name: 'panel-390', width: 390, scheme: 'light', panel: true, anchor: ['#fig-seq', 's2-b2'] },
-  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, conversation: true, beforeEdits: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
+  { name: 'mark-1280', width: 1280, scheme: 'light', panel: false, conversation: true, beforeEdits: true, belowStatus: true, anchor: ['#fig-seq', 's2-b2'], sampleY: 129 },
   { name: 'excerpt-1280', width: 1280, scheme: 'light', panel: false, conversation: true, beforeEdits: true, anchor: ['#s3-h0', 's3-b4'], sampleY: 132 },
   { name: 'outdated-1280', width: 1280, scheme: 'light', panel: true, anchor: ['#s3-h1', 's3-b3'], sampleY: 133 },
 ];
@@ -176,6 +178,11 @@ if (!baselineOnly) {
       await frames();
       await evaluate(scrollTo(block, screen.anchorY - screen.band));
       await frames();
+      if (screen.belowStatus) {
+        const statusBottom = await evaluate(`Math.ceil(document.querySelector('#explanation-status').getBoundingClientRect().bottom)`);
+        await evaluate(scrollTo(block, Math.max(screen.anchorY - screen.band, statusBottom + 8)));
+        await frames();
+      }
       const path = join(evidence, `${screen.name}-product.png`);
       const product = await screenshot(path);
       const diffPath = join(evidence, `${screen.name}-diff.png`);
