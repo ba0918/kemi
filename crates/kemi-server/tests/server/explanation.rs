@@ -1626,8 +1626,17 @@ async fn saved_lines_are_absent_from_result_wait_context_and_the_comment_quote()
         line_texts(&review["explanation"]["lines"]["b0"]["excerpt"]),
         ["keep", "SAVED_OLD_TEXT", "SAVED_NEW_TEXT"]
     );
+    // 引用の行は、同じ版の同じブロックへのコメントが何件あっても一覧に 1 回だけ載る。
+    assert!(
+        review["comments"][0].get("quote_lines").is_none(),
+        "{review}"
+    );
     assert_eq!(
-        line_texts(&review["comments"][0]["quote_lines"]["excerpt"]),
+        line_texts(&review["quote_lines"]["1"]["b0"]["excerpt"]),
+        ["keep", "SAVED_OLD_TEXT", "SAVED_NEW_TEXT"]
+    );
+    assert_eq!(
+        line_texts(&comment["quote_lines"]["excerpt"]),
         ["keep", "SAVED_OLD_TEXT", "SAVED_NEW_TEXT"]
     );
     assert_eq!(
@@ -1733,9 +1742,10 @@ async fn a_comment_on_a_revision_one_excerpt_keeps_revision_one_lines_after_revi
         ["x", "b"]
     );
     assert_eq!(
-        line_texts(&review["comments"][0]["quote_lines"]["excerpt"]),
+        line_texts(&review["quote_lines"]["1"]["b0"]["excerpt"]),
         ["a", "b"]
     );
+    assert!(review["quote_lines"].get("2").is_none(), "{review}");
 }
 
 #[tokio::test]

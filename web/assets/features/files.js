@@ -20,6 +20,7 @@ import {
   nextHighlightOverride,
   treeOrder,
 } from "../model.js";
+import { withQuoteLines } from "../conversation-model.js";
 import {
   acceptFileData,
   captureAnchor,
@@ -59,7 +60,7 @@ export function applyReview(review, fresh) {
     state.units = review.units;
   }
   if (fresh) {
-    state.allComments = review.comments || [];
+    state.allComments = withQuoteLines(review.comments || [], review.quote_lines);
     state.messages = review.messages || [];
     if (review.agent) {
       state.agent = review.agent;

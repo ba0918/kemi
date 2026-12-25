@@ -7,7 +7,7 @@ import { actions } from "../actions.js";
 import * as api from "../api.js";
 import { dom } from "../dom.js";
 import { conversationShown, currentUnit, state } from "../state.js";
-import { addMessage, replaceComment, threadLastSeq } from "../conversation-model.js";
+import { addMessage, replaceComment, threadLastSeq, withQuoteLines } from "../conversation-model.js";
 import { updateComments } from "./comments.js";
 import { renderConversation } from "../views/conversation.js";
 import { showOverlay, showToast } from "../views/overlay.js";
@@ -137,7 +137,8 @@ async function resyncAgent() {
       await resyncAgent();
       return;
     }
-    const fresh = new Map((review.comments || []).map((/** @type {any} */ comment) => [comment.id, comment]));
+    const listed = withQuoteLines(review.comments || [], review.quote_lines);
+    const fresh = new Map(listed.map((/** @type {any} */ comment) => [comment.id, comment]));
     updateComments((comments) => comments.map((comment) => fresh.get(comment.id) || comment));
     state.messages = review.messages || [];
     if (review.agent) {

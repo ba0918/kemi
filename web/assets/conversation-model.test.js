@@ -18,6 +18,7 @@ import {
   threadUnread,
   unreadCount,
   withOutdatedFrom,
+  withQuoteLines,
 } from "./conversation-model.js";
 
 test("会話の旧plain本文は装飾せず最初の行を示す", () => {
@@ -376,4 +377,18 @@ test("並びの一番下を見ているときだけ新しいものについて�
   assert.equal(followsNewest({ scrollTop: 300, clientHeight: 400, scrollHeight: 1000 }), false);
   // 並びが短く、スクロールしないとき。
   assert.equal(followsNewest({ scrollTop: 0, clientHeight: 400, scrollHeight: 200 }), true);
+});
+
+test("comments in the review list take the quoted block's saved lines of their own explanation revision", () => {
+  const lines = { 1: { b0: { excerpt: [{ kind: "add", old_line: null, new_line: 1, text: "one" }] } }, 2: { b0: { excerpt: [] } } };
+  /** @param {string} id @param {number} revision */
+  const explanation = (id, revision) => ({ id, target_type: "explanation", explanation: { revision, block_id: "b0" } });
+  const comments = withQuoteLines(
+    [explanation("c1", 1), explanation("c2", 1), explanation("c3", 3), { id: "c4", target_type: "file" }],
+    lines,
+  );
+  assert.equal(comments[0].quote_lines, lines[1].b0);
+  assert.equal(comments[1].quote_lines, lines[1].b0);
+  assert.equal(comments[2].quote_lines, null);
+  assert.equal("quote_lines" in comments[3], false);
 });

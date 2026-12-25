@@ -106,6 +106,23 @@ export function withOutdatedFrom(comments, fetched) {
 }
 
 /**
+ * レビューの一覧のコメントに、説明コメントが引用するブロックの保存した行を付けた並び。一覧は
+ * 同じブロックの行を `quote_lines`（説明版の番号 → ブロックの ID の表）に 1 回だけ載せるので、
+ * 各コメントには自分の元の説明版の行を引いて付ける（同じ行の表を共有する）。
+ * @param {any[]} comments
+ * @param {Record<string, Record<string, any>> | undefined} table
+ * @returns {any[]}
+ */
+export function withQuoteLines(comments, table) {
+  return comments.map((comment) => {
+    if (!comment.explanation) return comment;
+    const { revision, block_id: blockId } = comment.explanation;
+    const quoted = table && Object.hasOwn(table, revision) ? table[revision] : undefined;
+    return { ...comment, quote_lines: quoted && Object.hasOwn(quoted, blockId) ? quoted[blockId] : null };
+  });
+}
+
+/**
  * 発言を足した新しい並び。書いた画面には応答と通知の両方で届くので、同じ id は足さない。
  * @param {any[]} messages
  * @param {any} message

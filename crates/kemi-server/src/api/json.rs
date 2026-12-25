@@ -134,8 +134,7 @@ pub(super) fn message_json(message: &Message) -> serde_json::Value {
 /// 保存した行（R-EXPLANATION-LINES）も画面にだけ足す。返信の `lines` は parts の位置から
 /// その行への表で、説明コメントの `quote_lines` はコメントの元の説明版のブロックの行。
 pub(super) fn page_comment_json(comment: &Comment, lines: &SavedLineStore) -> serde_json::Value {
-    let mut value = comment_json(comment);
-    value["seq"] = json!(comment.seq);
+    let mut value = listed_comment_json(comment, lines);
     if let CommentTarget::Explanation(target) = &comment.target {
         value["quote_lines"] = json!(
             lines
@@ -144,6 +143,14 @@ pub(super) fn page_comment_json(comment: &Comment, lines: &SavedLineStore) -> se
                 .and_then(|blocks| blocks.get(&target.block_id))
         );
     }
+    value
+}
+
+/// レビューの一覧に載せるコメントの JSON。説明コメントの引用の行は、同じブロックへの
+/// コメントが何件あっても 1 回だけ送るよう、一覧の `quote_lines` に分けて載せる。
+pub(super) fn listed_comment_json(comment: &Comment, lines: &SavedLineStore) -> serde_json::Value {
+    let mut value = comment_json(comment);
+    value["seq"] = json!(comment.seq);
     let replies = value["replies"]
         .as_array_mut()
         .expect("comment_json は replies を必ず配列として生成する");
