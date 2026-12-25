@@ -1165,7 +1165,19 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','Back to explanation');
     await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
     console.log('PASS: when Open in Code in the panel stops with a reason after moving to the Code view, focus moves to Back to explanation');
-    await evaluate(`window.fetch=unwrappedFetch;true`);
+    // 内容を読む間に読者が画面に出ている別の操作へフォーカスを移していれば、移り終えてもそのまま。
+    await evaluate(`window.fetch=(input,init)=> { if(String(input).includes('api/file/')) { window.fetch=unwrappedFetch; return new Promise(resolve=>{window.releaseFileRead=resolve;}).then(()=>unwrappedFetch(input,init)); } return unwrappedFetch(input,init); }; true`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && typeof window.releaseFileRead==='function'`);
+    // Back to explanation ではない、画面に出ている操作として Code のタブを選ぶ。
+    const codeTab=`document.querySelector('#review-views [data-review-view="code"]')`;
+    await evaluate(`${codeTab}.focus();window.releaseFileRead();true`);
+    await wait(`Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_2() {}'))`);
+    await frames();
+    assert.equal(await evaluate(`document.activeElement===${codeTab}`),true,'focus stays on the control the reader chose during the move');
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation' && ${panelShown}`);
+    console.log('PASS: a control the reader focuses while Open in Code is still moving keeps the focus');
     await write(changed);
     await updateCode();
     await wait(`!document.querySelector('#update-badge')?.checkVisibility()`);

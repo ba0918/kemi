@@ -356,7 +356,8 @@ function pressedPlace(pressed) {
 /**
  * 移った後、押したボタンが画面に残っていればそのまま、描き直されていれば描き直した同じボタンへフォーカスを置く。
  * どちらも無ければ（隠れた本文、閉じた面やシート）`Back to explanation` へ、それが出ていなければいまの見方のタブへ移す。
- * そのままではフォーカスが body に落ち、キーボードで続けられない。
+ * そのままではフォーカスが body に落ち、キーボードで続けられない。移る間に読者が画面に出ている別の操作へ
+ * フォーカスを移していれば、それを奪わない。
  * @param {PressedPlace | null} place
  */
 function focusAfterMove(place) {
@@ -364,6 +365,10 @@ function focusAfterMove(place) {
     return;
   }
   const shown = (/** @type {Element} */ element) => element.isConnected && element.getClientRects().length > 0;
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== place.pressed && shown(active)) {
+    return;
+  }
   if (shown(place.pressed)) {
     return;
   }
