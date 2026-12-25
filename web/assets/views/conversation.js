@@ -5,6 +5,7 @@
 // 書く欄（全体への発言と返信）は index.html に 1 つずつあり、ここでは作り直さない。届いた
 // 通知で描き直しても、書きかけ・カーソル・変換中の文字が残る。
 
+import { renderColumn } from "./code-panel.js";
 import { actions } from "../actions.js";
 import { contentView, partView } from './parts.js';
 import { explanationReferences } from './explanation.js';
@@ -52,6 +53,7 @@ export function renderConversation(options = {}) {
   actions.pageCommentsChanged();
   const shown = conversationShown();
   dom.conversation.dataset.open = String(shown);
+  renderColumn();
   dom.conversation.style.setProperty("--cv-width", `${state.conversation.width}px`);
   dom.btnComments.setAttribute("aria-expanded", String(shown));
   renderAgentState();

@@ -46,8 +46,13 @@ function keepExplanationDraft(revision, blockId, body) {
 /** @type {{form:HTMLFormElement, close:()=>void}|null} */
 let editor = null;
 
-function closeExplanationEditor() {
-  editor?.close();
+/** 説明へのコメントの入力欄を開いていれば閉じる。閉じたら true。 */
+export function closeExplanationEditor() {
+  if (!editor) {
+    return false;
+  }
+  editor.close();
+  return true;
 }
 
 /**

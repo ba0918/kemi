@@ -94,6 +94,8 @@ export function openConversation() {
     state.conversation.panelOpen = true;
     saveConversationOpen(true);
   }
+  // コードの面を開いていれば、右の列を会話パネルに替える（面は閉じずに Code のタブへ残す）。
+  state.codePanel.tab = "conversation";
   renderConversation({ toEnd: true });
   layoutChanged();
   if (comment) {
@@ -109,6 +111,7 @@ export function closeConversation() {
     state.conversation.panelOpen = false;
     saveConversationOpen(false);
   }
+  state.codePanel.tab = "code";
   renderConversation();
   layoutChanged();
 }

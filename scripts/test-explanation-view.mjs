@@ -6,6 +6,7 @@
 //   node scripts/test-explanation-view.mjs <kemi-bin> --live-navigation   --live の説明（ページの参照・保留と復元・渡す）だけ
 //   node scripts/test-explanation-view.mjs <kemi-bin> --range-navigation  コミット範囲のグループ単位の参照だけ
 //   node scripts/test-explanation-view.mjs <kemi-bin> --code-links        抜粋と保存した行（Outdated・Open in Code・畳み・引用・復元・--live）だけ
+//   node scripts/test-explanation-view.mjs <kemi-bin> --code-panel        図の要素の印と、要素から開くコードの面だけ
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
@@ -18,7 +19,7 @@ import { temporaryDirectory } from './lib/fixture.mjs';
 import { getJson, isolatedEnvironment, kemiOutput, launchKemi, postJson, stopKemi } from './lib/kemi.mjs';
 
 const run = promisify(execFile);
-const sectionFlags = ['--parts-only', '--navigation', '--live-navigation', '--range-navigation', '--code-links'];
+const sectionFlags = ['--parts-only', '--navigation', '--live-navigation', '--range-navigation', '--code-links', '--code-panel'];
 const chosenSections = sectionFlags.filter(flag => process.argv.includes(flag));
 /** 節を走らせるか。節を選ぶ引数が無ければ全部の節を走らせる。 */
 const runs = flag => chosenSections.length === 0 || chosenSections.includes(flag);
@@ -813,5 +814,229 @@ if (runs('--code-links')) {
     await close();
     if (running) await stopKemi(running);
     dev.close();
+  }
+}
+
+if (runs('--code-panel')) {
+  // 図の要素の参照。参照を持つ要素に ‹› が付き、押すと説明の横の列にコードの面が開く。
+  root=await temporaryDirectory('kemi-explanation-panel-');
+  const source=Array.from({length:40},(_,i)=>`fn line_${i+1}() {}`);
+  const changed=source.map((line,i)=>i===2||i===3?`fn changed_${i+1}() {}`:line);
+  const write=lines=>writeFile(join(root,'src','a.rs'),`${lines.join('\n')}\n`);
+  await mkdir(join(root,'src'));await write(source);
+  await run('git',['init','-q',root]);await run('git',['-C',root,'add','src/a.rs']);
+  await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+  await write(changed);
+  const lineRef=(start,end)=>({type:'code',unit:null,group_id:'worktree',path:'src/a.rs',side:'new',start_line:start,end_line:end});
+  const panelSequence={type:'sequence',title:'Panel sequence',role:'example',participants:[{id:'r',label:'Reader'},{id:'s',label:'Server'}],
+    events:[{type:'message',id:'ask',from:'r',to:'s',label:'Ask',kind:'call'},{type:'message',from:'s',to:'r',label:'Plain',kind:'return'},
+      {type:'loop',condition:'again',messages:[{type:'message',id:'retry',from:'r',to:'s',label:'Retry',kind:'call'}]},
+      {type:'message',id:'done',from:'s',to:'r',label:'Done',kind:'return'}],
+    element_references:{ask:[lineRef(2,5),lineRef(10,12)],retry:[lineRef(6,7)],done:[lineRef(20,22)]}};
+  const panelFlow={type:'flow',title:'Panel flow',role:'example',nodes:[{id:'a',kind:'process',label:'Start here'},{id:'b',kind:'process',label:'No code'},{id:'c',kind:'process',label:'Finish'}],
+    edges:[{from:'a',to:'b'},{from:'b',to:'c'}],element_references:{a:[lineRef(2,3)],c:[lineRef(30,31)]}};
+  const longLabel='長いラベル'.repeat(12);
+  const panelGrid={type:'diagram',title:'Panel grid',role:'example',source:`| x | y | z |\nx = ${longLabel}\ny = Plain node\nz = Last node\nx -> y\ny -> z`,
+    element_references:{x:[lineRef(8,9)],z:[lineRef(14,15)]}};
+  const sections=[{id:'panel',title:'Panel',blocks:[
+    {id:'intro',part:{type:'text',body:`Intro\n\n${'Reader context before the diagrams. '.repeat(30)}`},references:[]},
+    {id:'seq',part:panelSequence,references:[]},
+    {id:'flow',part:panelFlow,references:[]},
+    {id:'grid',part:panelGrid,references:[]},
+    ...Array.from({length:6},(_,i)=>({id:`after-${i}`,part:{type:'text',body:`After paragraph ${i}\n\n${'Reader context. '.repeat(40)}`},references:[]})),
+  ]}];
+  await writeFile(join(root,'explanation.json'),JSON.stringify({sections}));
+  const block=id=>`document.querySelector('[data-explanation-block="${id}"]')`;
+  const link=(blockId,id)=>`${block(blockId)}?.querySelector('[data-element-id="${id}"]')`;
+  const panelShown=`(!document.querySelector('#code-panel').hidden && document.querySelector('#code-panel').checkVisibility())`;
+  const conversationShown=`document.querySelector('#conversation .cv-panel').checkVisibility()`;
+  const panelState=`({from:document.querySelector('#cp-from').textContent,name:document.querySelector('#cp-name').textContent,pos:document.querySelector('#cp-pos').textContent,prev:document.querySelector('#cp-prev').disabled,next:document.querySelector('#cp-next').disabled,paths:Array.from(document.querySelectorAll('#cp-cards .line-reference-path')).map(e=>e.textContent)})`;
+  const scroller=`document.querySelector('[aria-label="Explanation"][role="region"]')`;
+  // 面の幅は、右の列の左の縁からタブの列までの幅。
+  const panelWidth=`Math.round(document.querySelector('#conversation').getBoundingClientRect().width-document.querySelector('.cv-rail-col').getBoundingClientRect().width)`;
+  const pressAt=async selector=>{
+    await evaluate(`${selector}.scrollIntoView({block:'center'});true`);await frames();
+    const box=await evaluate(`(()=>{const r=${selector}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+    await browser('mouse','move',String(box.x),String(box.y));await browser('mouse','down');await browser('mouse','up');
+  };
+  const updateCode=async()=>{
+    await wait(`document.querySelector('#update-badge')?.checkVisibility()`);
+    await browser('find','role','button','click','--name','Update available','--exact');
+  };
+  const seenFiles=async()=>(await getJson(running.url,'api/review')).groups.flatMap(g=>g.files).filter(f=>f.seen).map(f=>f.path);
+  try {
+    running=await start(['--worktree','--explanation',join(root,'explanation.json')]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`!!${link('seq','ask')} && !!${link('flow','a')} && !!${link('grid','x')}`);
+    // 参照を持つ要素だけに印が付き、参照が 2 個の要素は ‹›²。図の見出しの行に ‹› opens code。
+    assert.deepEqual(await evaluate(`Array.from(${block('seq')}.querySelectorAll('text[data-message-label]')).map(e=>e.textContent)`),['Ask ‹›²','Plain','Retry ‹›','Done ‹›']);
+    assert.deepEqual(await evaluate(`Array.from(${block('seq')}.querySelectorAll('.diagram-link')).map(e=>e.dataset.elementId)`),['ask','retry','done']);
+    assert.deepEqual(await evaluate(`Array.from(${block('flow')}.querySelectorAll('[data-node-label]')).map(e=>e.textContent)`),['Start here ‹›','No code','Finish ‹›']);
+    assert.deepEqual(await evaluate(`Array.from(${block('flow')}.querySelectorAll('.diagram-link')).map(e=>e.dataset.elementId)`),['a','c']);
+    assert.deepEqual(await evaluate(`Array.from(${block('grid')}.querySelectorAll('.diagram-link')).map(e=>e.dataset.elementId)`),['x','z']);
+    assert.ok(await evaluate(`${block('grid')}.querySelector('[data-element-id="x"]').textContent.endsWith('… ‹›')`));
+    assert.ok(await evaluate(`Array.from(${block('grid')}.querySelectorAll('svg g')).some(g=>g.textContent==='Plain node' && !g.matches('.diagram-link') && !g.hasAttribute('tabindex'))`));
+    assert.deepEqual(await evaluate(`['seq','flow','grid'].map(id=>document.querySelector('[data-explanation-block="'+id+'"] .part-diagram-hint')?.textContent)`),['‹› opens code','‹› opens code','‹› opens code']);
+    console.log('PASS: only referenced elements carry ‹› (with ² for two references) and diagrams with them show ‹› opens code');
+    // 参照のない要素は押しても何も開かない。
+    const plain=`Array.from(${block('seq')}.querySelectorAll('text[data-message-label]')).find(e=>e.textContent==='Plain')`;
+    await pressAt(plain);await frames();
+    assert.equal(await evaluate(panelShown),false);
+    // 図の上のドラッグは図を動かし、押した要素を開かない。
+    await evaluate(`${link('seq','ask')}.scrollIntoView({block:'center'});true`);await frames();
+    const askBox=await evaluate(`(()=>{const r=${link('seq','ask')}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+    const transform=()=>evaluate(`${block('seq')}.querySelector('.part-diagram-surface svg').style.transform`);
+    const beforeDrag=await transform();
+    await browser('mouse','move',String(askBox.x),String(askBox.y));await browser('mouse','down');
+    await browser('mouse','move',String(askBox.x+40),String(askBox.y+10));await browser('mouse','up');
+    await frames();
+    assert.notEqual(await transform(),beforeDrag);
+    assert.equal(await evaluate(panelShown),false);
+    console.log('PASS: elements without references do not open the panel, and dragging over a referenced element moves the diagram without opening it');
+    // マウスで開く。読み位置と Seen は変わらず、会話パネルは出ない。
+    const seenBefore=await seenFiles();
+    await evaluate(`${link('seq','ask')}.scrollIntoView({block:'center'});true`);await frames();
+    const topBefore=await evaluate(`${link('seq','ask')}.getBoundingClientRect().top`);
+    await pressAt(link('seq','ask'));
+    await wait(panelShown);
+    const seqTop=await evaluate(`${link('seq','ask')}.getBoundingClientRect().top`);
+    assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Panel sequence',name:'Reader → Server: Ask',pos:'1 / 3',prev:true,next:false,paths:['src/a.rs:2–5 (new)','src/a.rs:10–12 (new)']});
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#cp-cards .cp-card')[0].querySelectorAll('.saved-line-text')).map(e=>e.textContent)`),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn changed_3() {}','fn changed_4() {}','fn line_5() {}']);
+    assert.equal(await evaluate(`document.body.dataset.reviewView`),'explanation');
+    assert.equal(await evaluate(conversationShown),false);
+    assert.ok(await evaluate(`${link('seq','ask')}.classList.contains('current')`));
+    assert.ok(Math.abs(seqTop-(await evaluate(`${link('seq','ask')}.getBoundingClientRect().top`)))<1);
+    assert.deepEqual(await seenFiles(),seenBefore);
+    assert.equal(await evaluate(panelWidth),420);
+    console.log('PASS: a mouse press opens the code panel beside the explanation at 420px with the kind, title, label, position and saved rows, without changing the view or Seen');
+    // Prev / Next は同じ図の参照を持つ要素を書いた順に移り、端ではその向きを使えない。
+    await browser('find','role','button','click','--name','Next ›');
+    assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Panel sequence',name:'Reader → Server: Retry',pos:'2 / 3',prev:false,next:false,paths:['src/a.rs:6–7 (new)']});
+    await browser('find','role','button','click','--name','Next ›');
+    assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Panel sequence',name:'Server → Reader: Done',pos:'3 / 3',prev:false,next:true,paths:['src/a.rs:20–22 (new)']});
+    assert.ok(await evaluate(`${link('seq','done')}.classList.contains('current') && !${link('seq','ask')}.classList.contains('current')`));
+    await browser('find','role','button','click','--name','‹ Prev');
+    assert.equal((await evaluate(panelState)).pos,'2 / 3');
+    console.log('PASS: Prev and Next move through the referenced messages in event order, including inside a loop, and are unavailable at the ends');
+    // Esc で閉じると、要素の高さはそのままで、会話パネルは開く前の畳んだ状態に戻る。
+    await browser('press','Escape');
+    await wait(`!${panelShown}`);
+    assert.equal(await evaluate(conversationShown),false);
+    assert.ok(Math.abs(topBefore-(await evaluate(`${link('seq','ask')}.getBoundingClientRect().top`)))<1);
+    assert.equal(await evaluate(`document.querySelector('#code-panel').hidden && !document.querySelector('#rail-code').checkVisibility()`),true);
+    // flow はキーボードで開く。Tab で要素へ移り、Enter で開く。次の要素へ Tab で移り、Space で開く。
+    await evaluate(`${block('flow')}.querySelector('.part-diagram-surface').focus();true`);
+    await browser('press','Tab');
+    assert.equal(await evaluate(`document.activeElement?.dataset.elementId`),'a');
+    await browser('press','Enter');
+    await wait(panelShown);
+    assert.deepEqual(await evaluate(panelState),{from:'FLOW · Panel flow',name:'Start here',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:2–3 (new)']});
+    await browser('press','Escape');await wait(`!${panelShown}`);
+    assert.equal(await evaluate(`document.activeElement?.dataset.elementId`),'a');
+    await browser('press','Tab');
+    assert.equal(await evaluate(`document.activeElement?.dataset.elementId`),'c');
+    await browser('press',' ');
+    await wait(panelShown);
+    assert.equal((await evaluate(panelState)).name,'Finish');
+    // grid の長いラベルの node は、押すと全文の開閉ではなく面を開き、見出しに全文を出す。
+    await pressAt(link('grid','x'));
+    await wait(`document.querySelector('#cp-name').textContent===${JSON.stringify(longLabel)}`);
+    assert.deepEqual(await evaluate(panelState),{from:'DIAGRAM · Panel grid',name:longLabel,pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:8–9 (new)']});
+    assert.equal(await evaluate(`${link('grid','x')}.hasAttribute('aria-expanded')`),false);
+    await evaluate(`${link('grid','z')}.focus();true`);await browser('press','Enter');
+    await wait(`document.querySelector('#cp-pos').textContent==='2 / 2'`);
+    console.log('PASS: flow and grid elements open with the mouse, Tab and Enter, and Tab and Space; a long grid label opens the panel with the full label');
+    // × で閉じる。会話パネルを開いていた場合は、閉じた後に開いた状態へ戻る。
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(`!${panelShown}`);
+    await browser('find','role','button','click','--name','Open the conversation');
+    await wait(conversationShown);
+    await pressAt(link('seq','ask'));
+    await wait(panelShown);
+    assert.equal(await evaluate(conversationShown),false);
+    // Conversation のタブで列が会話パネルに替わり、Code のタブで同じ要素の面へ戻る。同時には出ない。
+    await pressAt(`document.querySelector('#cv-rail')`);
+    await wait(conversationShown);
+    assert.equal(await evaluate(panelShown),false);
+    assert.equal(await evaluate(`document.querySelector('#rail-code').checkVisibility()`),true);
+    await pressAt(`document.querySelector('#rail-code')`);
+    await wait(panelShown);
+    assert.equal(await evaluate(conversationShown),false);
+    assert.equal((await evaluate(panelState)).name,'Reader → Server: Ask');
+    await browser('press','Escape');
+    await wait(conversationShown);
+    assert.equal(await evaluate(panelShown),false);
+    console.log('PASS: Close code and Esc restore the conversation to how it was, and the Conversation and Code tabs swap the column without showing both');
+    await browser('find','role','button','click','--name','Close','--exact');
+    await wait(`!${conversationShown}`);
+    // 境界のドラッグとキーで面の幅が変わり、読み込み直しても面の幅と会話パネルの幅が別々に残る。
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    const handle=await evaluate(`(()=>{const r=document.querySelector('#cp-resizer').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+    await browser('mouse','move',String(handle.x),String(handle.y));await browser('mouse','down');
+    await browser('mouse','move',String(handle.x-60),String(handle.y));await browser('mouse','up');
+    assert.equal(await evaluate(panelWidth),480);
+    await evaluate(`document.querySelector('#cp-resizer').focus();true`);await browser('press','ArrowLeft');
+    assert.equal(await evaluate(panelWidth),500);
+    await browser('press','ArrowRight');await browser('press','ArrowRight');
+    assert.equal(await evaluate(panelWidth),460);
+    await browser('reload');
+    await wait(`!!${link('seq','ask')}`);
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    assert.equal(await evaluate(panelWidth),460);
+    assert.deepEqual(await evaluate(`[localStorage.getItem('kemi-code-panel-width'),localStorage.getItem('kemi-conversation-width')]`),['460',null]);
+    console.log('PASS: dragging the panel edge and its arrow keys change the panel width, which survives a reload apart from the conversation width');
+    // 面の Open in Code で Code の見方のその行へ移り、Back to explanation で元の読み位置へ戻る。
+    const readingTop=await evaluate(`${scroller}.scrollTop`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:10–12 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_10() {}'))`);
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    await frames();
+    assert.equal(await evaluate(`${scroller}.scrollTop`),readingTop);
+    console.log('PASS: Open in Code in the panel moves to the line in the Code view and Back to explanation restores the reading position');
+    // 要素から開いたコードは、行を足して取り込み直すと Outdated になり、戻すと消える。
+    const cardOutdated=`!!document.querySelector('#cp-cards .t-outdated-mark:not([hidden])')`;
+    if (!(await evaluate(panelShown))) { await pressAt(link('seq','ask'));await wait(panelShown); }
+    assert.equal(await evaluate(cardOutdated),false);
+    await write(['// inserted',...changed]);
+    await updateCode();
+    await wait(cardOutdated);
+    await write(changed);
+    await updateCode();
+    await wait(`!${cardOutdated}`);
+    console.log('PASS: code opened from an element becomes Outdated after an inserted line and clears after reverting');
+    // 別表示の中の要素は、印は出るが押せない。
+    await browser('press','Escape');await wait(`!${panelShown}`);
+    await evaluate(`${block('seq')}.querySelector('button[aria-label="Open diagram separately"]').click();true`);
+    await wait(`!!document.querySelector('dialog .part-diagram-surface svg text[data-message-label]')`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog text[data-message-label]')).map(e=>e.textContent)`),['Ask ‹›²','Plain','Retry ‹›','Done ‹›']);
+    assert.equal(await evaluate(`document.querySelectorAll('dialog .diagram-link').length`),0);
+    const modalAsk=`Array.from(document.querySelectorAll('dialog text[data-message-label]')).find(e=>e.textContent.startsWith('Ask'))`;
+    const modalBox=await evaluate(`(()=>{const r=${modalAsk}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+    await browser('mouse','move',String(modalBox.x),String(modalBox.y));await browser('mouse','down');await browser('mouse','up');
+    await frames();
+    assert.equal(await evaluate(panelShown),false);
+    await browser('press','Escape');
+    await wait(`!document.querySelector('dialog')`);
+    console.log('PASS: the separate diagram view shows the marks but its elements do not open the panel');
+    // 幅 390px では下からのシートで開き、Prev / Next と Open in Code が使え、閉じられる。
+    await browser('set','viewport','390','800');
+    await frames();
+    await pressAt(link('seq','ask'));
+    await wait(panelShown);
+    const sheet=await evaluate(`(()=>{const r=document.querySelector('#conversation').getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom),left:Math.round(r.left),width:Math.round(r.width)}})()`);
+    assert.deepEqual(sheet,{top:400,bottom:800,left:0,width:390});
+    assert.ok(await evaluate(`${link('seq','ask')}.getBoundingClientRect().bottom<=400`));
+    await browser('find','role','button','click','--name','Next ›');
+    assert.equal((await evaluate(panelState)).pos,'2 / 3');
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(`!${panelShown}`);
+    await pressAt(link('seq','ask'));await wait(panelShown);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:2–5 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_2() {}'))`);
+    console.log('PASS: at 390px the panel opens as a bottom sheet of half the height, with Prev / Next, Open in Code and Close code');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
   }
 }

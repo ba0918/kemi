@@ -1871,3 +1871,23 @@ export function sidePaneKeyWidth(key, width, layoutWidth) {
   const target = targets[key];
   return target === undefined ? null : clampSidePaneWidth(target, layoutWidth);
 }
+
+/**
+ * 右の列（コードの面）の境界でキーを押したときの幅。列は右端にあるので、左の矢印で広がる。幅を変えないキーなら null。
+ * @param {string} key
+ * @param {number} width
+ * @param {number} min
+ * @param {number} max
+ * @returns {number | null}
+ */
+export function rightColumnKeyWidth(key, width, min, max) {
+  /** @type {Record<string, number>} */
+  const targets = {
+    Home: min,
+    End: max,
+    ArrowLeft: width + SIDE_PANE_KEY_STEP,
+    ArrowRight: width - SIDE_PANE_KEY_STEP,
+  };
+  const target = targets[key];
+  return target === undefined ? null : Math.min(max, Math.max(min, target));
+}

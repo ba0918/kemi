@@ -3063,6 +3063,202 @@ body:not([data-review-view="code"]) #nav {
     font-size: 12px;
   }
 }
+/* ---------- コードの面（R-EXPLANATION-CODE-PANEL） ---------- */
+
+/* 図の要素から開く面。会話パネルと同じ右の列を交代で使い、右端に Code と Conversation のタブを並べる。
+   幅 720〜1000px でも本文に重ねず横に並べる。本文に 320px を残すよう、面と左のペインを先に狭める。 */
+.layout:has(> .conversation[data-code="code"]) {
+  --cp-shown: max(280px, min(var(--cp-width, 420px), 100vw - 524px));
+  grid-template-columns: max(160px, min(var(--side-width), 100vw - 364px - var(--cp-shown))) 8px minmax(0, 1fr) auto;
+}
+
+.layout[data-side-collapsed]:has(> .conversation[data-code="code"]) {
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+}
+
+.conversation[data-code="code"] {
+  width: calc(var(--cp-shown) + 36px);
+}
+
+.conversation[data-code] .cv-rail-col {
+  display: flex;
+  order: 3;
+  align-items: center;
+  gap: 4px;
+  padding-top: 6px;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.conversation[data-code] .cv-panel,
+.code-panel {
+  order: 1;
+}
+
+.conversation[data-code] .cv-rail,
+.cv-rail-tab {
+  flex: 0 0 auto;
+  width: 28px;
+  padding: 12px 0;
+  gap: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.cv-rail-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.conversation[data-code] .cv-rail:hover,
+.cv-rail-tab:hover {
+  background: var(--panel-2);
+}
+
+.conversation[data-code] .cv-rail[aria-pressed="true"],
+.cv-rail-tab[aria-pressed="true"] {
+  background: var(--ai-soft);
+  color: var(--ai);
+  font-weight: 600;
+}
+
+.cv-rail-tab[hidden],
+.conversation[data-code] .cv-rail .agent-status,
+.conversation[data-code] .cv-rail-hand,
+.conversation[data-code] #rail-hand-info {
+  display: none;
+}
+
+.code-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.code-panel[hidden] {
+  display: none;
+}
+
+.cp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cp-title {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+
+.cp-title small {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+
+.cp-title b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cp-close {
+  flex-shrink: 0;
+}
+
+.cp-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.cp-step .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cp-step .btn:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.cp-pos {
+  min-width: 4.5em;
+  font: 12px var(--mono);
+  text-align: center;
+}
+
+.cp-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.cp-cards {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+
+/* 左の縁を掴むか、フォーカスして矢印・Home・End で面の幅を変える。会話パネルの縁と同じ形。 */
+.cp-resizer {
+  display: none;
+  position: absolute;
+  left: -5px;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.conversation[data-code="code"] .cp-resizer {
+  display: block;
+}
+
+.cp-resizer::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 4px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.cp-resizer:hover::after,
+.cp-resizer:focus-visible::after,
+.cp-resizer.dragging::after {
+  background: var(--ai);
+}
+
 @media (min-width: 720px) and (max-width: 1000px) {
   .layout {
     position: relative;
@@ -3306,6 +3502,55 @@ body:not([data-review-view="code"]) #nav {
 
   .conversation[data-open="true"] .cv-resizer {
     display: none;
+  }
+
+  /* コードの面は下から出るシート（高さは画面の半分）。会話パネルのシートとは同時に出さず、タブと幅を変える縁は出さない。
+     面の上に本文の終わりまで送れるよう、説明の下に同じ高さの余白を足す。 */
+  .layout:has(> .conversation[data-code="code"]),
+  .layout[data-side-collapsed]:has(> .conversation[data-code="code"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .conversation[data-code="code"] {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    display: flex;
+    width: auto;
+    height: 50vh;
+    overflow: hidden;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    background: var(--bg);
+    box-shadow: var(--shadow-float);
+  }
+
+  .conversation[data-code] .cv-rail-col,
+  .conversation[data-code="code"] .cp-resizer,
+  .cp-hint {
+    display: none;
+  }
+
+  .cp-head {
+    position: relative;
+    padding-top: 14px;
+  }
+
+  .cp-head::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 5px;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  .layout:has(> .conversation[data-code="code"]) #explanation-document {
+    padding-bottom: 50vh;
   }
 
   /* ファイルツリーは左から重ねる引き出し。閉じている間は画面の外で、フォーカスも届かない。

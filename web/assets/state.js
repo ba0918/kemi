@@ -5,7 +5,7 @@ import { collapseDefault, effectiveDisplay, seenProgress } from "./model.js";
 
 /** @typedef {import("./model.js").RenderedBlock} RenderedBlock */
 /** @typedef {{ url: string, size: number }} ImageSide */
-import { loadConversationOpen, loadConversationWidth, loadMode, loadTheme } from "./storage.js";
+import { loadCodePanelWidth, loadConversationOpen, loadConversationWidth, loadMode, loadTheme } from "./storage.js";
 
 /** @typedef {import("./model.js").FileEntry} FileEntry */
 /** @typedef {import("./model.js").LogicalRow} LogicalRow */
@@ -22,6 +22,9 @@ export const NAV_MARGIN = 48;
 const CONVERSATION_WIDTH = 366;
 export const CONVERSATION_MIN_WIDTH = 320;
 export const CONVERSATION_MAX_WIDTH = 960;
+
+/** コードの面の初期幅。変えられる範囲は会話パネルと同じ。 */
+const CODE_PANEL_WIDTH = 420;
 
 /**
  * @typedef {{ file: FileEntry, group: any }} Entry
@@ -46,6 +49,15 @@ export const CONVERSATION_MAX_WIDTH = 960;
  *     folded: Map<string, boolean>,
  *     editing: string | null,
  *     editDraft: string | null,
+ *   },
+ *   codePanel: {
+ *     open: boolean,
+ *     tab: "code" | "conversation",
+ *     part: import("./content-types.js").ContentPart | null,
+ *     lines: import("./content-types.js").PartLines | null,
+ *     element: string | null,
+ *     width: number,
+ *     conversationBefore: boolean,
  *   },
  *   replyDrafts: Map<string, string>,
  *   live: { page: string, width: number } | null,
@@ -143,6 +155,17 @@ export const state = {
     // その本文の書きかけ。会話が描き直されても消えないようにここに置く。書き始める前は null。
     editDraft: null,
   },
+  // 図の要素から開くコードの面（R-EXPLANATION-CODE-PANEL）。会話パネルと右の列を交代で使う。
+  // conversationBefore は開く前に会話パネル（狭い画面ではシート）を開いていたか。閉じたらそこへ戻す。
+  codePanel: {
+    open: false,
+    tab: "code",
+    part: null,
+    lines: null,
+    element: null,
+    width: loadCodePanelWidth() ?? CODE_PANEL_WIDTH,
+    conversationBefore: false,
+  },
   replyDrafts: new Map(),
   // `--live` のページの見方で見ているページと表示幅。ページの見方でなければ null。
   live: null,
@@ -219,11 +242,19 @@ export const state = {
 
 /** 会話パネル（狭い画面ではシート）の中身を見せているか。 */
 export function conversationShown() {
+  if (codePanelShown()) {
+    return false;
+  }
   return state.narrow ? state.conversation.sheetOpen : state.conversation.panelOpen;
 }
 
+/** 右の列（狭い画面では下からのシート）にコードの面を出しているか。 */
+export function codePanelShown() {
+  return state.codePanel.open && state.codePanel.tab === "code";
+}
+
 export function explanationInteractable() {
-  return state.view === 'explanation' && !(state.narrow && state.conversation.sheetOpen);
+  return state.view === 'explanation' && !(state.narrow && conversationShown());
 }
 
 export function currentEntry() {

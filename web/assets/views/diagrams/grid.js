@@ -3,17 +3,21 @@
 import { el, textEl } from '../../dom.js';
 import { svgElement, textMetrics } from '../../diagrams/explanation-svg.js';
 import { labelBesideSegment } from '../../diagrams/explanation-collision.js';
-import { diagramCommentButton } from './viewport.js';
+import { diagramCommentButton, diagramTitle } from './viewport.js';
+import { elementMark } from '../../element-references.js';
+import { linkGridNode } from './elements.js';
 
 /**
  * grid 図は非対話の表示。説明のブロックでは見出しの行の右にコメントのボタンだけを置く。
- * @param {{type:'diagram',title:string,role:string,source:string}} part
- * @param {{comment?: (button: HTMLButtonElement) => void}} [options]
+ * 参照を持つ node は、ラベルの後ろに印を付け、押すとコードの面を開く（全文の開閉はしない）。
+ * @param {{type:'diagram',title:string,role:string,source:string,element_references?:import('../../content-types.js').ElementReferences}} part
+ * @param {{comment?: (button: HTMLButtonElement) => void, links?: import('./elements.js').ElementLinks}} [options]
  */
 export function gridView(part, options = {}) {
   const host = el('section', 'part-grid');
   const head = el('div', 'part-diagram-head');
-  head.append(textEl('header', 'part-metadata', `${part.title} · ${part.role}`));
+  head.append(diagramTitle(part));
+  const references = part.element_references ?? {};
   if (options.comment) {
     const controls = el('div', 'part-diagram-controls');
     controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', `${part.title} view tools`);
@@ -49,15 +53,32 @@ export function gridView(part, options = {}) {
         if (whole.length > 3) {
           let tail = cut[2]; while (tail && metrics.width(`${tail}…`) > 134) tail = [...tail].slice(0, -1).join(''); cut[2] = `${tail}…`;
         }
-        return { id, point, node, cut, whole };
+        const count = references[id]?.length ?? 0;
+        const mark = count > 0 ? elementMark(count) : null;
+        let shortened = whole.length > cut.length;
+        if (mark) {
+          // 印は最後の行の後ろに置く。収まらなければ、その行を省略して印の場所を空ける。
+          const last = cut.length - 1;
+          let tail = cut[last];
+          if (metrics.width(`${tail} ${mark}`) > 134) {
+            tail = tail.replace(/…$/u, '');
+            while (tail && metrics.width(`${tail}… ${mark}`) > 134) tail = [...tail].slice(0, -1).join('');
+            cut[last] = `${tail}…`; shortened = true;
+          }
+        }
+        return { id, point, node, cut, whole, mark, shortened };
       });
       const edgeLabelWidths = edges.map(edge => metrics.width(edge.label));
       metrics.dispose();
       /** @type {Map<number,number>} */ const heights = new Map();
       for (const node of prepared) heights.set(node.point.y, Math.max(heights.get(node.point.y) ?? 0, node.cut.length * 15 + 20, 44));
       const content = svgElement('g', { transform: 'translate(16 16)' }); svg.append(content);
-      /** @param {string[]} lines @param {number} x @param {number} y */
-      const label = (lines, x, y) => svgElement('text', { x, y: y - (lines.length - 1) * 7.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, lines.map((line, i) => svgElement('tspan', { x, dy: i === 0 ? 0 : 15 }, line)));
+      /** @param {string[]} lines @param {number} x @param {number} y @param {string|null} [mark] 最後の行の後ろに付ける印 */
+      const label = (lines, x, y, mark = null) => {
+        const spans = lines.map((line, i) => svgElement('tspan', { x, dy: i === 0 ? 0 : 15 }, line));
+        if (mark) { spans[spans.length - 1].append(' ', svgElement('tspan', { class: 'diagram-mark' }, mark)); }
+        return svgElement('text', { x, y: y - (lines.length - 1) * 7.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, spans);
+      };
       /** @param {{x:number,y:number}} point */ const center = point => ({ x: point.x * 250 + 125, y: point.y * 130 + 65 });
       for (const [i, edge] of edges.entries()) {
         const from = at.get(edge.from), to = at.get(edge.to); if (!from || !to || edge.from === edge.to) continue;
@@ -74,11 +95,15 @@ export function gridView(part, options = {}) {
         const box = content.getBBox(); const width = box.width + 32, height = box.height + 32;
         svg.setAttribute('viewBox', `${box.x} ${box.y} ${width} ${height}`); svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
       };
-      for (const { point, node, cut, whole } of prepared) {
+      for (const { id, point, node, cut, whole, mark, shortened } of prepared) {
         const c = center(point), height = heights.get(point.y) ?? 44;
         const rect = svgElement('rect', { x: c.x - 75, y: c.y - height / 2, width: 150, height, rx: 6, ...(node.slot ? { 'stroke-dasharray': '6 4' } : {}) });
-        const group = svgElement('g', {}, rect, label(cut, c.x, c.y)); content.append(group);
-        if (whole.length > cut.length) {
+        const group = svgElement('g', {}, rect, label(cut, c.x, c.y, mark)); content.append(group);
+        if (mark && options.links) {
+          if (shortened) group.prepend(svgElement('title', {}, node.label));
+          linkGridNode(/** @type {SVGGElement} */ (group), id, node.label, options.links);
+          svg.setAttribute('role', 'group');
+        } else if (whole.length > cut.length) {
           group.prepend(svgElement('title', {}, node.label));
           group.setAttribute('tabindex', '0'); group.setAttribute('role', 'button'); group.setAttribute('aria-label', node.label); group.setAttribute('aria-expanded', 'false');
           let showing = false;

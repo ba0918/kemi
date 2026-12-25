@@ -79,6 +79,20 @@ export function saveConversationWidth(width) {
 }
 
 /**
+ * コードの面の幅（px）。会話パネルの幅とは別に覚える。覚えていなければ null。
+ * @returns {number | null}
+ */
+export function loadCodePanelWidth() {
+  const width = Number(localStorage.getItem("kemi-code-panel-width"));
+  return Number.isFinite(width) && width > 0 ? width : null;
+}
+
+/** @param {number} width */
+export function saveCodePanelWidth(width) {
+  localStorage.setItem("kemi-code-panel-width", String(Math.round(width)));
+}
+
+/**
  * 左のペイン（ファイルツリー、説明の目次、ページのツリー）の幅と、畳んでいるか。見方ごとに覚える
  * （表示の好み。R-SERVE）。幅を覚えていなければ null。
  * @param {string} view

@@ -7,6 +7,14 @@ import { bindActions } from "./actions.js";
 import { renderPartMarkdown } from './features/parts.js';
 import { checkSavedLines } from './features/code-lines.js';
 import {
+  closeCodePanel,
+  onCodePanelResizerKey,
+  openElementCode,
+  showCodeTab,
+  startCodePanelResize,
+  stepElement,
+} from "./features/code-panel.js";
+import {
   collapseAll,
   expandAll,
   expandSkip,
@@ -94,9 +102,9 @@ import { onTreeFocusIn, onTreeKey, renderTree } from "./views/tree.js";
 import { renderHeader, renderUpdateBadge } from "./views/header.js";
 import { closeModal, closeOverlay, keepFocusInModal, keyHelpBody, openNotice, runModalAction } from "./views/overlay.js";
 import { dom } from "./dom.js";
-import { currentEntry, displayWrap, state } from "./state.js";
+import { codePanelShown, conversationShown, currentEntry, displayWrap, state } from "./state.js";
 import { keyAction } from "./model.js";
-import { startExplanation, selectView, syncReviewView, openLatestExplanation, receiveExplanation, explanationChanged, explanationCodeChanged, showExplanationComment, followExplanationReference, openExplanationEditor } from './features/explanation.js';
+import { startExplanation, selectView, syncReviewView, openLatestExplanation, receiveExplanation, explanationChanged, explanationCodeChanged, showExplanationComment, followExplanationReference, openExplanationEditor, closeExplanationEditor } from './features/explanation.js';
 
 /**
  * @param {KeyboardEvent} event
@@ -120,7 +128,7 @@ function handleKey(event) {
       return;
     }
     // 狭い画面のシートは重ねた覆いなので閉じる。広い画面の会話パネルは列なので閉じない。
-    if (state.narrow && state.conversation.sheetOpen) {
+    if (state.narrow && conversationShown()) {
       closeConversation();
       return;
     }
@@ -130,6 +138,14 @@ function handleKey(event) {
     }
     if (state.editor) {
       closeEditor();
+      return;
+    }
+    // コメントの入力欄を先に閉じる。入力欄の中の Esc は入力欄が受けて、ここへは来ない。
+    if (closeExplanationEditor()) {
+      return;
+    }
+    if (codePanelShown()) {
+      closeCodePanel();
       return;
     }
   }
@@ -312,6 +328,12 @@ dom.btnComments.addEventListener("click", toggleConversation);
 dom.cvRail.addEventListener("click", openConversation);
 dom.cvClose.addEventListener("click", closeConversation);
 dom.cvResizer.addEventListener("pointerdown", startResize);
+dom.railCode.addEventListener("click", showCodeTab);
+dom.cpClose.addEventListener("click", closeCodePanel);
+dom.cpPrev.addEventListener("click", () => stepElement(-1));
+dom.cpNext.addEventListener("click", () => stepElement(1));
+dom.cpResizer.addEventListener("pointerdown", startCodePanelResize);
+dom.cpResizer.addEventListener("keydown", onCodePanelResizerKey);
 setupSidePane();
 dom.cvFilter.addEventListener("click", chooseFilter);
 dom.cvCompose.addEventListener("submit", submitMessage);
@@ -372,6 +394,7 @@ bindActions({
   liveView: (view, page) => live.setView(view, page),
   renderPartMarkdown,
   checkSavedLines,
+  openElementCode,
   addComment,
   closeThread,
   loadCommitGroups: () => void loadCommitGroups(),

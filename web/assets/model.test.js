@@ -19,6 +19,7 @@ import {
   clampSidePaneWidth,
   sidePaneDefaultWidth,
   sidePaneKeyWidth,
+  rightColumnKeyWidth,
   nextHighlightOverride,
   nextTheme,
   placeThreads,
@@ -1630,4 +1631,13 @@ test("the left arrow folds an open heading and otherwise moves to the parent hea
 
 test("other keys leave the tree alone", () => {
   assert.deepEqual(treeKeyMove("j", treeRows, 1), { type: "none" });
+});
+
+test("the right column widens with ArrowLeft, narrows with ArrowRight and jumps to its limits with Home and End", () => {
+  assert.equal(rightColumnKeyWidth("ArrowLeft", 420, 320, 960), 440);
+  assert.equal(rightColumnKeyWidth("ArrowRight", 420, 320, 960), 400);
+  assert.equal(rightColumnKeyWidth("ArrowRight", 330, 320, 960), 320);
+  assert.equal(rightColumnKeyWidth("Home", 420, 320, 960), 320);
+  assert.equal(rightColumnKeyWidth("End", 420, 320, 960), 960);
+  assert.equal(rightColumnKeyWidth("Enter", 420, 320, 960), null);
 });

@@ -6,6 +6,22 @@ import { sequenceDrawing } from '../../diagrams/explanation-sequence.js';
 import { flowDrawing } from '../../diagrams/explanation-flow.js';
 import { validateDrawing } from '../../diagrams/explanation-layout-validation.js';
 import { PanZoom } from '../../diagrams/pan-zoom.js';
+import { referencedElements, withElementMarks } from '../../element-references.js';
+import { colorMarks, linkElements } from './elements.js';
+
+/**
+ * 図の見出しの行の題。参照を持つ要素がある図は、題の後ろに `‹› opens code` の案内を添え、狭いときは題の下へ折り返す。
+ * @param {import('../../content-types.js').ContentPart & {title: string, role: string}} part
+ */
+export function diagramTitle(part) {
+  const metadata = textEl('header', 'part-metadata', `${part.title} · ${part.role}`);
+  if (referencedElements(part).length === 0) return metadata;
+  const title = el('div', 'part-diagram-title');
+  const hint = el('span', 'part-diagram-hint');
+  hint.append(textEl('span', 'diagram-mark', '‹›'), document.createTextNode(' opens code'));
+  title.append(metadata, hint);
+  return title;
+}
 
 /**
  * 図の見出しの行の右に置くコメントのボタン。説明のブロックの図にだけ置く。
@@ -21,13 +37,15 @@ export function diagramCommentButton(title, comment) {
 }
 
 /**
- * @param {import('../../diagrams/types.js').Sequence|import('../../diagrams/types.js').Flow} part @param {boolean} [modal]
- * @param {{comment?: (button: HTMLButtonElement) => void, close?: () => void}} [options] close は別表示を閉じる処理（別表示でだけ渡す）
+ * @param {import('../../content-types.js').IdentifiedSequence|import('../../diagrams/types.js').Flow} part @param {boolean} [modal]
+ * @param {{comment?: (button: HTMLButtonElement) => void, close?: () => void, links?: import('./elements.js').ElementLinks}} [options]
+ * close は別表示を閉じる処理（別表示でだけ渡す）。links は参照を持つ要素を押したときの受け手（インラインでだけ渡す。別表示の要素は押せない）
  */
 export function diagramViewport(part, modal = false, options = {}) {
   const host = el('section', modal ? 'part-diagram part-diagram-modal' : 'part-diagram');
   const head = el('div', 'part-diagram-head');
-  head.append(textEl('header', 'part-metadata', `${part.title} · ${part.role}`));
+  head.append(diagramTitle(part));
+  const marked = withElementMarks(part);
   const surface = el('div', 'part-diagram-surface');
   surface.tabIndex = 0; surface.setAttribute('role', 'group'); surface.setAttribute('aria-label', `${part.title} diagram controls`);
   const controls = el('div', 'part-diagram-controls');
@@ -120,8 +138,11 @@ export function diagramViewport(part, modal = false, options = {}) {
     svg.style.transform = '';
     try {
       const draw = drawing(svg, textMetrics(svg));
-      const result = part.type === 'flow' ? flowDrawing(part, draw, key => key.endsWith('start') ? 'Start' : 'End') : sequenceDrawing(part, draw);
-      validateDrawing(result); ready = true; surface.classList.remove('failed'); viewTools.hidden = false;
+      const result = marked.type === 'flow' ? flowDrawing(marked, draw, key => key.endsWith('start') ? 'Start' : 'End') : sequenceDrawing(marked, draw);
+      validateDrawing(result);
+      if (options.links && !modal) linkElements(svg, options.links);
+      else colorMarks(svg, part);
+      ready = true; surface.classList.remove('failed'); viewTools.hidden = false;
       surface.style.height = modal ? '65vh' : `min(${result.height}px, 22.5rem, 50vh)`;
       svg.style.transform = `translate(${zoom.view.x}px, ${zoom.view.y}px) scale(${zoom.view.k})`;
       if (fitted || modal) whole();

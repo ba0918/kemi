@@ -70,17 +70,19 @@ const checks = new WeakMap();
 export function lineReferenceView(reference, lines, options) {
   const host = el("section", options.className);
   const head = el("header", "line-reference-head");
+  // 見出しとパスと印は残りの幅で折り返し、操作のボタンは見出しの行の右に残す。
+  const where = el("span", "line-reference-where");
   if (options.title) {
-    head.append(textEl("span", "line-reference-title", options.title));
+    where.append(textEl("span", "line-reference-title", options.title));
   }
-  const where = textEl("code", "line-reference-path", lineLocation(reference));
   const mark = outdatedMark();
   mark.hidden = true;
+  where.append(textEl("code", "line-reference-path", lineLocation(reference)), mark);
   const open = button("btn line-reference-open");
   open.textContent = "Open in Code";
   open.setAttribute("aria-label", `Open in Code: ${lineLocation(reference)}`);
   open.addEventListener("click", () => actions.followExplanationReference(reference));
-  head.append(where, mark, open);
+  head.append(where, open);
   if (options.comment) {
     const comment = options.comment;
     const control = button("part-diagram-tool part-diagram-comment");

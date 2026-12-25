@@ -25,7 +25,7 @@ export function contentView(content) {
  * @typedef {{onMarkdown?: (host: HTMLElement) => void, onBlockComment?: (button: HTMLButtonElement) => void, lines?: import('../content-types.js').PartLines}} PartHooks
  * onMarkdown は Markdown の描画が終わった（失敗の表示を含む）後に呼ぶ。描画はサーバで行うので、
  * 見出しや選択の印はこの後でないと付けられない。onBlockComment を渡した図と抜粋にだけコメントのボタンを置く。
- * lines はそのパーツの保存した行（抜粋の行）。
+ * lines はそのパーツの保存した行（抜粋の行と、図の要素の参照の行）。
  */
 
 /**
@@ -52,13 +52,23 @@ export function partView(value, hooks = {}) {
   } else if (value.type === "excerpt") {
     host.append(excerptView(value, hooks.lines?.excerpt ?? [], hooks.onBlockComment));
   } else if (value.type === "sequence" || value.type === "flow") {
-    host.append(diagramViewport(value, false, { comment: hooks.onBlockComment }));
+    host.append(diagramViewport(value, false, { comment: hooks.onBlockComment, links: elementLinks(value, hooks) }));
   } else if (value.type === "diagram") {
-    host.append(gridView(value, { comment: hooks.onBlockComment }));
+    host.append(gridView(value, { comment: hooks.onBlockComment, links: elementLinks(value, hooks) }));
   } else {
     host.append(textEl("pre", "part-original", JSON.stringify(value, null, 2)));
   }
   return host;
+}
+
+/**
+ * 図の要素を押したときに、その要素のコードを面に出す受け手。
+ * @param {import('../content-types.js').ContentPart} part
+ * @param {PartHooks} hooks
+ * @returns {import('./diagrams/elements.js').ElementLinks}
+ */
+function elementLinks(part, hooks) {
+  return { part, open: (id, origin) => actions.openElementCode(part, hooks.lines ?? null, id, origin) };
 }
 
 /** @param {string} body */

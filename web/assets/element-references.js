@@ -1,0 +1,124 @@
+// @ts-check
+// 図の要素の参照（R-EXPLANATION-ELEMENT、R-EXPLANATION-CODE-PANEL）。参照を持つ要素の印と、
+// コードの面の Prev / Next の順。図の描き方（diagrams/）は変えず、描く前のパーツと描いた後の要素の対応だけを持つ。
+
+/** @typedef {import('./content-types.js').ReferencedElement} ReferencedElement */
+/** @typedef {import('./content-types.js').IdentifiedMessage} IdentifiedMessage */
+/** @typedef {import('./content-types.js').IdentifiedSequence} Sequence */
+/** @typedef {import('./diagrams/types.js').Flow} Flow */
+
+const SUPERSCRIPTS = ["", "", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸"];
+
+/** 参照を持つ要素のラベルの後ろに付ける印。2 個以上は上付きの数を添える（参照は 1 要素 8 個まで）。 */
+/** @param {number} count */
+export function elementMark(count) {
+  return count <= 1 ? "‹›" : `‹›${SUPERSCRIPTS[count] ?? count}`;
+}
+
+/** @param {import('./content-types.js').ContentPart} part */
+function elementReferences(part) {
+  return /** @type {import('./content-types.js').WithElementReferences} */ (part).element_references ?? {};
+}
+
+/**
+ * sequence の message を描く順（events の順。alt と loop の中を含む）に並べる。描いた SVG の
+ * message のラベルはこの順に並ぶ。
+ * @param {Sequence} part
+ * @returns {IdentifiedMessage[]}
+ */
+export function sequenceMessages(part) {
+  return part.events.flatMap((event) => {
+    if (event.type === "message") return [event];
+    if (event.type === "alt") return event.branches.flatMap((branch) => branch.messages);
+    return event.messages;
+  });
+}
+
+/**
+ * grid の node を source で定義した順に。同じ ID を定義し直したら、最初の位置のまま後のラベルにする（描画と同じ）。
+ * @param {string} source
+ * @returns {ReferencedElement[]}
+ */
+export function gridNodes(source) {
+  /** @type {Map<string, string>} */
+  const nodes = new Map();
+  for (const raw of source.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("|") || /^(\S+)\s*->\s*(\S+?)\s*(?::\s*(.*))?$/.test(line)) continue;
+    const node = line.match(/^(\S+)\s*=\s*(\?)?\s*(.*)$/);
+    if (node) nodes.set(node[1], node[3]);
+  }
+  return [...nodes].map(([id, label]) => ({ id, label }));
+}
+
+/**
+ * 参照を持つ要素を、図の中で書かれた順に。sequence は events、flow は nodes、grid は source の定義の順。
+ * sequence の要素の名前は「送り手 → 受け手: ラベル」。
+ * @param {import('./content-types.js').ContentPart} part
+ * @returns {ReferencedElement[]}
+ */
+export function referencedElements(part) {
+  const references = elementReferences(part);
+  /** @type {ReferencedElement[]} */
+  let elements = [];
+  if (part.type === "sequence") {
+    const names = new Map(part.participants.map((participant) => [participant.id, participant.label]));
+    elements = sequenceMessages(part).flatMap((message) =>
+      message.id === undefined
+        ? []
+        : [{ id: message.id, label: `${names.get(message.from) ?? message.from} → ${names.get(message.to) ?? message.to}: ${message.label}` }],
+    );
+  } else if (part.type === "flow") {
+    elements = part.nodes.map((node) => ({ id: node.id, label: node.label }));
+  } else if (part.type === "diagram") {
+    elements = gridNodes(part.source);
+  }
+  return elements.filter((element) => (references[element.id]?.length ?? 0) > 0);
+}
+
+/**
+ * 面の位置と前後の要素。端では、その向きの要素は null。
+ * @param {ReferencedElement[]} order
+ * @param {string} id
+ */
+export function elementStep(order, id) {
+  const index = order.findIndex((element) => element.id === id);
+  return {
+    position: index + 1,
+    total: order.length,
+    previous: index > 0 ? order[index - 1].id : null,
+    next: index >= 0 && index < order.length - 1 ? order[index + 1].id : null,
+  };
+}
+
+/**
+ * sequence と flow のパーツの写しで、参照を持つ要素のラベルの後ろに印を足したもの。印もラベルの一部として
+ * 描かせるので、配置と重なりの検査に印が含まれる。grid は描く view が印を足す。
+ * @template {import('./content-types.js').ContentPart} T
+ * @param {T} part
+ * @returns {T}
+ */
+export function withElementMarks(part) {
+  const references = elementReferences(part);
+  /** @param {string|undefined} id @param {string} label */
+  const marked = (id, label) => {
+    const count = id === undefined ? 0 : (references[id]?.length ?? 0);
+    return count > 0 ? `${label} ${elementMark(count)}` : label;
+  };
+  if (part.type === "flow") {
+    return { ...part, nodes: part.nodes.map((node) => ({ ...node, label: marked(node.id, node.label) })) };
+  }
+  if (part.type === "sequence") {
+    /** @param {IdentifiedMessage} message */
+    const mark = (message) => ({ ...message, label: marked(message.id, message.label) });
+    return {
+      ...part,
+      events: part.events.map((event) => {
+        if (event.type === "message") return mark(event);
+        if (event.type === "alt") return { ...event, branches: event.branches.map((branch) => ({ ...branch, messages: branch.messages.map(mark) })) };
+        return { ...event, messages: event.messages.map(mark) };
+      }),
+    };
+  }
+  return part;
+}

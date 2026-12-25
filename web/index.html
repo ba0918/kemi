@@ -47,6 +47,10 @@
     <link rel="modulepreload" href="assets/features/parts.js" />
     <link rel="modulepreload" href="assets/features/code-lines.js" />
     <link rel="modulepreload" href="assets/views/excerpt.js" />
+    <link rel="modulepreload" href="assets/features/code-panel.js" />
+    <link rel="modulepreload" href="assets/views/code-panel.js" />
+    <link rel="modulepreload" href="assets/views/diagrams/elements.js" />
+    <link rel="modulepreload" href="assets/element-references.js" />
     <link rel="modulepreload" href="assets/views/diagrams/viewport.js" />
     <link rel="modulepreload" href="assets/views/diagrams/grid.js" />
     <link rel="modulepreload" href="assets/diagrams/explanation-svg.js" />
@@ -254,6 +258,9 @@
             <span class="cv-rail-label">Conversation</span>
             <span class="cv-unread" id="cv-unread" hidden></span>
           </button>
+          <button class="cv-rail-tab" id="rail-code" type="button" aria-pressed="true" hidden>
+            <span class="cv-rail-label">Code</span>
+          </button>
           <button class="cv-rail-hand" id="rail-hand" type="button" title="Hand everything written since the last hand-over to the agent">
             <span class="cv-rail-label">Hand to agent</span><span class="hand-count" id="rail-hand-count"></span>
           </button>
@@ -299,6 +306,20 @@
           </button>
           <div class="hand-note" id="hand-note" hidden></div>
         </div>
+        <div class="cp-resizer" id="cp-resizer" role="separator" aria-orientation="vertical" aria-label="Code panel width" tabindex="0" title="Drag to resize"></div>
+        <section class="code-panel" id="code-panel" aria-label="Code for diagram element" hidden>
+          <header class="cp-head">
+            <div class="cp-title" id="cp-title" tabindex="-1"><small id="cp-from"></small><b id="cp-name"></b></div>
+            <button class="dialog-close cp-close" id="cp-close" type="button" title="Close (Esc)" aria-label="Close code"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+          </header>
+          <div class="cp-step">
+            <button class="btn" id="cp-prev" type="button">‹ Prev</button>
+            <span class="cp-pos" id="cp-pos" aria-live="polite"></span>
+            <button class="btn" id="cp-next" type="button">Next ›</button>
+            <span class="cp-hint">Esc to close</span>
+          </div>
+          <div class="cp-cards" id="cp-cards"></div>
+        </section>
       </aside>
     </div>
 
