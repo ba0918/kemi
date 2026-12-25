@@ -892,7 +892,7 @@ if (runs('--code-panel')) {
    * 別表示が閉じ、インラインの同じ要素を押したときと同じ面が開く。もう一度別表示を開き、Enter でも同じように開く。
    * @param {string} diagram 図の .part-diagram を読む式
    * @param {(id: string) => string} inline インラインの要素を読む式
-   * @param {{ids: string[], first: {id: string, state: object}, second: {id: string, name: string}, visible?: boolean}} expected
+   * @param {{ids: string[], first: {id: string, state: object, rows?: string[]}, second: {id: string, name: string}, visible?: boolean}} expected
    */
   const pressInSeparateView=async (diagram,inline,{ids,first,second,visible=true})=>{
     const view=await evaluate(`document.body.dataset.reviewView`);
@@ -921,6 +921,7 @@ if (runs('--code-panel')) {
     await browser('mouse','move',String(box.x),String(box.y));await browser('mouse','down');await browser('mouse','up');
     await opened('mouse');
     assert.deepEqual(await evaluate(panelState),first.state);
+    if (first.rows) assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#cp-cards .saved-line-text')).map(e=>e.textContent)`),first.rows);
     if (visible) assert.ok(await evaluate(`${inline(first.id)}.classList.contains('current')`));
     if (visible) assert.equal(await evaluate(inView(`${inline(first.id)}.closest('.part-diagram-surface')`)),true,'the diagram of the pressed element is visible beside the panel');
     await browser('press','Escape');await wait(`!${panelShown}`);
@@ -1200,7 +1201,7 @@ if (runs('--code-panel')) {
     await replyThread('explanation');
     // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
     await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],
-      first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']}},
+      first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},rows:['fn line_24() {}','fn line_25() {}']},
       second:{id:'done',name:'Server → Reader: Done'},visible:false});
     await wait(conversationShown);
     console.log('PASS: a press in the separate view of a reply diagram opens the panel with the reply\'s saved lines');
