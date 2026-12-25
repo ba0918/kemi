@@ -337,13 +337,55 @@ async function commentOnExplanation(block, body, revision, selection = null) {
   }
 }
 
+/** @typedef {{pressed: HTMLElement, list: HTMLElement | undefined, index: number, label: string | null}} PressedPlace */
+
+/**
+ * 押した `Open in Code` の場所。会話パネルの一覧とスレッドは移る途中で描き直されるので、そこでは何番目のボタンかも覚える。
+ * @param {HTMLElement | undefined} pressed
+ * @returns {PressedPlace | null}
+ */
+function pressedPlace(pressed) {
+  if (!pressed) {
+    return null;
+  }
+  const list = [dom.cvList, dom.cvThreadBody].find((container) => container.contains(pressed));
+  const index = list ? Array.from(list.querySelectorAll(".line-reference-open")).indexOf(pressed) : -1;
+  return { pressed, list, index, label: pressed.getAttribute("aria-label") };
+}
+
+/**
+ * 移った後、押したボタンが画面に残っていればそのまま、描き直されていれば描き直した同じボタンへフォーカスを置く。
+ * どちらも無ければ（隠れた本文、閉じた面やシート）`Back to explanation` へ、それが出ていなければいまの見方のタブへ移す。
+ * そのままではフォーカスが body に落ち、キーボードで続けられない。
+ * @param {PressedPlace | null} place
+ */
+function focusAfterMove(place) {
+  if (!place) {
+    return;
+  }
+  const shown = (/** @type {Element} */ element) => element.isConnected && element.getClientRects().length > 0;
+  if (shown(place.pressed)) {
+    return;
+  }
+  const redrawn = place.list?.querySelectorAll(".line-reference-open")[place.index];
+  if (redrawn instanceof HTMLElement && shown(redrawn) && redrawn.getAttribute("aria-label") === place.label) {
+    redrawn.focus({ preventScroll: true });
+    return;
+  }
+  const back = dom.explanationReturn.classList.contains("has-return") ? dom.explanationReturn : null;
+  const tab = dom.viewSwitch.querySelector(`[data-review-view="${state.view}"]`);
+  (back ?? (tab instanceof HTMLElement ? tab : null))?.focus({ preventScroll: true });
+}
+
 /**
  * 参照で Code の見方（Page 参照は Page の見方）へ移る。説明のブロックの参照と、抜粋・面の `Open in Code` が使う。
  * 読んでいる説明が無くても（会話パネルの返信から）移れる。`Back to explanation` は EXPLANATION の見方から
  * 移ったときだけ出す。
  * @param {any} reference
+ * @param {HTMLElement} [pressed] 押した `Open in Code`。移った後の画面に無ければ、フォーカスを移す
  */
-export async function followExplanationReference(reference) {
+export async function followExplanationReference(reference, pressed) {
+  const place = pressedPlace(pressed);
   const unavailable = (/** @type {string} */ reason) =>
     showOverlay("Reference unavailable for this display version", reason);
   // 狭い画面の会話パネルは画面いっぱいのシートなので、その中から移ったら閉じて移った先を見せる（R-NARROW）。
@@ -419,6 +461,7 @@ export async function followExplanationReference(reference) {
       await jumpToEntry(entry, { side: reference.side, line: reference.start_line });
     }
     revealMoved();
+    focusAfterMove(place);
   } catch (error) {
     unavailable(String(error));
   }

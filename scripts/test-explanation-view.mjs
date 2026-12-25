@@ -721,6 +721,8 @@ if (runs('--code-links')) {
     const readingTop=await evaluate(`document.querySelector('[aria-label="Explanation"][role="region"]').scrollTop`);
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:10–29 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_10() {}'))`);
+    // 押したボタンは隠れた本文の中にあるので、フォーカスは Back to explanation へ移る。
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Back to explanation'},'focus moves from the hidden excerpt button to Back to explanation');
     await browser('find','role','button','click','--name','Back to explanation');
     await wait(`document.body.dataset.reviewView==='explanation'`);
     await frames();
@@ -733,6 +735,8 @@ if (runs('--code-links')) {
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:3–4 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && document.querySelector('#conversation').dataset.open==='false'`);
     await wait(`(()=>{const row=Array.from(document.querySelectorAll('[data-kemi-row]')).find(e=>e.textContent.includes('fn changed_3() {}'));const box=row?.getBoundingClientRect();return !!box && box.top>=0 && box.bottom<=innerHeight && document.elementFromPoint(innerWidth/2,(box.top+box.bottom)/2)?.closest('[data-kemi-row]')===row})()`);
+    // 押したボタンは閉じたシートと一緒に隠れるので、フォーカスは Back to explanation へ移る。
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Back to explanation'},'at 390px focus moves from the closed sheet to Back to explanation');
     await browser('find','role','button','click','--name','Back to explanation');
     await wait(`document.body.dataset.reviewView==='explanation'`);
     await browser('set','viewport','1280','900');
@@ -807,6 +811,8 @@ if (runs('--code-links')) {
     await browser('find','role','button','click','--name','Open in Code: src/a.rs:6–7 (new)','--exact');
     await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_6() {}'))`);
     assert.equal(await evaluate(`document.querySelector('[aria-label="Back to explanation"]')?.checkVisibility() ?? false`),false);
+    // 押したボタンは Conversation の中に残るので、フォーカスはそのまま。
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Open in Code: src/a.rs:6–7 (new)'},'focus stays on the excerpt button in the Conversation');
     await browser('find','role','button','click','--name','‹ Conversation').catch(()=>{});
     await wait(`${rowsOf(live)}.length===6`);
     assert.equal(await evaluate(outdatedIn(live)),false);
@@ -1345,6 +1351,13 @@ if (runs('--code-panel')) {
     assert.equal(await evaluate(panelShown),true,'the Page tab reopens the panel opened in the Page view');
     assert.deepEqual(await evaluate(`({name:document.querySelector('#cp-name').textContent,pos:document.querySelector('#cp-pos').textContent})`),{name:livePanel.name,pos:livePanel.pos},'the reopened panel shows the same element and position');
     console.log('PASS: in --live the Code tab closes the panel opened in the Page view and the Page tab reopens it on the same element');
+    // 説明から移っていないので Back to explanation は出ない。面の Open in Code で Code の見方へ移ると、押したボタンは
+    // 閉じた面と一緒に隠れるので、フォーカスは移った先の見方のタブへ移る。
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:30–31 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_30() {}'))`);
+    assert.equal(await evaluate(`document.querySelector('#explanation-return').classList.contains('has-return')`),false,'no Back to explanation is shown');
+    assert.equal(await evaluate(`document.activeElement===document.querySelector('#review-views [data-review-view="code"]')`),true,'focus moves to the tab of the Code view');
+    console.log('PASS: in --live Open in Code in a panel opened in the Page view moves focus to the Code view tab when there is no Back to explanation');
   } finally {
     await close();
     if (running) await stopKemi(running);

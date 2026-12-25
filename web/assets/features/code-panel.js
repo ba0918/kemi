@@ -212,7 +212,8 @@ export function showCodeTab() {
 /**
  * 見方が変わった。面を開いた見方から離れたら、面を覚えて閉じる（右の列は × で閉じたときと同じになる）。
  * 戻る操作で面を覚えている見方へ戻ったら、同じ要素とタブで開き直す。要素が消えていれば開き直さない。
- * ほかの移り方（コメントしたブロックへ移る、最新の説明を開く、`--live` の見方の同期など）では開き直さず、その見方の面を忘れる。
+ * ほかの移り方（コメントしたブロックへ移る、最新の説明を開く、読者の切り替えに伴わない `--live` の見方の同期など）では
+ * 開き直さず、その見方の面を忘れる。
  * 読み位置とフォーカスは変えない（見方が戻す読み位置は、面を開いたままの列の幅で覚えたものなので、
  * 見方がそれを戻す前に呼ぶ）。
  * @param {"explanation" | "code" | "page"} view
@@ -226,16 +227,8 @@ export function followView(view, returning) {
     : null;
   const reopen = parked.viewChanged(open, view, returning);
   if (open && open.view !== view) {
-    const focused = dom.codePanel.contains(document.activeElement);
     origin = null;
     shut();
-    // 面の中のボタン（Open in Code）で移ると、押したボタンが面と一緒に隠れてフォーカスを失う。
-    // 戻る操作があればそこへ、無ければ移った先の見方のボタンへ移し、キーボードで続けられるようにする。
-    if (focused) {
-      const back = dom.explanationReturn.classList.contains("has-return") ? dom.explanationReturn : null;
-      const tab = dom.viewSwitch.querySelector(`[data-review-view="${view}"]`);
-      (back ?? (tab instanceof HTMLElement ? tab : null))?.focus({ preventScroll: true });
-    }
   }
   const found = reopen && findShownPart(candidates(), reopen);
   if (!reopen || !found) {

@@ -390,7 +390,7 @@ bindActions({
   explanationChanged,
   explanationCodeChanged,
   showExplanationComment: comment=>void showExplanationComment(comment),
-  followExplanationReference: reference=>void followExplanationReference(reference),
+  followExplanationReference: (reference,pressed)=>void followExplanationReference(reference,pressed),
   openExplanationEditor,
   liveView: (view, page) => live.setView(view, page),
   renderPartMarkdown,

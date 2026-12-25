@@ -31,7 +31,7 @@
  *   explanationChanged: () => void,
  *   explanationCodeChanged: () => void,
  *   showExplanationComment: (comment: any) => void,
- *   followExplanationReference: (reference: any) => void,
+ *   followExplanationReference: (reference: any, pressed?: HTMLElement) => void,
  *   openExplanationEditor: (request: EditorRequest) => void,
  *   liveView: (view: 'code'|'page', page?: string) => void,
  *   renderPartMarkdown: (body: string, host: HTMLElement) => Promise<void>,

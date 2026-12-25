@@ -120,7 +120,7 @@ export function lineReferenceView(reference, lines, options) {
   const open = button("btn line-reference-open");
   open.textContent = "Open in Code";
   open.setAttribute("aria-label", `Open in Code: ${lineLocation(reference)}`);
-  open.addEventListener("click", () => actions.followExplanationReference(reference));
+  open.addEventListener("click", () => actions.followExplanationReference(reference, open));
   head.append(where, open);
   if (options.comment) {
     const comment = options.comment;
