@@ -3,7 +3,7 @@
 // 要素ごとの <g> にまとめる。図の描き方は変えない。sequence の message は描いた順（events の順）で対応を取る。
 import { state } from '../../state.js';
 import { svgElement } from '../../diagrams/explanation-svg.js';
-import { referencedElements, sequenceMessages } from '../../element-references.js';
+import { MARK_JOINER, referencedElements, sequenceMessages } from '../../element-references.js';
 
 /** @typedef {import('../../content-types.js').ContentPart} ContentPart */
 
@@ -49,10 +49,11 @@ function wirePresses(surface) {
   });
 }
 
-const MARK = /\s(‹›[²³⁴⁵⁶⁷⁸]?)$/u;
+const MARK = new RegExp(`(\\s|${MARK_JOINER})?(‹›[²³⁴⁵⁶⁷⁸]?)$`, 'u');
 
 /**
- * ラベルの最後の行の印を、色を変える <tspan> に分ける。
+ * ラベルの最後の行の印を、色を変える <tspan> に分ける。印の前の単語つなぎは空白に戻す。
+ * 印が行の頭にあっても（前に空白が無くても）分ける。
  * @param {Element} text
  */
 function styleMark(text) {
@@ -60,8 +61,9 @@ function styleMark(text) {
   const content = last.textContent ?? '';
   const found = content.match(MARK);
   if (!found) return;
-  last.textContent = content.slice(0, content.length - found[1].length);
-  last.append(svgElement('tspan', { class: 'diagram-mark' }, found[1]));
+  const gap = found[1] === MARK_JOINER ? ' ' : (found[1] ?? '');
+  last.textContent = content.slice(0, content.length - found[0].length) + gap;
+  last.append(svgElement('tspan', { class: 'diagram-mark' }, found[2]));
 }
 
 /**

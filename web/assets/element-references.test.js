@@ -42,19 +42,19 @@ test('the mark is ‹› for one reference and adds a superscript count for two 
   assert.deepEqual([1,2,3,8].map(elementMark), ['‹›','‹›²','‹›³','‹›⁸']);
 });
 
-test('marks are added after the labels of referenced elements only and the input is unchanged', () => {
+test('marks are joined after the labels of referenced elements only, so wrapping never leaves a mark alone, and the input is unchanged', () => {
   /** @type {Part} */
   const flow = {type:'flow',title:'F',role:'example',nodes:[{id:'a',kind:'process',label:'A'},{id:'b',kind:'process',label:'B'}],edges:[],
     element_references:{a:[ref(1),ref(2)]}};
   const marked = withElementMarks(flow);
-  assert.deepEqual(marked.type === 'flow' && marked.nodes.map(n => n.label), ['A ‹›²','B']);
+  assert.deepEqual(marked.type === 'flow' && marked.nodes.map(n => n.label), ['A\u2060‹›²','B']);
   assert.equal(flow.nodes[0].label, 'A');
   /** @type {Part} */
   const sequence = {type:'sequence',title:'S',role:'example',participants:[{id:'q',label:'Q'}],
     events:[{type:'loop',condition:'c',messages:[{type:'message',id:'m',from:'q',to:'q',label:'self',kind:'call'},{type:'message',from:'q',to:'q',label:'plain',kind:'call'}]}],
     element_references:{m:[ref(1)]}};
   const markedSequence = withElementMarks(sequence);
-  assert.deepEqual(markedSequence.type === 'sequence' && markedSequence.events[0].type === 'loop' && markedSequence.events[0].messages.map(m => m.label), ['self ‹›','plain']);
+  assert.deepEqual(markedSequence.type === 'sequence' && markedSequence.events[0].type === 'loop' && markedSequence.events[0].messages.map(m => m.label), ['self\u2060‹›','plain']);
 });
 
 test('an_element_whose_id_is_an_inherited_object_name_has_references_only_when_they_are_given_for_it', () => {

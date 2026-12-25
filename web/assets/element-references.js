@@ -108,6 +108,12 @@ export function elementStep(order, id) {
 }
 
 /**
+ * ラベルと印の間に置く単語つなぎ（U+2060）。図の折り返しは空白で切るので、空白を置くと印だけが
+ * 次の行へ回ることがある。描いた後に、印の色を分けるときに空白に戻す。
+ */
+export const MARK_JOINER = "\u2060";
+
+/**
  * sequence と flow のパーツの写しで、参照を持つ要素のラベルの後ろに印を足したもの。印もラベルの一部として
  * 描かせるので、配置と重なりの検査に印が含まれる。grid は描く view が印を足す。
  * @template {import('./content-types.js').ContentPart} T
@@ -118,7 +124,7 @@ export function withElementMarks(part) {
   /** @param {string|undefined} id @param {string} label */
   const marked = (id, label) => {
     const count = id === undefined ? 0 : referencesOf(part, id).length;
-    return count > 0 ? `${label} ${elementMark(count)}` : label;
+    return count > 0 ? `${label}${MARK_JOINER}${elementMark(count)}` : label;
   };
   if (part.type === "flow") {
     return { ...part, nodes: part.nodes.map((node) => ({ ...node, label: marked(node.id, node.label) })) };
