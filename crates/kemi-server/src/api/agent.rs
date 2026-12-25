@@ -11,6 +11,7 @@
 //!   （`{"through": n}`）。保存した起きたことは、これを受けて初めて外す。
 //! - `POST /a/<token>/reply`: 返信と発言を書く。1 件でも誤りがあれば 1 件も書かない。
 
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -32,7 +33,9 @@ use serde_json::{Value, json};
 
 use super::ApiError;
 use super::channel::notify_agent_state;
-use super::json::{agent_event_json, page_comment_json, page_message_json};
+use super::json::{
+    agent_event_json, listed_comment_json, page_message_json, quote_lines_json, quote_place,
+};
 use crate::secret::same_secret;
 use crate::session::persist;
 use crate::{AppState, Event, Stop, SubmitState};
@@ -373,7 +376,7 @@ async fn reply_api(
         .collect::<Result<Vec<_>, ApiError>>()?;
     let post_lines = confirm_post_lines(&state, &writes).await?;
 
-    let (ids, threads, messages) = {
+    let (ids, threads, quotes, messages) = {
         let mut session = state.session.lock().expect("session poisoned");
         // submit は結果を組み立てるときにセッションのロックを取るので、ロックの中で確かめれば、
         // 書けた書き込みは必ず結果に入る。submit が先に始まっていれば、結果に入らないので書かない。
@@ -414,7 +417,10 @@ async fn reply_api(
                 page_message_json(&session.state.messages[index], &session.state.saved_lines)
             })
             .collect();
-        let threads: Vec<Value> = touched
+        // 同じブロックを引用するスレッドが何件あっても、引用の行は 1 つだけ作って持ち、各スレッドへは
+        // 送るときに足す（スレッドごとに写しを作ってから送ると、写しがスレッドの数だけ溜まる）。
+        let mut quotes: BTreeMap<(u64, String), Value> = BTreeMap::new();
+        let threads: Vec<(Value, Option<(u64, String)>)> = touched
             .iter()
             .filter_map(|id| {
                 session
@@ -423,7 +429,17 @@ async fn reply_api(
                     .iter()
                     .find(|comment| &comment.id == id)
             })
-            .map(|comment| page_comment_json(comment, &session.state.saved_lines))
+            .map(|comment| {
+                let lines = &session.state.saved_lines;
+                let place = quote_place(comment).map(|(revision, block_id)| {
+                    let place = (revision, block_id.to_string());
+                    quotes
+                        .entry(place.clone())
+                        .or_insert_with(|| quote_lines_json(lines, revision, block_id));
+                    place
+                });
+                (listed_comment_json(comment, lines), place)
+            })
             .collect();
         if let Err(error) = kemi_core::session::validate_additional(&session.state) {
             *session = previous;
@@ -444,10 +460,13 @@ async fn reply_api(
                 !messages.is_empty(),
                 &session.state.comments,
             );
-        (ids, threads, messages)
+        (ids, threads, quotes, messages)
     };
     persist(&state);
-    for thread in threads {
+    for (mut thread, place) in threads {
+        if let Some(place) = place {
+            thread["quote_lines"] = quotes.get(&place).cloned().unwrap_or(Value::Null);
+        }
         let _ = state.events.send(Event::Thread(thread));
     }
     for message in messages {

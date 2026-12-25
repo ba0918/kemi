@@ -135,15 +135,28 @@ pub(super) fn message_json(message: &Message) -> serde_json::Value {
 /// その行への表で、説明コメントの `quote_lines` はコメントの元の説明版のブロックの行。
 pub(super) fn page_comment_json(comment: &Comment, lines: &SavedLineStore) -> serde_json::Value {
     let mut value = listed_comment_json(comment, lines);
-    if let CommentTarget::Explanation(target) = &comment.target {
-        value["quote_lines"] = json!(
-            lines
-                .explanation
-                .get(&target.revision)
-                .and_then(|blocks| blocks.get(&target.block_id))
-        );
+    if let Some((revision, block_id)) = quote_place(comment) {
+        value["quote_lines"] = quote_lines_json(lines, revision, block_id);
     }
     value
+}
+
+/// 説明コメントの引用の場所（コメントの元の説明版とブロックの ID）。説明へのコメントでなければ None。
+pub(super) fn quote_place(comment: &Comment) -> Option<(u64, &str)> {
+    match &comment.target {
+        CommentTarget::Explanation(target) => Some((target.revision, &target.block_id)),
+        CommentTarget::File(_) | CommentTarget::Page(_) => None,
+    }
+}
+
+/// 引用の場所のブロックの保存した行。無ければ null。
+pub(super) fn quote_lines_json(lines: &SavedLineStore, revision: u64, block_id: &str) -> Value {
+    json!(
+        lines
+            .explanation
+            .get(&revision)
+            .and_then(|blocks| blocks.get(block_id))
+    )
 }
 
 /// レビューの一覧に載せるコメントの JSON。説明コメントの引用の行は、同じブロックへの
