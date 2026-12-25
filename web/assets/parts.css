@@ -114,4 +114,5 @@
 .cp-card { flex-shrink:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); }
 .cp-card .line-reference-head { background:var(--panel); border-bottom-color:var(--line); padding:7px 8px 7px 10px; gap:6px 8px; }
 .cp-card .line-reference-where { gap:4px 8px; }
+.cp-card .saved-lines { padding:0; }
 .cp-card .saved-line { grid-template-columns:3em 3em 1.4em max-content; }
