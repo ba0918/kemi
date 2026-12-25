@@ -113,6 +113,34 @@ export function elementStep(order, id) {
  */
 export const MARK_JOINER = "\u2060";
 
+const JOINED_MARK = new RegExp(`${MARK_JOINER}‹›[²³⁴⁵⁶⁷⁸]?$`, "u");
+
+/**
+ * 描いた行で印が切れていたり、行の頭に印だけが来ていたりすれば、印とその前のラベルの 1 文字を
+ * 最後の行に寄せる。図の折り返しは空白の無い行を文字の単位で切るので、単語つなぎを置いても印の
+ * 中や印の前で切れることがある。行の数は変えない（描いた高さと配置をそのまま使う）。
+ * @param {string[]} lines
+ * @returns {string[]}
+ */
+export function keepMarkWhole(lines) {
+  const chars = lines.map((line) => [...line]);
+  const found = chars.flat().join("").match(JOINED_MARK);
+  const last = chars[chars.length - 1];
+  if (!found || !last) return lines;
+  const markLength = [...found[0]].length;
+  if (last.length > markLength) return lines;
+  const tail = [];
+  let need = markLength + 1;
+  for (let i = chars.length - 1; i >= 0 && need > 0; i--) {
+    const taken = chars[i].slice(Math.max(0, chars[i].length - need));
+    chars[i] = chars[i].slice(0, chars[i].length - taken.length);
+    tail.unshift(...taken);
+    need -= taken.length;
+  }
+  chars[chars.length - 1] = tail;
+  return chars.map((line) => line.join(""));
+}
+
 /**
  * sequence と flow のパーツの写しで、参照を持つ要素のラベルの後ろに印を足したもの。印もラベルの一部として
  * 描かせるので、配置と重なりの検査に印が含まれる。grid は描く view が印を足す。

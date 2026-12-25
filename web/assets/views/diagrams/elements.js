@@ -3,7 +3,7 @@
 // 要素ごとの <g> にまとめる。図の描き方は変えない。sequence の message は描いた順（events の順）で対応を取る。
 import { state } from '../../state.js';
 import { svgElement } from '../../diagrams/explanation-svg.js';
-import { MARK_JOINER, referencedElements, sequenceMessages } from '../../element-references.js';
+import { MARK_JOINER, keepMarkWhole, referencedElements, sequenceMessages } from '../../element-references.js';
 
 /** @typedef {import('../../content-types.js').ContentPart} ContentPart */
 
@@ -52,11 +52,15 @@ function wirePresses(surface) {
 const MARK = new RegExp(`(\\s|${MARK_JOINER})?(‹›[²³⁴⁵⁶⁷⁸]?)$`, 'u');
 
 /**
- * ラベルの最後の行の印を、色を変える <tspan> に分ける。印の前の単語つなぎは空白に戻す。
+ * ラベルの最後の行の印を、色を変える <tspan> に分ける。折り返しで切れた印は先に最後の行へ寄せる。
+ * 印の前の単語つなぎは空白に戻す。
  * 印が行の頭にあっても（前に空白が無くても）分ける。
  * @param {Element} text
  */
 function styleMark(text) {
+  const spans = Array.from(text.children);
+  const whole = keepMarkWhole(spans.map((span) => span.textContent ?? ''));
+  spans.forEach((span, i) => { if (span.textContent !== whole[i]) span.textContent = whole[i]; });
   const last = text.lastElementChild ?? text;
   const content = last.textContent ?? '';
   const found = content.match(MARK);

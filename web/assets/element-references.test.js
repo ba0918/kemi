@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { referencedElements, elementStep, elementMark, withElementMarks } from './element-references.js';
+import { referencedElements, elementStep, elementMark, withElementMarks, keepMarkWhole } from './element-references.js';
 
 /** @typedef {import('./content-types.js').ContentPart & import('./content-types.js').WithElementReferences} Part */
 /** @returns {import('./content-types.js').LineReference} */
@@ -78,5 +78,21 @@ test('an_element_whose_id_is_an_inherited_object_name_has_references_only_when_t
     /** @type {Part} */
     const given = {type:'flow',title:'F',role:'example',nodes:[{id,kind:'process',label:'Node'}],edges:[],element_references:{[id]:[ref(1)]}};
     assert.deepEqual(referencedElements(given), [{id,label:'Node'}]);
+  }
+});
+
+test('drawn lines that cut the mark or leave it alone at a line head get the whole mark back after the last label character, keeping the line count', () => {
+  const j = '\u2060';
+  // 空白の無いラベルは文字の単位で折り返されるので、印の中や印の前でも切れる。
+  assert.deepEqual(keepMarkWhole([`処理を待つ${j}‹`, '›']), ['処理を待', `つ${j}‹›`]);
+  assert.deepEqual(keepMarkWhole([`dispatchQueue${j}‹›`, '²']), ['dispatchQueu', `e${j}‹›²`]);
+  assert.deepEqual(keepMarkWhole([`処理を待つ${j}`, '‹›³']), ['処理を待', `つ${j}‹›³`]);
+  assert.deepEqual(keepMarkWhole(['長い長い', `処理を待つ${j}‹`, '›']), ['長い長い', '処理を待', `つ${j}‹›`]);
+});
+
+test('drawn lines that already end with a label character and the whole mark, or carry no mark, are left as they are', () => {
+  const j = '\u2060';
+  for (const lines of [['take the ', `next job${j}‹›²`], [`ok${j}‹›`], ['plain', 'label'], ['a ‹› in the middle', 'end']]) {
+    assert.deepEqual(keepMarkWhole(lines), lines);
   }
 });
