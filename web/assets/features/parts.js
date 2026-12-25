@@ -105,9 +105,15 @@ function colorLines(path, lines, dark) {
     coloredLines.set(key, known);
     return known;
   }
-  // 断られた頼み（本文の上限を超えた行など）も無地として控える。控えから捨てると、描き直すたびに
-  // 同じ行を送り直し、毎回無地で終わる。
-  const result = highlightSavedLines(path, lines, dark).catch(() => ({ html: null }));
+  // 断られた頼み（本文の上限を超えた行など）は無地として控える。控えから捨てると、描き直すたびに
+  // 同じ行を送り直し、毎回無地で終わる。通信の失敗やサーバの失敗は捨てて、次に描くときに頼み直す。
+  /** @type {Promise<{html: string[] | null}>} */
+  const result = highlightSavedLines(path, lines, dark).catch((error) => {
+    const status = error?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) return { html: null };
+    if (coloredLines.get(key) === result) coloredLines.delete(key);
+    throw error;
+  });
   coloredLines.set(key, result);
   if (coloredLines.size > RENDERED_LIMIT) {
     const leastRecent = coloredLines.keys().next().value;
