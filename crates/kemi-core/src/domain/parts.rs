@@ -19,7 +19,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use super::reference::ExplanationReference;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -42,6 +46,12 @@ pub enum Part {
         source: String,
         title: String,
         role: Role,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "element_references"
+        )]
+        element_references: Option<ElementReferences>,
     },
     Sequence {
         title: String,
@@ -60,6 +70,12 @@ pub enum Part {
             deserialize_with = "present"
         )]
         canvas: Option<Canvas>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "element_references"
+        )]
+        element_references: Option<ElementReferences>,
     },
     Flow {
         title: String,
@@ -72,8 +88,27 @@ pub enum Part {
             deserialize_with = "present"
         )]
         canvas: Option<Canvas>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "element_references"
+        )]
+        element_references: Option<ElementReferences>,
+    },
+    Excerpt {
+        reference: ExplanationReference,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        title: Option<String>,
     },
 }
+
+/// 図の要素の ID から、その要素が指すコードの参照の列への表（R-EXPLANATION-ELEMENT）。
+/// キーの順は内容の違いにしないので、順を持たない表で持つ。
+pub type ElementReferences = BTreeMap<String, Vec<ExplanationReference>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -100,6 +135,12 @@ pub struct Participant {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SequenceEvent {
     Message {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        id: Option<String>,
         from: String,
         to: String,
         label: String,
@@ -150,6 +191,12 @@ pub enum MessageTag {
 pub struct Message {
     #[serde(rename = "type")]
     pub tag: MessageTag,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub id: Option<String>,
     pub from: String,
     pub to: String,
     pub label: String,
@@ -297,4 +344,35 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
+}
+
+/// 同じキーが 2 度現れる表を拒む。ほかの型が重複したフィールドを拒むのと揃える
+/// （既定の表の読み方は、後から来た値で黙って上書きする）。
+fn element_references<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ElementReferences>, D::Error> {
+    struct Unique;
+    impl<'de> serde::de::Visitor<'de> for Unique {
+        type Value = ElementReferences;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object from element ids to code references")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut table = ElementReferences::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if table.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!(
+                        "element_references.{key}: duplicate element id"
+                    )));
+                }
+                let value = map.next_value()?;
+                table.insert(key, value);
+            }
+            Ok(table)
+        }
+    }
+    deserializer.deserialize_map(Unique).map(Some)
 }

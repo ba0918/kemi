@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::parts::{Canvas, FlowKind, Message, Part, Point, SequenceEvent};
+use super::parts::{Canvas, ElementReferences, FlowKind, Message, Part, Point, SequenceEvent};
+use super::reference::ExplanationReference;
 
 /// 選択引用の occurrence の上限。ブラウザの Number で失わない整数の上限。
 pub const MAX_OCCURRENCE: u64 = 9_007_199_254_740_991;
@@ -32,6 +33,7 @@ pub enum PartRule {
     UnequalColumns,
     NotSelectable,
     Occurrence,
+    LineReference,
 }
 
 impl std::fmt::Display for PartError {
@@ -52,6 +54,10 @@ impl std::fmt::Display for PartError {
             PartRule::GridSyntax => write!(f, "unrecognized grid diagram line"),
             PartRule::UnequalColumns => write!(f, "grid rows must have equal column counts"),
             PartRule::NotSelectable => write!(f, "only text and code blocks accept a selection"),
+            PartRule::LineReference => write!(
+                f,
+                "must be a code reference with increasing positive start_line and end_line"
+            ),
             PartRule::Occurrence => write!(f, "must be an integer in 0..={}", MAX_OCCURRENCE),
         }
     }
@@ -130,17 +136,63 @@ fn message(
     text(&format!("{path}.label"), label, 1, 512, true)?;
     number(&format!("{path}.gap_after"), gap, 16, 512)
 }
-fn messages(path: &str, values: &[Message], ids: &HashSet<&str>) -> Checked {
+fn messages<'a>(
+    path: &str,
+    values: &'a [Message],
+    ids: &HashSet<&str>,
+    message_ids: &mut HashSet<&'a str>,
+) -> Checked {
     bound(path, values.len(), 1, 96)?;
     for (i, m) in values.iter().enumerate() {
-        message(
-            &format!("{path}[{i}]"),
-            &m.from,
-            &m.to,
-            &m.label,
-            m.gap_after,
-            ids,
-        )?;
+        let mpath = format!("{path}[{i}]");
+        message_id(&mpath, m.id.as_deref(), message_ids)?;
+        message(&mpath, &m.from, &m.to, &m.label, m.gap_after, ids)?;
+    }
+    Ok(())
+}
+/// message の任意の `id`。1 つの図の中で、枠の中の message を含めて一意。
+fn message_id<'a>(path: &str, value: Option<&'a str>, seen: &mut HashSet<&'a str>) -> Checked {
+    if let Some(value) = value {
+        let path = format!("{path}.id");
+        id(&path, value)?;
+        if !seen.insert(value) {
+            return Err(fail(&path, PartRule::Duplicate));
+        }
+    }
+    Ok(())
+}
+/// 行の範囲を持つ Code 参照（抜粋と図の要素の参照）。全ファイル参照と Page 参照は拒む。
+fn line_reference(path: &str, reference: &ExplanationReference) -> Checked {
+    match reference {
+        ExplanationReference::Code {
+            group_id,
+            path: target,
+            start_line: Some(start),
+            end_line: Some(end),
+            ..
+        } if *start > 0 && end >= start => {
+            text(&format!("{path}.group_id"), group_id, 1, 64, true)?;
+            text(&format!("{path}.path"), target, 1, 4096, true)
+        }
+        ExplanationReference::Code { .. } | ExplanationReference::Page { .. } => {
+            Err(fail(path, PartRule::LineReference))
+        }
+    }
+}
+fn element_references(
+    path: &str,
+    table: Option<&ElementReferences>,
+    ids: &HashSet<&str>,
+) -> Checked {
+    for (key, references) in table.into_iter().flatten() {
+        let kpath = format!("{path}.element_references.{key}");
+        if !ids.contains(key.as_str()) {
+            return Err(fail(&kpath, PartRule::Reference));
+        }
+        bound(&kpath, references.len(), 1, 8)?;
+        for (k, reference) in references.iter().enumerate() {
+            line_reference(&format!("{kpath}[{k}]"), reference)?;
+        }
     }
     Ok(())
 }
@@ -240,11 +292,20 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
         Part::Diagram {
             title,
             source,
+            element_references: table,
             role: _,
         } => {
             text(&format!("{path}.title"), title, 1, 120, true)?;
             text(&format!("{path}.source"), source, 1, 32_768, false)?;
-            grid(source, &format!("{path}.source"))
+            let nodes = grid(source, &format!("{path}.source"))?;
+            element_references(path, table.as_ref(), &nodes)
+        }
+        Part::Excerpt { reference, title } => {
+            line_reference(&format!("{path}.reference"), reference)?;
+            if let Some(title) = title {
+                text(&format!("{path}.title"), title, 1, 120, true)?;
+            }
+            Ok(())
         }
         Part::Sequence {
             title,
@@ -252,6 +313,7 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
             events,
             layout,
             canvas: area,
+            element_references: table,
             role: _,
         } => {
             text(&format!("{path}.title"), title, 1, 120, true)?;
@@ -289,16 +351,19 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
             }
             let mut count = 0;
             let mut frames = 0;
+            let mut message_ids = HashSet::new();
             for (i, event) in events.iter().enumerate() {
                 let epath = format!("{path}.events[{i}]");
                 match event {
                     SequenceEvent::Message {
+                        id: message_identifier,
                         from,
                         to,
                         label,
                         gap_after,
                         kind: _,
                     } => {
+                        message_id(&epath, message_identifier.as_deref(), &mut message_ids)?;
                         message(&epath, from, to, label, *gap_after, &ids)?;
                         count += 1;
                     }
@@ -310,7 +375,7 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
                         frames += 1;
                         count += values.len();
                         text(&format!("{epath}.condition"), condition, 1, 512, true)?;
-                        messages(&format!("{epath}.messages"), values, &ids)?;
+                        messages(&format!("{epath}.messages"), values, &ids, &mut message_ids)?;
                         number(&format!("{epath}.gap_after"), *gap_after, 16, 512)?;
                     }
                     SequenceEvent::Alt {
@@ -329,20 +394,27 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
                                 512,
                                 true,
                             )?;
-                            messages(&format!("{bpath}.messages"), &branch.messages, &ids)?;
+                            messages(
+                                &format!("{bpath}.messages"),
+                                &branch.messages,
+                                &ids,
+                                &mut message_ids,
+                            )?;
                             count += branch.messages.len();
                         }
                     }
                 }
             }
             bound(&format!("{path}.total messages"), count, 1, 96)?;
-            bound(&format!("{path}.frames"), frames, 0, 12)
+            bound(&format!("{path}.frames"), frames, 0, 12)?;
+            element_references(path, table.as_ref(), &message_ids)
         }
         Part::Flow {
             title,
             nodes,
             edges,
             canvas: area,
+            element_references: table,
             role: _,
         } => {
             text(&format!("{path}.title"), title, 1, 120, true)?;
@@ -385,7 +457,8 @@ pub fn validate_part(part: &Part, path: &str) -> Checked {
                     point(&format!("{epath}.label.position"), label.position.as_ref())?;
                 }
             }
-            bound(&format!("{path}.total via points"), count, 0, 768)
+            bound(&format!("{path}.total via points"), count, 0, 768)?;
+            element_references(path, table.as_ref(), &ids)
         }
     }
 }
@@ -421,7 +494,8 @@ fn grid_label(label: &str, path: &str) -> Checked {
     }
     text(path, label, 0, 512, false)
 }
-fn grid(source: &str, path: &str) -> Checked {
+/// grid の文法を確かめ、`source` で定義した node の ID を返す。
+fn grid<'a>(source: &'a str, path: &str) -> Result<HashSet<&'a str>, PartError> {
     let mut ids = HashSet::new();
     let mut references = Vec::new();
     let mut edges = 0;
@@ -486,7 +560,7 @@ fn grid(source: &str, path: &str) -> Checked {
     if references.iter().any(|r| !ids.contains(r)) {
         return Err(fail(path, PartRule::Reference));
     }
-    Ok(())
+    Ok(ids)
 }
 
 #[cfg(test)]
@@ -509,6 +583,148 @@ mod tests {
 
     fn part(value: Value) -> Part {
         serde_json::from_value(value).expect("the test part is valid")
+    }
+
+    /// 型と構造の検証の結果。型で読めなければ、その理由を誤りとして返す。
+    fn checked(value: Value) -> Result<(), String> {
+        let part: Part = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        super::validate_part(&part, "part").map_err(|e| e.to_string())
+    }
+
+    fn code_reference(start: Value, end: Value) -> Value {
+        json!({"type":"code","unit":null,"group_id":"worktree","path":"src/a.rs","side":"new","start_line":start,"end_line":end})
+    }
+
+    fn lines_reference() -> Value {
+        code_reference(json!(10), json!(12))
+    }
+
+    #[test]
+    fn excerpt_requires_a_code_reference_with_both_line_bounds() {
+        assert_eq!(
+            checked(json!({"type":"excerpt","reference":lines_reference()})),
+            Ok(())
+        );
+        assert_eq!(
+            checked(json!({"type":"excerpt","reference":lines_reference(),"title":"Update"})),
+            Ok(())
+        );
+        for (name, value) in [
+            (
+                "whole file",
+                json!({"type":"excerpt","reference":code_reference(json!(null), json!(null))}),
+            ),
+            (
+                "start only",
+                json!({"type":"excerpt","reference":code_reference(json!(1), json!(null))}),
+            ),
+            (
+                "decreasing",
+                json!({"type":"excerpt","reference":code_reference(json!(3), json!(2))}),
+            ),
+            (
+                "page",
+                json!({"type":"excerpt","reference":{"type":"page","url":"/"}}),
+            ),
+            (
+                "body",
+                json!({"type":"excerpt","reference":lines_reference(),"body":"let a = 1;"}),
+            ),
+            (
+                "blank title",
+                json!({"type":"excerpt","reference":lines_reference(),"title":" "}),
+            ),
+            (
+                "null title",
+                json!({"type":"excerpt","reference":lines_reference(),"title":null}),
+            ),
+            ("missing reference", json!({"type":"excerpt"})),
+        ] {
+            assert!(checked(value).is_err(), "{name}");
+        }
+    }
+
+    fn sequence(element_references: Value) -> Value {
+        json!({
+            "type": "sequence", "title": "T", "role": "example",
+            "participants": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+            "events": [
+                {"type": "message", "id": "call", "from": "a", "to": "b", "label": "call", "kind": "call"},
+                {"type": "loop", "condition": "c", "messages": [
+                    {"type": "message", "id": "again", "from": "b", "to": "a", "label": "again", "kind": "return"}
+                ]},
+                {"type": "alt", "branches": [
+                    {"condition": "x", "messages": [{"type": "message", "id": "yes", "from": "a", "to": "b", "label": "y", "kind": "call"}]},
+                    {"condition": "z", "messages": [{"type": "message", "from": "b", "to": "a", "label": "w", "kind": "return"}]}
+                ]}
+            ],
+            "element_references": element_references
+        })
+    }
+
+    fn flow(element_references: Value) -> Value {
+        json!({"type":"flow","title":"F","role":"example","nodes":[{"id":"start","kind":"start","label":"S"},{"id":"work","kind":"process","label":"W"}],"edges":[{"from":"start","to":"work"}],"element_references":element_references})
+    }
+
+    fn grid(element_references: Value) -> Value {
+        json!({"type":"diagram","title":"G","role":"example","source":"api = API\nstore = ? Store\n| api | store |\napi -> store : save","element_references":element_references})
+    }
+
+    #[test]
+    fn element_references_accept_ids_of_each_diagram_kind() {
+        let one = json!([lines_reference()]);
+        assert_eq!(
+            checked(sequence(
+                json!({"call": one, "again": one, "yes": [lines_reference(), lines_reference()]})
+            )),
+            Ok(())
+        );
+        assert_eq!(checked(flow(json!({"work": one}))), Ok(()));
+        assert_eq!(checked(grid(json!({"api": one, "store": one}))), Ok(()));
+        assert_eq!(checked(grid(json!({}))), Ok(()));
+    }
+
+    #[test]
+    fn element_references_refuse_unknown_ids_empty_lists_whole_file_and_page_references() {
+        let one = json!([lines_reference()]);
+        for (name, value) in [
+            ("unknown message", sequence(json!({"missing": one}))),
+            ("participant", sequence(json!({"a": one}))),
+            ("unknown node", flow(json!({"missing": one}))),
+            ("unknown grid node", grid(json!({"missing": one}))),
+            ("empty list", flow(json!({"work": []}))),
+            (
+                "whole file",
+                flow(json!({"work": [code_reference(json!(null), json!(null))]})),
+            ),
+            ("page", flow(json!({"work": [{"type":"page","url":"/"}]}))),
+            ("null", flow(json!(null))),
+        ] {
+            assert!(checked(value).is_err(), "{name}");
+        }
+        let duplicate = r#"{"type":"flow","title":"F","role":"example","nodes":[{"id":"work","kind":"process","label":"W"}],"edges":[],"element_references":{"work":[{"type":"code","unit":null,"group_id":"g","path":"a","side":"new","start_line":1,"end_line":1}],"work":[{"type":"code","unit":null,"group_id":"g","path":"a","side":"new","start_line":2,"end_line":2}]}}"#;
+        assert!(serde_json::from_str::<Part>(duplicate).is_err());
+        let error = checked(flow(json!({"missing": one}))).unwrap_err();
+        assert!(error.contains("element_references.missing"), "{error}");
+    }
+
+    #[test]
+    fn element_references_accept_eight_references_and_refuse_nine() {
+        let references = |count: usize| json!({"work": vec![lines_reference(); count]});
+        assert_eq!(checked(flow(references(8))), Ok(()));
+        let error = checked(flow(references(9))).unwrap_err();
+        assert!(error.contains("element_references.work"), "{error}");
+    }
+
+    #[test]
+    fn sequence_message_ids_are_unique_across_alt_and_loop_frames() {
+        assert_eq!(checked(sequence(json!({}))), Ok(()));
+        let mut value = sequence(json!({}));
+        value["events"][2]["branches"][1]["messages"][0]["id"] = json!("again");
+        assert!(checked(value).is_err());
+        let mut value = sequence(json!({}));
+        value["events"][0]["id"] = json!("1bad");
+        assert!(checked(value).is_err());
     }
 
     #[test]

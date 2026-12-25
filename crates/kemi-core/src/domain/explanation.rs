@@ -3,7 +3,9 @@ pub use super::json_size::canonical_size;
 use super::parts::Part;
 pub use super::parts_validation::MAX_OCCURRENCE;
 use super::parts_validation::{PartError, PartRule, bound, id, string_bytes, text, validate_part};
-use super::review::{ExplanationTarget, GroupBy};
+pub(crate) use super::reference::nullable;
+pub use super::reference::{ExplanationReference, ReferenceSide, ReferenceUnit};
+use super::review::ExplanationTarget;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -160,64 +162,6 @@ pub struct ExplanationBlock {
     pub references: Vec<ExplanationReference>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReferenceUnit {
-    File,
-    Commit,
-}
-
-impl From<ReferenceUnit> for GroupBy {
-    fn from(unit: ReferenceUnit) -> Self {
-        match unit {
-            ReferenceUnit::File => GroupBy::File,
-            ReferenceUnit::Commit => GroupBy::Commit,
-        }
-    }
-}
-
-impl From<GroupBy> for ReferenceUnit {
-    fn from(unit: GroupBy) -> Self {
-        match unit {
-            GroupBy::File => ReferenceUnit::File,
-            GroupBy::Commit => ReferenceUnit::Commit,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReferenceSide {
-    Old,
-    New,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ExplanationReference {
-    Code {
-        #[serde(deserialize_with = "nullable")]
-        unit: Option<ReferenceUnit>,
-        group_id: String,
-        path: String,
-        side: ReferenceSide,
-        #[serde(deserialize_with = "nullable")]
-        start_line: Option<u32>,
-        #[serde(deserialize_with = "nullable")]
-        end_line: Option<u32>,
-    },
-    Page {
-        url: String,
-    },
-}
-/// キーの省略は拒み、null は None として受ける（deserialize_with を付けた項目は、
-/// serde が省略を None で埋めない）。
-pub(crate) fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<T>, D::Error> {
-    Option::<T>::deserialize(d)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExplanationQuote {
@@ -348,7 +292,7 @@ pub fn validate_selection(
 ) -> Result<(), ExplanationError> {
     match part {
         Part::Text { .. } | Part::Code { .. } => {}
-        Part::Diagram { .. } | Part::Sequence { .. } | Part::Flow { .. } => {
+        Part::Diagram { .. } | Part::Sequence { .. } | Part::Flow { .. } | Part::Excerpt { .. } => {
             return Err(PartError {
                 path: "selection".into(),
                 rule: PartRule::NotSelectable,
@@ -892,6 +836,39 @@ mod tests {
         .unwrap();
         let error = super::validate_selection(&diagram, &selection("A", 0)).unwrap_err();
         assert!(error.to_string().contains("selection"));
+    }
+
+    #[test]
+    fn selection_is_refused_on_an_excerpt_block() {
+        let excerpt: super::Part = serde_json::from_value(serde_json::json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":"g","path":"a","side":"new","start_line":1,"end_line":2}})).unwrap();
+        let error = super::validate_selection(&excerpt, &selection("a", 0)).unwrap_err();
+        assert!(error.to_string().contains("selection"));
+    }
+
+    #[test]
+    fn changing_one_element_reference_makes_the_diagram_comment_outdated_and_key_order_does_not() {
+        let flow = |references: &str| {
+            let text = format!(
+                r#"{{"sections":[{{"id":"s","title":"T","blocks":[{{"id":"b","references":[],"part":{{"type":"flow","title":"f","role":"example","nodes":[{{"id":"a","kind":"process","label":"A"}},{{"id":"c","kind":"process","label":"C"}}],"edges":[],"element_references":{references}}}}}]}}]}}"#
+            );
+            serde_json::from_str::<super::ExplanationDocument>(&text).unwrap()
+        };
+        let reference = |line: u32| {
+            format!(
+                r#"[{{"type":"code","unit":null,"group_id":"g","path":"a","side":"new","start_line":{line},"end_line":{line}}}]"#
+            )
+        };
+        let original = flow(&format!(r#"{{"a":{},"c":{}}}"#, reference(1), reference(2)));
+        let block = &original.sections[0].blocks[0];
+        let reordered = flow(&format!(r#"{{"c":{},"a":{}}}"#, reference(2), reference(1)));
+        assert!(!super::block_outdated(block, &reordered.sections));
+        let changed = flow(&format!(r#"{{"a":{},"c":{}}}"#, reference(1), reference(3)));
+        assert!(super::block_outdated(block, &changed.sections));
+        let omitted: super::ExplanationDocument = serde_json::from_str(r#"{"sections":[{"id":"s","title":"T","blocks":[{"id":"b","references":[],"part":{"type":"flow","title":"f","role":"example","nodes":[{"id":"a","kind":"process","label":"A"},{"id":"c","kind":"process","label":"C"}],"edges":[]}}]}]}"#).unwrap();
+        assert!(super::block_outdated(
+            &flow("{}").sections[0].blocks[0],
+            &omitted.sections
+        ));
     }
 
     #[test]
