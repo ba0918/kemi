@@ -35,6 +35,7 @@
  *   openExplanationEditor: (request: EditorRequest) => void,
  *   liveView: (view: 'code'|'page', page?: string) => void,
  *   renderPartMarkdown: (body: string, host: HTMLElement) => Promise<void>,
+ *   colorSavedLines: (path: string, lines: import("./content-types.js").SavedLine[], host: HTMLElement) => Promise<void>,
  *   checkSavedLines: (reference: import("./content-types.js").LineReference, saved: import("./content-types.js").SavedLine[]) => Promise<import("./content-types.js").LineStatus>,
  *   openElementCode: (part: import("./content-types.js").ContentPart, lines: import("./content-types.js").PartLines | null, id: string, origin: Element) => void,
  *   closeThread: () => void,

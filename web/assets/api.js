@@ -163,6 +163,15 @@ export function renderPart(part, dark = false) {
   return postJson(`api/parts${dark ? '?dark=1' : ''}`, part);
 }
 
+/**
+ * 保存した行を表示のために色付けした、行ごとの HTML。色付けできなければ html は null。
+ * @param {string} path @param {import('./content-types.js').SavedLine[]} lines @param {boolean} [dark]
+ * @returns {Promise<{html: string[] | null}>}
+ */
+export function highlightSavedLines(path, lines, dark = false) {
+  return postJson(`api/highlight${dark ? '?dark=1' : ''}`, { path, lines });
+}
+
 /** @param {number|null} [revision] */
 export function getExplanation(revision = null) {
   return getJson(`api/explanation${revision === null ? '' : `?revision=${revision}`}`);

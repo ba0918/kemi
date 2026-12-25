@@ -15,9 +15,10 @@ export function lineLocation(reference) {
 
 const SIGNS = { unchanged: "", add: "+", delete: "−" };
 
-/** @param {SavedLine} line */
-function savedLineRow(line) {
+/** @param {SavedLine} line @param {number} index 保存した行の中の位置。色付けした HTML をこの位置から引く */
+function savedLineRow(line, index) {
   const row = el("div", `saved-line saved-line-${line.kind}`);
+  row.dataset.index = String(index);
   row.append(
     textEl("span", "saved-line-no", line.old_line === null ? "" : String(line.old_line)),
     textEl("span", "saved-line-no", line.new_line === null ? "" : String(line.new_line)),
@@ -33,20 +34,41 @@ function savedLineRow(line) {
  * @param {HTMLElement} host
  * @param {SavedLine[]} lines
  */
-function appendRows(host, lines) {
+function appendRows(host, lines, offset = 0) {
   const rows = document.createDocumentFragment();
-  for (const line of lines) {
-    rows.appendChild(savedLineRow(line));
-  }
+  lines.forEach((line, index) => rows.appendChild(savedLineRow(line, offset + index)));
   host.appendChild(rows);
+}
+
+/** 出している保存した行に付けた、色付けした行ごとの HTML。 */
+/** @type {WeakMap<Element, string[]>} */
+const savedColors = new WeakMap();
+
+/**
+ * 色付けした行ごとの HTML を、出ている行の本文に入れる。null なら無地に戻す。
+ * @param {HTMLElement} host `savedLinesView` が作った要素
+ * @param {string[] | null} html
+ */
+export function showSavedLineColors(host, html) {
+  if (html) savedColors.set(host, html);
+  else savedColors.delete(host);
+  for (const row of host.querySelectorAll(".saved-line")) {
+    const text = row.querySelector(".saved-line-text");
+    const colored = html?.[Number(/** @type {HTMLElement} */ (row).dataset.index)];
+    if (!text) continue;
+    if (typeof colored === "string") text.innerHTML = colored;
+    else text.textContent = text.textContent;
+  }
 }
 
 /**
  * 保存した行。fold なら 14 行を超えたとき途中を畳み、`Show N more lines` でその場で全部を出す。
+ * 行は出した後に、`path` の言語で色付けする。
  * @param {SavedLine[]} lines
  * @param {boolean} fold
+ * @param {string} path
  */
-export function savedLinesView(lines, fold) {
+export function savedLinesView(lines, fold, path) {
   const host = el("div", "saved-lines");
   const { head, hidden, tail } = fold ? foldSavedLines(lines) : { head: lines, hidden: 0, tail: [] };
   appendRows(host, head);
@@ -58,10 +80,12 @@ export function savedLinesView(lines, fold) {
     more.addEventListener("click", () => {
       host.replaceChildren();
       appendRows(host, lines);
+      showSavedLineColors(host, savedColors.get(host) ?? null);
     });
     host.append(more);
   }
-  appendRows(host, tail);
+  appendRows(host, tail, lines.length - tail.length);
+  void actions.colorSavedLines(path, lines, host);
   return host;
 }
 
@@ -112,7 +136,7 @@ export function lineReferenceView(reference, lines, options) {
   const unavailable = textEl("p", "line-reference-unavailable", "");
   unavailable.setAttribute("role", "status");
   unavailable.hidden = true;
-  host.append(head, unavailable, savedLinesView(lines, options.fold));
+  host.append(head, unavailable, savedLinesView(lines, options.fold, reference.path));
   let generation = 0;
   const check = () => {
     const current = ++generation;

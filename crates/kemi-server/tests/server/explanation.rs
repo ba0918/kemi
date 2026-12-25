@@ -1835,3 +1835,44 @@ async fn an_untracked_file_edited_on_disk_before_refresh_is_judged_by_the_bytes_
         );
     }
 }
+
+#[tokio::test]
+async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an_unknown_language()
+{
+    let server = TestServer::start().await;
+    let rows = json!([
+        {"kind":"unchanged","old_line":1,"new_line":1,"text":"let a = 0;"},
+        {"kind":"delete","old_line":2,"new_line":null,"text":"/* old comment"},
+        {"kind":"add","old_line":null,"new_line":2,"text":"let b = 1;"},
+        {"kind":"unchanged","old_line":3,"new_line":3,"text":"let c = 2; */"},
+    ]);
+    let colour = |path: &str| {
+        let server = &server;
+        let rows = rows.clone();
+        let path = path.to_string();
+        async move {
+            let response = server
+                .post("api/highlight", json!({"path": path, "lines": rows}))
+                .await;
+            assert_eq!(response.status(), 200);
+            response.json::<Value>().await.unwrap()
+        }
+    };
+    let coloured = colour("src/a.rs").await;
+    let html: Vec<&str> = coloured["html"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap())
+        .collect();
+    assert_eq!(html.len(), 4, "{coloured}");
+    // 消した行で始まるコメントは旧側の並びにだけあり、足した行と変わらない行は新側の並びで
+    // 色付けするので、コメントの外のコードになる。
+    assert!(html[1].contains("tok-comment"), "{}", html[1]);
+    assert!(!html[2].contains("tok-comment"), "{}", html[2]);
+    assert!(html[2].contains("style=\"color:"), "{}", html[2]);
+    assert!(!html[3].starts_with("<span class=\"tok-comment\""), "{}", html[3]);
+    assert!(html.iter().all(|line| !line.contains("<script")));
+    assert_eq!(colour("notes.unknownext").await["html"], Value::Null);
+    server.stop();
+}

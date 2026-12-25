@@ -4,7 +4,7 @@
 import { onHorizontalScroll, onCodeWheel, onHorizontalKey } from "./features/horizontal-scroll.js";
 import * as api from "./api.js";
 import { bindActions } from "./actions.js";
-import { renderPartMarkdown } from './features/parts.js';
+import { colorSavedLines, renderPartMarkdown } from './features/parts.js';
 import { checkSavedLines } from './features/code-lines.js';
 import {
   closeCodePanel,
@@ -393,6 +393,7 @@ bindActions({
   openExplanationEditor,
   liveView: (view, page) => live.setView(view, page),
   renderPartMarkdown,
+  colorSavedLines,
   checkSavedLines,
   openElementCode,
   addComment,

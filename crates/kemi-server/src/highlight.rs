@@ -12,6 +12,7 @@ use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 use kemi_core::domain::diff::Segment;
 
 use kemi_core::domain::content::within_auto_limit;
+use kemi_core::domain::saved_lines::{SavedLine, SavedLineKind};
 
 /// スタイル付きの断片。
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +61,48 @@ impl Highlighter {
                 .map(|ranges| render_line(ranges, &[]))
                 .collect(),
         )
+    }
+
+    /// 保存した行（R-EXPLANATION-LINES）を、表示のときに行ごとの HTML にする。旧側（消した行と
+    /// 変わらない行）と新側（足した行と変わらない行）を、Code の見方と同じくそれぞれの並びで
+    /// 色付けする。拡張子から構文が引けないか、行が自動でハイライトする上限を超えれば None（無地）。
+    pub fn highlight_saved(
+        &self,
+        path: &str,
+        lines: &[SavedLine],
+        dark: bool,
+    ) -> Option<Vec<String>> {
+        let extension = path.rsplit('.').next().unwrap_or("");
+        let syntax = self.syntaxes.find_syntax_by_extension(extension)?;
+        let side = |keep: SavedLineKind| {
+            let mut content = String::new();
+            for line in lines.iter().filter(|line| line.kind != keep) {
+                content.push_str(&line.text);
+                content.push('\n');
+            }
+            content
+        };
+        // 旧側は足した行を除いた並び、新側は消した行を除いた並び。
+        let (old, new) = (side(SavedLineKind::Add), side(SavedLineKind::Delete));
+        if !Self::capable(Some(&old), Some(&new)) {
+            return None;
+        }
+        let mut old = self.highlight_with(syntax, &old, dark).into_iter();
+        let mut new = self.highlight_with(syntax, &new, dark).into_iter();
+        lines
+            .iter()
+            .map(|line| {
+                let ranges = match line.kind {
+                    SavedLineKind::Delete => old.next(),
+                    SavedLineKind::Add => new.next(),
+                    SavedLineKind::Unchanged => {
+                        old.next();
+                        new.next()
+                    }
+                };
+                ranges.map(|ranges| render_line(&ranges, &[]))
+            })
+            .collect()
     }
 
     fn highlight_with(

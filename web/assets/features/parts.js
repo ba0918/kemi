@@ -1,6 +1,7 @@
 // @ts-check
-import { renderPart } from '../api.js';
+import { highlightSavedLines, renderPart } from '../api.js';
 import { markdownFailure, showMarkdown } from '../views/parts.js';
+import { showSavedLineColors } from '../views/excerpt.js';
 import { state } from '../state.js';
 
 /** @type {WeakMap<HTMLElement, string>} */
@@ -61,7 +62,68 @@ export async function renderPartMarkdown(body, host) {
   }
 }
 
+/** @typedef {import('../content-types.js').SavedLine} SavedLine */
+
+/** @type {WeakMap<HTMLElement, {path: string, lines: SavedLine[]}>} */
+const savedLineSources = new WeakMap();
+
+/**
+ * 明暗とパスと行ごとの、サーバが色付けした保存した行。抜粋は描き直すたびに作り直すので控える。
+ * 上限と捨て方は Markdown の控えと同じ。
+ * @type {Map<string, Promise<{html: string[] | null}>>}
+ */
+const coloredLines = new Map();
+
+/** @param {string} path @param {SavedLine[]} lines @param {boolean} dark */
+function colorLines(path, lines, dark) {
+  const key = JSON.stringify([dark, path, lines]);
+  const known = coloredLines.get(key);
+  if (known) {
+    coloredLines.delete(key);
+    coloredLines.set(key, known);
+    return known;
+  }
+  const result = highlightSavedLines(path, lines, dark);
+  coloredLines.set(key, result);
+  result.catch(() => {
+    if (coloredLines.get(key) === result) coloredLines.delete(key);
+  });
+  if (coloredLines.size > RENDERED_LIMIT) {
+    const leastRecent = coloredLines.keys().next().value;
+    if (leastRecent !== undefined) coloredLines.delete(leastRecent);
+  }
+  return result;
+}
+
+/** @param {string} path @param {SavedLine[]} lines */
+async function themedColors(path, lines) {
+  for (;;) {
+    const dark = state.dark;
+    const result = await colorLines(path, lines, dark);
+    if (dark === state.dark) return result;
+  }
+}
+
+/**
+ * 保存した行を、出すときに色付けする（保存した行は色付けせずに保存する）。色付けできないか、
+ * 頼めなければ無地のまま。
+ * @param {string} path @param {SavedLine[]} lines @param {HTMLElement} host
+ */
+export async function colorSavedLines(path, lines, host) {
+  savedLineSources.set(host, { path, lines });
+  try {
+    const result = await themedColors(path, lines);
+    showSavedLineColors(host, result.html);
+  } catch {
+    /* 色付けを頼めなければ、無地の行のまま読める。 */
+  }
+}
+
 export function refreshPartHighlights() {
+  for (const host of document.querySelectorAll('.saved-lines')) {
+    const source = savedLineSources.get(/** @type {HTMLElement} */ (host));
+    if (source) void colorSavedLines(source.path, source.lines, /** @type {HTMLElement} */ (host));
+  }
   for (const rendered of document.querySelectorAll('.part-markdown')) {
     const host = rendered.parentElement;
     const body = host ? markdownBodies.get(host) : undefined;

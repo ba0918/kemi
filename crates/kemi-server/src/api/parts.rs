@@ -42,3 +42,33 @@ pub(super) async fn render_part(
     .map_err(|error| ApiError::unprocessable(error.to_string()))?;
     Ok(Json(json!({"html": html})))
 }
+
+/// 色付けを頼む保存した行。パスの拡張子で構文を選ぶ。
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SavedLinesRequest {
+    path: String,
+    lines: Vec<kemi_core::domain::saved_lines::SavedLine>,
+}
+
+/// 保存した行の色付け（R-EXPLANATION-LINES）。保存した行は色付けせずに保存し、画面に出すときに
+/// ここで行ごとの HTML にする。色付けできなければ `html` は null で、画面は無地で出す。
+pub(super) async fn highlight_saved_lines(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ExpandQuery>,
+    body: String,
+) -> Result<Json<Value>, ApiError> {
+    let request: SavedLinesRequest =
+        serde_json::from_str(&body).map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let dark = query.dark.as_deref() == Some("1");
+    let rendering = state.clone();
+    let html = crate::preparation::compute(&state.preparation, move || {
+        rendering
+            .highlighter
+            .get_or_init(Highlighter::new)
+            .highlight_saved(&request.path, &request.lines, dark)
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(json!({"html": html})))
+}

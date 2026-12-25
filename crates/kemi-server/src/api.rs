@@ -70,6 +70,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/s/{token}/api/origin/{id}", get(origin))
         .route("/s/{token}/api/render/{id}", get(render_file))
         .route("/s/{token}/api/parts", post(parts::render_part))
+        .route(
+            "/s/{token}/api/highlight",
+            post(parts::highlight_saved_lines),
+        )
         .route("/s/{token}/api/lines/{id}", get(lines::current_lines))
         .route(
             "/s/{token}/api/explanation",
