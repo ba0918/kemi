@@ -12,10 +12,10 @@
 | mark-1280 | baseline vs sample | 0 / 1024000 | 0.00% | （違いなし） |
 | excerpt-1280 | baseline vs sample | 0 / 1024000 | 0.00% | （違いなし） |
 | outdated-1280 | baseline vs sample | 18940 / 1024000 | 1.85% | evidence/outdated-1280-baseline-vs-sample-diff.png |
-| panel-1280 | product vs baseline | 619217 / 966400 | 64.07% | evidence/panel-1280-diff.png |
-| panel-1000 | product vs baseline | 548257 / 755000 | 72.62% | evidence/panel-1000-diff.png |
-| dark-1280 | product vs baseline | 327794 / 966400 | 33.92% | evidence/dark-1280-diff.png |
-| panel-390 | product vs baseline | 202255 / 296010 | 68.33% | evidence/panel-390-diff.png |
-| mark-1280 | product vs baseline | 450518 / 966400 | 46.62% | evidence/mark-1280-diff.png |
-| excerpt-1280 | product vs baseline | 533029 / 966400 | 55.16% | evidence/excerpt-1280-diff.png |
-| outdated-1280 | product vs baseline | 669669 / 966400 | 69.30% | evidence/outdated-1280-diff.png |
+| panel-1280 | product vs baseline | 622571 / 966400 | 64.42% | evidence/panel-1280-diff.png |
+| panel-1000 | product vs baseline | 551145 / 755000 | 73.00% | evidence/panel-1000-diff.png |
+| dark-1280 | product vs baseline | 341264 / 966400 | 35.31% | evidence/dark-1280-diff.png |
+| panel-390 | product vs baseline | 202042 / 296010 | 68.26% | evidence/panel-390-diff.png |
+| mark-1280 | product vs baseline | 465045 / 966400 | 48.12% | evidence/mark-1280-diff.png |
+| excerpt-1280 | product vs baseline | 532225 / 966400 | 55.07% | evidence/excerpt-1280-diff.png |
+| outdated-1280 | product vs baseline | 673080 / 966400 | 69.65% | evidence/outdated-1280-diff.png |
