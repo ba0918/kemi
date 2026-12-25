@@ -671,8 +671,9 @@ if (runs('--code-links')) {
     assert.equal(await evaluate(`${outdatedIn(block('short'))} || ${outdatedIn(block('long'))}`),false);
     console.log('PASS: excerpts show the saved diff rows with the deleted lines first, and 20 rows fold to 12 with Show 8 more lines');
     // 抜粋の行は選べるが、選んでもコメントのボタンは出さない。コメントは見出しの行のボタンから、ブロック全体に付ける。
-    await selectText(`${block('short')}.querySelector('.saved-line-text').firstChild`,0,6);
-    assert.equal(await evaluate(`getSelection().toString()`),'fn lin');
+    // 行は言語の色付けで語ごとの要素に分かれるので、最初の文字のノードの中で選ぶ。
+    await selectText(`document.createTreeWalker(${block('short')}.querySelector('.saved-line-text'),NodeFilter.SHOW_TEXT).nextNode()`,0,2);
+    assert.equal(await evaluate(`getSelection().toString()`),'fn');
     assert.equal(await evaluate(`!!document.querySelector('.explanation-selection-comment')?.checkVisibility()`),false);
     await evaluate(`getSelection().removeAllRanges();true`);
     await browser('find','role','button','click','--name','Comment on Short excerpt','--exact');
