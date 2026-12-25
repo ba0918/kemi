@@ -8,6 +8,7 @@ import { collapseDefault, skipHidingLine } from "../model.js";
 import { expandSkip, onResize, showCollapsed } from "./display.js";
 import { applyReview, jumpToEntry, selectIndex } from "./files.js";
 import { updateComments } from "./comments.js";
+import { closeSheet } from "./conversation.js";
 import { renderHeader } from "../views/header.js";
 import { renderTree } from "../views/tree.js";
 import {
@@ -329,6 +330,12 @@ async function commentOnExplanation(block, body, revision, selection = null) {
 export async function followExplanationReference(reference) {
   const unavailable = (/** @type {string} */ reason) =>
     showOverlay("Reference unavailable for this display version", reason);
+  // 狭い画面の会話パネルは画面いっぱいのシートなので、その中から移ったら閉じて移った先を見せる（R-NARROW）。
+  const revealMoved = () => {
+    if (state.narrow && state.conversation.sheetOpen) {
+      closeSheet();
+    }
+  };
   const version = state.explanation.reading;
   const fromExplanation = state.view === "explanation" && Boolean(version);
   if (fromExplanation) {
@@ -349,6 +356,7 @@ export async function followExplanationReference(reference) {
       actions.liveView("page", reference.url);
       state.view = "page";
       showView();
+      revealMoved();
       return;
     }
     const review = reviewForUnit(reference.unit);
@@ -394,6 +402,7 @@ export async function followExplanationReference(reference) {
       }
       await jumpToEntry(entry, { side: reference.side, line: reference.start_line });
     }
+    revealMoved();
   } catch (error) {
     unavailable(String(error));
   }

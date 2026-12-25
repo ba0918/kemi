@@ -726,6 +726,17 @@ if (runs('--code-links')) {
     await frames();
     assert.equal(await evaluate(`document.querySelector('[aria-label="Explanation"][role="region"]').scrollTop`),readingTop);
     console.log('PASS: Open in Code moves to the line in the Code view and Back to explanation restores the reading position');
+    // 狭い画面では、会話パネルのシートの中の抜粋から移ると、シートを閉じて移った先の行を見せる。
+    await browser('set','viewport','390','900');
+    await evaluate(`${block('short')}.querySelector('.explanation-card').click();true`);
+    await wait(`document.querySelector('#conversation').dataset.open==='true' && ${rowsOf(`${thread}.querySelectorAll('.part-excerpt')[1]`)}.length===2`);
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:3–4 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && document.querySelector('#conversation').dataset.open==='false'`);
+    await wait(`(()=>{const row=Array.from(document.querySelectorAll('[data-kemi-row]')).find(e=>e.textContent.includes('fn changed_3() {}'));const box=row?.getBoundingClientRect();return !!box && box.top>=0 && box.bottom<=innerHeight && document.elementFromPoint(innerWidth/2,(box.top+box.bottom)/2)?.closest('[data-kemi-row]')===row})()`);
+    await browser('find','role','button','click','--name','Back to explanation');
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    await browser('set','viewport','1280','900');
+    console.log('PASS: at 390px Open in Code from an excerpt in the Conversation sheet closes the sheet and shows the line');
     // 版 1 の抜粋にコメントした後、コードを変えて同じ抜粋の版 2 を受け取る。本文は版 2 の行、引用は版 1 の行。
     const edited=changed.map((line,i)=>i===4?'fn edited_5() {}':line);
     await write(edited);
