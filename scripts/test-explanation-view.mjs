@@ -1077,6 +1077,23 @@ if (runs('--code-panel')) {
     await wait(`!!${replyLink('ask')}`);
     await replyThread('code');
     console.log('PASS: a diagram in a reply opens the same panel in the Explanation and Code views, and the Conversation tab returns to the same thread with its draft');
+    // スレッドの引用の図からも、コメントの元の説明版の保存した行で面を開く。
+    await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'seq',body:'Which code sends this?'});
+    await browser('reload');
+    await evaluate(`document.querySelector('#explanation-return').click();true`);
+    await wait(`!!${block('seq')}?.querySelector('.explanation-card')`);
+    await evaluate(`${block('seq')}.querySelector('.explanation-card').click();true`);
+    const quoteLink=`document.querySelector('#cv-thread [data-element-id="retry"]')`;
+    await wait(`!!${quoteLink}`);
+    await pressAt(quoteLink);
+    await wait(panelShown);
+    assert.equal((await evaluate(panelState)).name,'Reader → Server: Retry');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#cp-cards .saved-line-text')).map(e=>e.textContent)`),['fn line_6() {}','fn line_7() {}']);
+    await wait(`!!document.querySelector('#cp-cards .line-reference-open:not(:disabled)')`);
+    assert.equal(await evaluate(`!!document.querySelector('#cp-cards .t-outdated-mark:not([hidden])')`),false);
+    await browser('press','Escape');
+    await wait(conversationShown);
+    console.log('PASS: a diagram quoted in a thread opens the panel with the lines saved for the commented revision');
   } finally {
     await close();
     if (running) await stopKemi(running);
