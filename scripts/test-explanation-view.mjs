@@ -1262,6 +1262,11 @@ if (runs('--code-panel')) {
       await evaluate(`document.querySelector('#review-views [data-review-view="${view}"]').click();true`);
       await wait(`document.body.dataset.reviewView==='${view}'`);await frames();
     };
+    // 本文を最後までスクロールし、コメントしたブロックを枠の外へ出しておく。ブロックが見えるのは、移る操作がそこまでスクロールしたときだけ。
+    const scrollAway=async()=>{
+      await evaluate(`${scroller}.scrollTop=${scroller}.scrollHeight;true`);await frames();
+      assert.equal(await evaluate(commentedShown),false,'the commented block is out of the frame before going to it');
+    };
     const showCommentedBlock=async()=>{
       if (await evaluate(`innerWidth<720`)) { await evaluate(`document.querySelector('#btn-comments').click();true`);await wait(`document.querySelector('#conversation').dataset.open==='true'`); }
       if (!(await evaluate(`document.querySelector('#cv-thread').checkVisibility() && document.querySelector('#cv-thread').textContent.includes('Where is this handled?')`))) {
@@ -1277,6 +1282,7 @@ if (runs('--code-panel')) {
     if (!(await evaluate(sheetClosed))) { await evaluate(`document.querySelector('#cv-close').click();true`);await wait(sheetClosed); }
     await toView('explanation');
     await pressAt(link('seq','ask'));await wait(panelShown);
+    await scrollAway();
     // 狭い画面には端のタブが無く、Comments のボタンでシートを Conversation に替える。
     await evaluate(`document.querySelector('#btn-comments').click();true`);await wait(`${conversationShown} && !${panelShown}`);
     await toView('code');
@@ -1290,6 +1296,7 @@ if (runs('--code-panel')) {
     await frames();
     await toView('explanation');
     await pressAt(link('seq','ask'));await wait(panelShown);
+    await scrollAway();
     await toView('code');
     assert.equal(await evaluate(panelGone),true);
     await showCommentedBlock();
