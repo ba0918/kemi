@@ -102,10 +102,11 @@ whole-file reference both line bounds are null. A line reference has two 1-based
 integers with start ≤ end. When the entry's total lines are unknown (the usual case for git
 inputs), kemi reads only the pointed side of the pointed entry on receipt and checks the
 range there; context keeps `old_lines`/`new_lines` null afterwards. A range that ends past
-that side's last line is refused with `line range is outside this display version`, a binary
-or unread entry with `referenced content cannot be read`, and a line reference into the
-opposite commit grouping before its list is built with `reference list is not ready for this
-display version`. Diff statistics are not total line counts. Valid whole-file references to
+that side's last line is refused with `line range is outside this display version`, a line
+reference into a binary entry or an entry whose content kemi skipped with `line count is
+unknown for this display version`, a reference whose content fails to read with `referenced
+content cannot be read`, and a line reference into the opposite commit grouping before its
+list is built with `reference list is not ready for this display version`. Diff statistics are not total line counts. Valid whole-file references to
 the opposite commit grouping are accepted at startup before its full list is built.
 
 A Page reference is exactly `{"type":"page","url":"/products?x=1"}` with the live path/query,
