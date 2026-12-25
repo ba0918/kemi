@@ -114,6 +114,9 @@ pub struct RetainedVersions<'a> {
     pub events: &'a [u64],
     pub screens: &'a [u64],
     pub other_saved_bytes: usize,
+    /// 説明版ごとの保存した行の保存表現のバイト数。追加保存部分の合計にだけ数え、説明本文の
+    /// 履歴の合計には数えない（保存した行は説明の JSON 値の一部ではない）。版を外すと一緒に外れる。
+    pub saved_lines: &'a std::collections::BTreeMap<u64, usize>,
 }
 
 pub fn history_candidate(
@@ -128,9 +131,17 @@ pub fn history_candidate(
     let mut sizes: Vec<_> = candidate.iter().map(canonical_size).collect();
     loop {
         let bytes = sizes.iter().copied().fold(0usize, usize::saturating_add);
+        let lines = candidate
+            .iter()
+            .filter_map(|v| held.saved_lines.get(&v.revision))
+            .copied()
+            .fold(0usize, usize::saturating_add);
         if candidate.len() <= MAX_RETAINED_VERSIONS
             && bytes <= MAX_HISTORY_JSON_BYTES
-            && bytes.saturating_add(held.other_saved_bytes) <= MAX_ADDITIONAL_SAVED_JSON_BYTES
+            && bytes
+                .saturating_add(lines)
+                .saturating_add(held.other_saved_bytes)
+                <= MAX_ADDITIONAL_SAVED_JSON_BYTES
         {
             return Ok(candidate);
         }
@@ -540,6 +551,7 @@ mod tests {
             events: &[],
             screens: &[],
             other_saved_bytes: 8_388_608,
+            saved_lines: &Default::default(),
         };
         assert!(super::history_candidate(&versions, current.clone(), &held).is_ok());
         assert!(super::history_candidate(&versions, sized_version(17, 388_609), &held).is_err());
@@ -549,6 +561,30 @@ mod tests {
         };
         assert!(super::history_candidate(&versions, current, &held).is_err());
         assert_eq!(versions.len(), 16);
+    }
+
+    #[test]
+    fn saved_line_text_does_not_count_toward_the_canonical_json_size_or_the_history_total() {
+        let versions: Vec<_> = (1..=16).map(|r| sized_version(r, 500_000)).collect();
+        let current = sized_version(17, 388_608);
+        let protected: Vec<_> = (1..=16).collect();
+        let lines: std::collections::BTreeMap<u64, usize> =
+            (1..=16).map(|r| (r, 524_288)).collect();
+        let held = super::RetainedVersions {
+            comments: &protected,
+            events: &[],
+            screens: &[],
+            other_saved_bytes: 0,
+            saved_lines: &lines,
+        };
+        assert!(super::history_candidate(&versions, current.clone(), &held).is_ok());
+        let mut over = lines.clone();
+        *over.get_mut(&1).unwrap() += 1;
+        let held = super::RetainedVersions {
+            saved_lines: &over,
+            ..held
+        };
+        assert!(super::history_candidate(&versions, current, &held).is_err());
     }
 
     #[test]
@@ -652,6 +688,7 @@ mod tests {
             events: &[2],
             screens: &[3],
             other_saved_bytes: 0,
+            saved_lines: &Default::default(),
         };
         let candidate = super::history_candidate(&versions, next.clone(), &held).unwrap();
         assert_eq!(candidate.len(), 128);

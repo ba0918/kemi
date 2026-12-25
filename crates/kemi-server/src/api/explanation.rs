@@ -188,6 +188,7 @@ fn explanation_candidate(
             events: &events,
             screens: &screens,
             other_saved_bytes,
+            saved_lines: &Default::default(),
         },
     )
     .map_err(|error| ApiError::too_large(error.to_string()))?;
