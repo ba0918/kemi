@@ -706,12 +706,13 @@ if (runs('--code-links')) {
     // 指した範囲の前に行を足して取り込み直すと、行はそのままで Outdated が付く。元に戻して取り込み直すと消える。
     await write(['// inserted',...changed]);
     await updateCode();
-    await wait(`${outdatedIn(block('short'))} && ${outdatedIn(block('long'))}`);
+    await wait(`${outdatedIn(block('short'))} && ${outdatedIn(block('long'))} && ${outdatedIn(message)}`);
     assert.deepEqual(await evaluate(rowsOf(block('short'))),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn changed_3() {}','fn changed_4() {}','fn line_5() {}']);
+    assert.deepEqual(await evaluate(rowsOf(message)),['fn line_6() {}','fn line_7() {}']);
     await write(changed);
     await updateCode();
-    await wait(`!${outdatedIn(block('short'))} && !${outdatedIn(block('long'))}`);
-    console.log('PASS: after inserting a line before the range and updating, excerpts keep their saved rows with Outdated, and reverting removes it');
+    await wait(`!${outdatedIn(block('short'))} && !${outdatedIn(block('long'))} && !${outdatedIn(message)}`);
+    console.log('PASS: after inserting a line before the range and updating, explanation and message excerpts keep their saved rows with Outdated, and reverting removes it');
     // Open in Code は Code の見方のその行へ移り、Back to explanation で元の読み位置へ戻る。
     await evaluate(`${block('long')}.scrollIntoView({block:'start'});true`);
     await frames();
@@ -766,11 +767,34 @@ if (runs('--code-links')) {
     await browser('set','viewport','1280','900');await browser('open',running.url);
     await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
     const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const file=(await getJson(running.url,'api/review')).groups[0].files[0];
+    const question=await postJson(running.url,'api/comment',{op:'add',file_id:file.id,side:'new',body:'Live question'});
     await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
       {type:'message',parts:[{type:'text',body:'Live excerpt'},{type:'excerpt',title:'Live excerpt',reference:lineRef(2,5)}]},
+      {type:'reply',comment_id:question.id,parts:[{type:'text',body:'Live answer'},{type:'excerpt',title:'Live reply excerpt',reference:lineRef(6,7)}]},
     ]})});
     const live=`Array.from(document.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Live excerpt'))`;
+    const liveReply=`Array.from(document.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Live reply excerpt'))`;
+    // API で足したコメントは、読み込み直した画面の一覧に載る。
+    await browser('reload');
+    await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
     await evaluate(`document.querySelector('button[aria-label^="Conversation ("]').click();true`);
+    await wait(`${rowsOf(live)}.length===6`);
+    await wait(`Array.from(document.querySelectorAll('#cv-list .cv-last')).some(e=>e.textContent.includes('Live answer'))`);
+    await evaluate(`Array.from(document.querySelectorAll('#cv-list .cv-last')).find(e=>e.textContent.includes('Live answer')).click();true`);
+    await wait(`${rowsOf(liveReply)}.length===2`);
+    assert.equal(await evaluate(`${outdatedIn(liveReply)}`),false);
+    await write(['// inserted',...changed]);
+    await updateCode();
+    await wait(outdatedIn(liveReply));
+    await write(changed);
+    await updateCode();
+    await wait(`!${outdatedIn(liveReply)}`);
+    // 読んでいる説明の無い返信からも Open in Code で Code の見方へ移れる。説明から移っていないので戻る操作は出ない。
+    await browser('find','role','button','click','--name','Open in Code: src/a.rs:6–7 (new)','--exact');
+    await wait(`document.body.dataset.reviewView==='code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('fn line_6() {}'))`);
+    assert.equal(await evaluate(`document.querySelector('[aria-label="Back to explanation"]')?.checkVisibility() ?? false`),false);
+    await browser('find','role','button','click','--name','‹ Conversation').catch(()=>{});
     await wait(`${rowsOf(live)}.length===6`);
     assert.equal(await evaluate(outdatedIn(live)),false);
     await write(['// inserted',...changed]);
@@ -784,7 +808,7 @@ if (runs('--code-links')) {
     await updateCode();
     await wait(`${live}?.querySelector('.line-reference-unavailable:not([hidden])')?.textContent==='Reference unavailable for this display version · The requested lines are no longer present.'`);
     assert.equal(await evaluate(`${outdatedIn(live)} && ${live}.querySelector('.line-reference-open').disabled`),true);
-    console.log('PASS: --live messages show excerpts that become Outdated after an inserted line and clear after reverting; a range past the end gives the reason and disables Open in Code');
+    console.log('PASS: --live replies and messages show excerpts that become Outdated after an inserted line and clear after reverting; a reply excerpt opens Code without an explanation; a range past the end gives the reason and disables Open in Code');
   } finally {
     await close();
     if (running) await stopKemi(running);

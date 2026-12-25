@@ -338,7 +338,9 @@ export async function followExplanationReference(reference) {
         unavailable("Page is available only in a live review.");
         return;
       }
-      state.explanation.returnTo = fromExplanation;
+      if (fromExplanation) {
+        state.explanation.returnTo = true;
+      }
       actions.liveView("page", reference.url);
       state.view = "page";
       showView();
@@ -352,7 +354,10 @@ export async function followExplanationReference(reference) {
       return;
     }
     const entry = resolved.entry;
-    state.explanation.returnTo = fromExplanation;
+    // 会話パネルから移るときは、前に説明から移って残っている戻る操作を消さない。
+    if (fromExplanation) {
+      state.explanation.returnTo = true;
+    }
     if (review !== state.review) {
       applyReview(review, false);
     }
