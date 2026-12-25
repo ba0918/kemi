@@ -1871,7 +1871,11 @@ async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an
     assert!(html[1].contains("tok-comment"), "{}", html[1]);
     assert!(!html[2].contains("tok-comment"), "{}", html[2]);
     assert!(html[2].contains("style=\"color:"), "{}", html[2]);
-    assert!(!html[3].starts_with("<span class=\"tok-comment\""), "{}", html[3]);
+    assert!(
+        !html[3].starts_with("<span class=\"tok-comment\""),
+        "{}",
+        html[3]
+    );
     assert!(html.iter().all(|line| !line.contains("<script")));
     assert_eq!(colour("notes.unknownext").await["html"], Value::Null);
     server.stop();
