@@ -1836,6 +1836,50 @@ async fn an_untracked_file_edited_on_disk_before_refresh_is_judged_by_the_bytes_
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_excerpt_is_refused_when_the_side_it_does_not_point_at_turns_binary_on_disk_before_refresh()
+ {
+    let repo = TempRepo::new();
+    repo.write("c.txt", "1\n2\n3\n");
+    repo.commit("base");
+    repo.write("c.txt", "1\n2\nthree\n");
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = AgentServer::start_with(source).await;
+    let context = agent_context(&server).await;
+    let entry = context["references"]["code"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"] == "c.txt")
+        .unwrap()
+        .clone();
+    let part = json!({"type":"excerpt","reference":{"type":"code","unit":null,"group_id":entry["group_id"],"path":"c.txt","side":"old","start_line":1,"end_line":1}});
+    let comment = server.page.add_comment_with_body(1, "question").await;
+    std::fs::write(repo.path.join("c.txt"), b"\0\x01binary").unwrap();
+    let reason = "line count is unknown for this display version";
+    let (status, body) = explain_at(
+        &server,
+        0,
+        &context["diff_display_version"],
+        sections_with(vec![part.clone()], json!([])),
+    )
+    .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body.contains(&format!("blocks[0].part.reference: {reason}")),
+        "{body}"
+    );
+    let (status, body) = server
+        .reply(json!([{"type":"reply","comment_id":comment["id"],"parts":[part]}]))
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body.to_string()
+            .contains(&format!("parts[0].reference: {reason}")),
+        "{body}"
+    );
+}
+
 #[tokio::test]
 async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an_unknown_language()
 {

@@ -498,6 +498,40 @@ fn validate_saved_references(
             return Err(reference_failure(&path, ReferenceFailure::UnitShape));
         }
         check_code_target(&path, saved.reference, context)?;
+        check_other_side_lines(&path, saved.reference, context)?;
+    }
+    Ok(())
+}
+/// 保存した行は両側を対応付けた差分の行なので、指していない側も行として読めなければならない。
+fn check_other_side_lines(
+    path: &str,
+    reference: &ExplanationReference,
+    context: &ReferenceContext<'_>,
+) -> Result<(), ExplanationError> {
+    let ExplanationReference::Code {
+        unit,
+        group_id,
+        path: target,
+        side,
+        end_line: Some(_),
+        ..
+    } = reference
+    else {
+        return Ok(());
+    };
+    let Some(entry) = context
+        .code
+        .iter()
+        .find(|e| e.unit == *unit && e.group_id == *group_id && e.path == *target)
+    else {
+        return Ok(());
+    };
+    let (present, lines) = match side {
+        ReferenceSide::Old => (entry.new_present, entry.new_lines),
+        ReferenceSide::New => (entry.old_present, entry.old_lines),
+    };
+    if present && lines.is_none() {
+        return Err(reference_failure(path, ReferenceFailure::LinesUnknown));
     }
     Ok(())
 }
