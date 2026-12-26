@@ -1889,6 +1889,7 @@ async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an
         {"kind":"delete","old_line":2,"new_line":null,"text":"/* old comment"},
         {"kind":"add","old_line":null,"new_line":2,"text":"let b = 1;"},
         {"kind":"unchanged","old_line":3,"new_line":3,"text":"let c = 2; */"},
+        {"kind":"unchanged","old_line":4,"new_line":4,"text":"let s = \"<script>\";"},
     ]);
     let colour = |path: &str| {
         let server = &server;
@@ -1909,7 +1910,7 @@ async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an
         .iter()
         .map(|line| line.as_str().unwrap())
         .collect();
-    assert_eq!(html.len(), 4, "{coloured}");
+    assert_eq!(html.len(), 5, "{coloured}");
     // 消した行で始まるコメントは旧側の並びにだけあり、足した行と変わらない行は新側の並びで
     // 色付けするので、コメントの外のコードになる。
     assert!(html[1].contains("tok-comment"), "{}", html[1]);
@@ -1920,7 +1921,11 @@ async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an
         "{}",
         html[3]
     );
-    assert!(html.iter().all(|line| !line.contains("<script")));
+    assert!(
+        html.iter().all(|line| !line.contains("<script")),
+        "{coloured}"
+    );
+    assert!(html[4].contains("&lt;script&gt;"), "{}", html[4]);
     assert_eq!(colour("notes.unknownext").await["html"], Value::Null);
     server.stop();
 }
