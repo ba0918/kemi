@@ -48,12 +48,7 @@ pub(super) fn parse_diff_tree(bytes: &[u8]) -> Vec<(String, Vec<NameStatus>, Vec
                 .next()
                 .and_then(|field| field.first().copied())
                 .unwrap_or(b'M');
-            // 知らない状態の記録もパスを 1 つ持つので、変更として読んでパスを取り込む。
-            let letter = match letter {
-                b'R' | b'C' | b'A' | b'D' | b'M' | b'T' => letter,
-                _ => b'M',
-            };
-            let (record, consumed) = name_status_record(letter, &tokens, index);
+            let (record, consumed) = name_status_record(known_letter(letter), &tokens, index);
             if let (Some(record), Some((_, names, _))) = (record, commits.last_mut()) {
                 names.push(record);
             }
@@ -153,11 +148,20 @@ pub(super) fn parse_name_status(bytes: &[u8]) -> Vec<NameStatus> {
             index += 1;
             continue;
         }
-        let (record, consumed) = name_status_record(token[0], &tokens, index);
+        let (record, consumed) = name_status_record(known_letter(token[0]), &tokens, index);
         entries.extend(record);
         index += consumed;
     }
     entries
+}
+
+/// 知らない状態の記録（未マージの `U` など）もパスを 1 つ持つので、変更として読んで
+/// パスを取り込む。読み飛ばすと、そのパスを次の記録の状態として読んでしまう。
+fn known_letter(letter: u8) -> u8 {
+    match letter {
+        b'R' | b'C' | b'A' | b'D' | b'M' | b'T' => letter,
+        _ => b'M',
+    }
 }
 
 /// 状態の文字 `letter` を持つ記録（`tokens[index]`）に続くパスを読む。改名とコピーは
@@ -216,4 +220,26 @@ pub(crate) fn split_z(bytes: &[u8]) -> Vec<&[u8]> {
         .split(|byte| *byte == 0)
         .filter(|token| !token.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_status_reads_an_unknown_letter_with_its_path_as_a_modification() {
+        let entries = parse_name_status(b"U\0Makefile\0M\0src/a.rs\0");
+
+        let read: Vec<(PathBuf, Option<PathBuf>, Status)> = entries
+            .into_iter()
+            .map(|entry| (entry.path, entry.old_path, entry.status))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (PathBuf::from("Makefile"), None, Status::Modify),
+                (PathBuf::from("src/a.rs"), None, Status::Modify),
+            ]
+        );
+    }
 }
