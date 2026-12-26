@@ -204,18 +204,37 @@ export async function setResolved(comment, resolved) {
   }
 }
 
+/** 発言を送っている間か。送り終えるまで、次の発言は送らない。 */
+let posting = false;
+
 /**
- * レビュー全体への発言を書く。
+ * レビュー全体への発言を書く。送っている間は送るボタンを押せなくし、もう一度送らない。欄は、書けた後も送った
+ * 本文のままのときだけ消す（送っている間に書き足した文字を残す）。
  * @param {string} body
  */
 export async function postMessage(body) {
+  if (posting) {
+    return;
+  }
+  posting = true;
+  const send = dom.cvCompose.querySelector('button[type="submit"]');
+  if (send instanceof HTMLButtonElement) {
+    send.disabled = true;
+  }
   try {
     const message = await api.postMessage(body);
-    dom.cvMessage.value = "";
+    if (dom.cvMessage.value === body) {
+      dom.cvMessage.value = "";
+    }
     applyMessage(message);
     renderConversation({ toEnd: true });
   } catch (error) {
     showOverlay("could not post the message", String(error));
+  } finally {
+    posting = false;
+    if (send instanceof HTMLButtonElement) {
+      send.disabled = false;
+    }
   }
 }
 

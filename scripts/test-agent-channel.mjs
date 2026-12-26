@@ -829,8 +829,8 @@ try {
   await close();
 }
 
-// (18) 返信を送っている間（POST の応答を止める）にもう一度送っても、送るのは 1 回だけ。送っている間に書き足した文字は、
-// 応答の後も返信の欄に残る（説明へのコメントの入力欄と同じ）。
+// (18) 返信と発言を送っている間（POST の応答を止める）にもう一度送っても、送るのは 1 回だけ。送っている間に書き足した
+// 文字は、応答の後も欄に残る（説明へのコメントの入力欄と同じ）。
 const sendFixture = await makeFixture();
 const sendState = await temporaryDirectory('kemi-agent-send-state-');
 const sendKemi = await startKemi(sendFixture, sendState);
@@ -862,6 +862,15 @@ try {
   const replied = (await getJson(sendKemi.url, 'api/review')).comments[0].replies.filter((reply) => reply.body === 'sent once').length;
   assert.deepEqual({ held: replies, replied, field: await evaluate(`document.querySelector('#cv-reply-text').value`) }, { held: 1, replied: 1, field: 'sent once and more' }, 'one reply is sent and the text typed while sending stays');
   console.log('PASS 返信を送っている間にもう一度送っても 1 回だけ送り、送っている間に書き足した文字は欄に残る');
+  // 全体への発言の欄も同じ。
+  await browser('click', '#cv-thread-head .cv-back');
+  await waitFor(`!document.querySelector('#cv-list').hidden`);
+  const messages = await sendTwiceAndAdd('#cv-message', 'said once', 'said once and more');
+  await waitFor(`Array.from(document.querySelectorAll('#cv-items .cv-msg')).some(m => m.textContent.includes('said once'))`);
+  await new Promise((done) => setTimeout(done, 200));
+  const said = (await getJson(sendKemi.url, 'api/review')).messages.filter((message) => message.body === 'said once').length;
+  assert.deepEqual({ held: messages, said, field: await evaluate(`document.querySelector('#cv-message').value`) }, { held: 1, said: 1, field: 'said once and more' }, 'one message is sent and the text typed while sending stays');
+  console.log('PASS 発言を送っている間にもう一度送っても 1 回だけ送り、送っている間に書き足した文字は欄に残る');
 } finally {
   await stopKemi(sendKemi, 'SIGTERM');
   await close();
