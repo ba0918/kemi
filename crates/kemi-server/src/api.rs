@@ -427,48 +427,54 @@ async fn review(
     if query.refresh.as_deref() == Some("1") {
         units::refresh(&state).await.map_err(ApiError::internal)?;
     }
-    let (mut body, page_comment_saved, code_error) = {
-        let review = state.review.read().expect("review lock poisoned");
-        let (shown, meta) = review.meta(unit).map_err(|reason| match reason {
-            Unavailable::NoSuchUnit => ApiError::not_found("no such unit"),
-            Unavailable::NotReady => ApiError::conflict("that unit is not ready yet"),
-        })?;
-        let session = state.session.lock().expect("session poisoned");
-        let mut body = review_json(&meta, &session, state.sources.current().as_ref());
-        body["unit"] = json!(shown.map(GroupBy::as_str));
-        body["units"] = review.units_json();
-        body["diff_display_version"] = if review.code_error.is_some() {
-            Value::Null
-        } else {
-            json!(session.state.display.as_ref().map(|d| &d.current))
+    // 一覧とセッションのロックは再取得や説明の更新が保存の間ずっと持つので、待つのはワーカーの
+    // 外で行う。
+    crate::session::blocking(move || {
+        let (mut body, page_comment_saved, code_error) = {
+            let review = state.review.read().expect("review lock poisoned");
+            let (shown, meta) = review.meta(unit).map_err(|reason| match reason {
+                Unavailable::NoSuchUnit => ApiError::not_found("no such unit"),
+                Unavailable::NotReady => ApiError::conflict("that unit is not ready yet"),
+            })?;
+            let session = state.session.lock().expect("session poisoned");
+            let mut body = review_json(&meta, &session, state.sources.current().as_ref());
+            body["unit"] = json!(shown.map(GroupBy::as_str));
+            body["units"] = review.units_json();
+            body["diff_display_version"] = if review.code_error.is_some() {
+                Value::Null
+            } else {
+                json!(session.state.display.as_ref().map(|d| &d.current))
+            };
+            body["code_unavailable"] = json!(review.code_error);
+            body["explanation"] = current_explanation_json(
+                session.state.explanation.as_ref(),
+                &session.state.saved_lines,
+            );
+            (
+                body,
+                session.state.page_comment_saved,
+                review.code_error.clone(),
+            )
         };
-        body["code_unavailable"] = json!(review.code_error);
-        body["explanation"] = current_explanation_json(
-            session.state.explanation.as_ref(),
-            &session.state.saved_lines,
-        );
-        (
-            body,
-            session.state.page_comment_saved,
-            review.code_error.clone(),
-        )
-    };
-    body["agent"] = agent_json(&state);
-    body["live"] = state.live.as_ref().map_or(Value::Null, |live| live.json());
-    // ページへのコメントの始め方の案内を出すかは、画面がこれで決める（live.md の R-PAGE-COMMENT）。
-    if let Some(live) = body["live"].as_object_mut() {
-        if let Some(reason) = code_error {
-            live.insert("code".into(), json!(false));
-            live.insert("code_unavailable".into(), json!(reason));
+        body["agent"] = agent_json(&state);
+        body["live"] = state.live.as_ref().map_or(Value::Null, |live| live.json());
+        // ページへのコメントの始め方の案内を出すかは、画面がこれで決める（live.md の R-PAGE-COMMENT）。
+        if let Some(live) = body["live"].as_object_mut() {
+            if let Some(reason) = code_error {
+                live.insert("code".into(), json!(false));
+                live.insert("code_unavailable".into(), json!(reason));
+            }
+            live.insert("page_comment_saved".to_string(), json!(page_comment_saved));
         }
-        live.insert("page_comment_saved".to_string(), json!(page_comment_saved));
-    }
-    // 起動時の単位を返した後に、もう片方を裏で作り始める（R-UNIT, R-SERVE）。
-    units::start_if_waiting(&state);
-    // 応答を返した後に、写しの凍結を裏で始める（R-SESSION）。
-    units::start_initial_if_waiting(&state);
-    crate::freeze::start_if_ready(&state);
-    Ok(Json(body))
+        // 起動時の単位を返した後に、もう片方を裏で作り始める（R-UNIT, R-SERVE）。
+        units::start_if_waiting(&state);
+        // 応答を返した後に、写しの凍結を裏で始める（R-SESSION）。
+        units::start_initial_if_waiting(&state);
+        crate::freeze::start_if_ready(&state);
+        Ok(Json(body))
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 pub(super) async fn ensure_display_persisted(state: &Arc<AppState>) -> Result<(), ApiError> {
