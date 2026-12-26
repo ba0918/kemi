@@ -262,6 +262,27 @@ function shownWidth() {
   return dom.conversation.getBoundingClientRect().width - (tabs ? tabs.getBoundingClientRect().width : 0);
 }
 
+/**
+ * 境界に、いま出ている面の幅と、掴んで変えられる範囲を映す。窓が狭いと、面は覚えた幅より狭く出る
+ * （style.css の --cp-shown）。そのときも出ている幅を伝え、範囲の下限はその幅を超えないようにする。
+ */
+function syncResizerValue() {
+  if (dom.codePanel.hidden) {
+    return;
+  }
+  const now = Math.round(shownWidth());
+  dom.cpResizer.setAttribute("aria-valuenow", String(now));
+  dom.cpResizer.setAttribute("aria-valuemin", String(Math.min(CONVERSATION_MIN_WIDTH, now)));
+  dom.cpResizer.setAttribute("aria-valuemax", String(CONVERSATION_MAX_WIDTH));
+}
+
+/** 面の大きさが変わる（開く、掴んで変える、窓の幅が変わる）たびに境界の値を合わせる。起動時に 1 回だけ呼ぶ。 */
+export function setupCodePanelResizer() {
+  const observer = new ResizeObserver(syncResizerValue);
+  observer.observe(dom.codePanel);
+  observer.observe(dom.conversation);
+}
+
 /** @param {number} width */
 function resizeTo(width) {
   state.codePanel.width = Math.min(CONVERSATION_MAX_WIDTH, Math.max(CONVERSATION_MIN_WIDTH, width));

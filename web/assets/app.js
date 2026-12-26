@@ -12,6 +12,7 @@ import {
   onCodePanelResizerKey,
   openElementCode,
   showCodeTab,
+  setupCodePanelResizer,
   startCodePanelResize,
   stepElement,
 } from "./features/code-panel.js";
@@ -338,6 +339,7 @@ dom.cpClose.addEventListener("click", closeCodePanel);
 dom.cpPrev.addEventListener("click", () => stepElement(-1));
 dom.cpNext.addEventListener("click", () => stepElement(1));
 dom.cpResizer.addEventListener("pointerdown", startCodePanelResize);
+setupCodePanelResizer();
 dom.cpResizer.addEventListener("keydown", onCodePanelResizerKey);
 setupSidePane();
 dom.cvFilter.addEventListener("click", chooseFilter);

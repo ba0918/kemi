@@ -28,7 +28,6 @@ export function renderColumn() {
     dom.cvRail.removeAttribute("aria-pressed");
   }
   dom.codePanel.hidden = !shown;
-  dom.cpResizer.setAttribute("aria-valuenow", String(Math.round(panel.width)));
   markCurrentElement();
 }
 

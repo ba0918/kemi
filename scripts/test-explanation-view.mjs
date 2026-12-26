@@ -1055,6 +1055,19 @@ if (runs('--code-panel')) {
     assert.deepEqual(await seenFiles(),seenBefore);
     assert.equal(await evaluate(panelWidth),420);
     console.log('PASS: a mouse press opens the code panel beside the explanation at 420px with the kind, title, label, position and saved rows, without changing the view or Seen');
+    // 境界が伝える幅は、いま出ている面の幅。窓が狭くて覚えた幅より狭く出ているときも同じ。
+    const separatorValue=`(()=>{const e=document.querySelector('[role="separator"][aria-label="Code panel width"]');return {now:Number(e.getAttribute('aria-valuenow')),min:Number(e.getAttribute('aria-valuemin')),max:Number(e.getAttribute('aria-valuemax'))}})()`;
+    const separatorAt={};
+    for (const width of ['1280','800']) {
+      await browser('set','viewport',width,'900');await frames();await frames();
+      separatorAt[width]={shown:await evaluate(panelWidth),value:await evaluate(separatorValue)};
+    }
+    await browser('set','viewport','1280','900');await frames();
+    assert.ok(separatorAt['800'].shown<separatorAt['1280'].shown,`the 800px window shows the panel narrower than its remembered width (${JSON.stringify(separatorAt)})`);
+    for (const [width,{shown,value}] of Object.entries(separatorAt)) {
+      assert.equal(value.now,shown,`${width}px: the separator reports the shown width`);
+      assert.ok(value.min>0 && value.min<=value.now && value.now<=value.max,`${width}px: the shown width is within the separator range (${JSON.stringify(value)})`);
+    }
     // Prev / Next は同じ図の参照を持つ要素を書いた順に移り、端ではその向きを使えない。
     await browser('find','role','button','click','--name','Next ›');
     assert.deepEqual(await evaluate(panelState),{from:'SEQUENCE · Panel sequence',name:'Reader → Server: Retry',pos:'2 / 3',prev:false,next:false,paths:['src/a.rs:6–7 (new)']});
