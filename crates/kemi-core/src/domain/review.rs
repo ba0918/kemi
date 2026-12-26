@@ -153,7 +153,7 @@ pub struct PlaceElement {
     pub rect: Rect,
 }
 
-/// ページへのコメントの場所 1 つ。番号はそのコメントの中で 1 から振り、消しても振り直さない。
+/// ページへのコメントの場所 1 つ。番号はそのコメントの中で 1 からの連番で、場所を消すと画面が詰め直す（R-SUBMIT の `places`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub n: u32,
