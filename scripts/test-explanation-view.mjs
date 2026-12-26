@@ -1435,6 +1435,16 @@ if (runs('--code-panel')) {
     await wait(focusedAsk,5000).catch(()=>{});
     assert.equal(await evaluate(focusedAsk),true,`closing returns focus to the pressed element in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
     console.log('PASS: closing the panel opened from a reply diagram returns focus to the pressed element in the redrawn thread');
+    // 返信の図を拡大して動かした後に発言が届き、スレッドを描き直しても、図は同じ倍率と位置のまま。
+    const replySvg=`${replyLink('ask')}.closest('.part-diagram-surface').querySelector('svg')`;
+    await evaluate(`(()=>{const d=${replyLink('ask')}.closest('.part-diagram');window.__kemiZoomed=d;d.querySelector('button[aria-label="Zoom in"]').click();const s=d.querySelector('.part-diagram-surface');s.focus();s.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));return true})()`);
+    const zoomed=await evaluate(`${replySvg}.style.transform`);
+    assert.notEqual(zoomed,'translate(0px, 0px) scale(1)');
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'message',body:'Redraw the zoomed diagram.'}]})});
+    await wait(`!window.__kemiZoomed.isConnected && !!${replyLink('ask')}`);
+    await wait(`${replySvg}.style.transform===${JSON.stringify(zoomed)}`,5000).catch(()=>{});
+    assert.equal(await evaluate(`${replySvg}.style.transform`),zoomed,'the zoomed and moved reply diagram keeps its view after the thread is redrawn');
+    console.log('PASS: a zoomed and moved reply diagram keeps its view when a message redraws the thread');
     // 返信の図を別表示で開いている間にスレッドを描き直しても（発言が届く）、別表示を閉じるとフォーカスは画面にある
     // スレッドの中へ戻り、別表示の中で要素を押すと、描き直した図の要素から面を開く。
     const separately=async()=>{

@@ -59,7 +59,7 @@ export function partView(value, hooks = {}) {
   } else if (value.type === "excerpt") {
     host.append(excerptView(value, hooks.lines?.excerpt ?? [], hooks.onBlockComment, hooks.keep));
   } else if (value.type === "sequence" || value.type === "flow") {
-    host.append(diagramViewport(value, false, { comment: hooks.onBlockComment, links: elementLinks(value, hooks) }));
+    host.append(diagramViewport(value, false, { comment: hooks.onBlockComment, links: elementLinks(value, hooks), keep: hooks.keep }));
   } else if (value.type === "diagram") {
     host.append(gridView(value, { comment: hooks.onBlockComment, links: elementLinks(value, hooks) }));
   } else {

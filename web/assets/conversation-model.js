@@ -360,9 +360,10 @@ export function followsNewest(view) {
 }
 
 /**
- * 会話パネルを描き直しても残す、読み手の状態（R-EXPLANATION-CODE-PANEL の `Show N more lines` で抜粋を開いたこと）。
+ * 会話パネルを描き直しても残す、読み手の状態（R-EXPLANATION-CODE-PANEL の `Show N more lines` で抜粋を開いたこと、
+ * R-CONTENT-DIAGRAM の図の拡大と移動と、全体表示にしているか）。
  * 鍵は書き込みの id とその中のパーツの位置。`sign` はそのパーツの中身の印で、`id` は書き込みが消えたときに捨てるのに使う。
- * @typedef {{ kind: "excerpt" }} ReaderValue
+ * @typedef {{ kind: "excerpt" } | { kind: "diagram", view: { x: number, y: number, k: number }, fitted: boolean }} ReaderValue
  * @typedef {Map<string, { id: string, sign: string, value: ReaderValue }>} ReaderStates
  */
 

@@ -60,8 +60,8 @@ function currentInline(opened) {
 
 /**
  * @param {import('../../content-types.js').IdentifiedSequence|import('../../diagrams/types.js').Flow} part @param {boolean} [modal]
- * @param {{comment?: (button: HTMLButtonElement) => void, close?: () => void, links?: import('./elements.js').ElementLinks}} [options]
- * close は別表示を閉じる処理（別表示でだけ渡す）。links は参照を持つ要素を押したときの受け手。別表示には、別表示を閉じてから
+ * @param {{comment?: (button: HTMLButtonElement) => void, close?: () => void, links?: import('./elements.js').ElementLinks, keep?: import('../parts.js').ReaderKeep}} [options]
+ * keep は会話パネルの描き直しでも残す拡大と移動の読み書き（会話パネルのインラインの図にだけ渡す）。close は別表示を閉じる処理（別表示でだけ渡す）。links は参照を持つ要素を押したときの受け手。別表示には、別表示を閉じてから
  * インラインの同じ要素を押したときと同じ面を開く受け手を渡す
  */
 export function diagramViewport(part, modal = false, options = {}) {
@@ -78,16 +78,22 @@ export function diagramViewport(part, modal = false, options = {}) {
   controls.append(viewTools);
   head.append(controls);
   const svg = svgElement('svg', { class: 'explanation-diagram', role: 'img', 'aria-label': part.title });
-  let ready = false, fitted = false, signature = '', queued = false;
-  const zoom = new PanZoom(surface, { x: 0, y: 0, k: 1 }, view => {
-    fitted = false; svg.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+  /** @type {string | undefined} */ let signed;
+  const sign = () => (signed ??= JSON.stringify(part));
+  // 描き直す前の同じ図の拡大と移動が残っていれば、そこから始める。
+  const kept = options.keep?.read(sign) ?? null;
+  const start = kept?.kind === 'diagram' ? kept : null;
+  let ready = false, fitted = start?.fitted ?? false, signature = '', queued = false;
+  const remember = () => options.keep?.write(sign, { kind: 'diagram', view: { ...zoom.view }, fitted });
+  const zoom = new PanZoom(surface, start?.view ?? { x: 0, y: 0, k: 1 }, view => {
+    fitted = false; svg.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; remember();
   }, modal ? 'canvas' : 'inline');
   const whole = () => {
     if (!ready) return;
     const box = surface.getBoundingClientRect(), width = Number(svg.getAttribute('width')), height = Number(svg.getAttribute('height'));
     if (box.width <= 0 || box.height <= 0) return;
     const k = Math.min(1, (box.width - 24) / width, (box.height - 24) / height);
-    zoom.set({ k, x: (box.width - width * k) / 2, y: (box.height - height * k) / 2 }); fitted = true;
+    zoom.set({ k, x: (box.width - width * k) / 2, y: (box.height - height * k) / 2 }); fitted = true; remember();
   };
   const zoomTools = el('div','part-diagram-tool-group'), panTools = el('div','part-diagram-tool-group');
   zoomTools.setAttribute('role','group'); zoomTools.setAttribute('aria-label','Zoom and framing');
