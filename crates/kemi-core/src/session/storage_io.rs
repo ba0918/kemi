@@ -118,8 +118,3 @@ pub(super) fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
     }
     options.open(path)
 }
-
-/// `<id>.files/` のファイルを所有者だけが読み書きできる形で書く。
-pub(super) fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    private_fs::write_private_file(path, bytes, Existing::Truncate)
-}

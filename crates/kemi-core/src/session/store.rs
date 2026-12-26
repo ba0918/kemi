@@ -18,10 +18,7 @@ use super::encoding;
 use super::files::{self, FILES_LIMIT, PageSnapshot};
 use super::format::MetaDto;
 use super::lock::{ACQUIRE_PATIENCE, SessionLock, is_locked};
-use super::storage_io::{
-    create_private_dir, list_files, remove_dir_if_present, remove_if_present, write_atomic,
-    write_private_file,
-};
+use super::storage_io::{list_files, remove_dir_if_present, remove_if_present, write_atomic};
 use super::{
     CopyState, CopyStatus, SessionCopy, SessionInfo, SessionState, SessionSummary, checked_id,
 };
@@ -683,17 +680,15 @@ impl OpenSession {
                 removed_snapshots,
             };
         }
-        let written = create_private_dir(&dir).and_then(|()| {
-            let path = std::path::absolute(dir.join(name)).map_err(|source| SessionError::Io {
+        // `<id>.session` と同じく一時ファイルから名前を変えて差し替え、途中で失敗した
+        // ファイルを元の名前で残さない。一時ファイルは `<id>.files/` の中に置く（名前は
+        // ほかのセッションの同じ名前のファイルと重なりうる）。
+        let written = std::path::absolute(dir.join(name))
+            .map_err(|source| SessionError::Io {
                 path: dir.join(name),
                 source,
-            })?;
-            write_private_file(&path, bytes).map_err(|source| SessionError::Io {
-                path: path.clone(),
-                source,
-            })?;
-            Ok(path)
-        });
+            })
+            .and_then(|path| write_atomic(&dir, &path, bytes).map(|()| path));
         FilesWrite {
             written: match written {
                 Ok(path) => FileWritten::Saved(path),

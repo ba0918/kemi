@@ -308,3 +308,33 @@ fn incompressible_text(size: usize, seed: u8) -> Vec<u8> {
         .map(|byte| ALPHABET[usize::from(byte) % ALPHABET.len()])
         .collect()
 }
+
+/// 書き直しは一時ファイルから名前を変える差し替えで行い、書いている途中の中身を元の名前の
+/// ファイルに出さない。前に開いていた読み手には前の中身がそのまま残る。中身を切り詰めて
+/// 書き直すと、途中で失敗したときに切れたファイルをセッションが指したままになる。
+#[cfg(unix)]
+#[test]
+fn rewriting_a_file_of_the_files_directory_replaces_it_instead_of_writing_into_it() {
+    use std::io::Read;
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let mut open = store
+        .create(live_info("01HF7YAT00AAAAAAAAAAAAAAAA", 100))
+        .unwrap();
+    open.save_state_at(state_with_comment(), 200).unwrap();
+    let path = saved_path(&open.save_image("c1", b"first image", &no_comments()));
+    let mut reader = std::fs::File::open(&path).unwrap();
+
+    let rewritten = saved_path(&open.save_image("c1", b"second", &no_comments()));
+
+    let mut before = Vec::new();
+    reader.read_to_end(&mut before).unwrap();
+    assert_eq!(before, b"first image");
+    assert_eq!(rewritten, path);
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    let names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["c1.png"]);
+}
