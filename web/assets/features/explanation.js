@@ -209,6 +209,10 @@ export async function selectView(view, returning = false) {
 
 /** @param {'code'|'page'} view */
 export function syncReviewView(view) {
+  // ページ側の見方の切り替え（Show on page など）で Explanation から離れるときも、読み位置を覚える。
+  if (state.view === "explanation") {
+    state.explanation.scrollTop = dom.explanationDocument.scrollTop;
+  }
   state.view = view;
   showView(switching);
 }

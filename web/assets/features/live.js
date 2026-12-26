@@ -277,9 +277,12 @@ export function setLiveView(view,page) {
   setView(view);
 }
 
-/** 更新バッジを押した。ページの見方の間なら、コードの見方に切り替えてから読み直す（R-PAGE-MODE）。 */
+/**
+ * 更新バッジを押した。ページの見方の間なら、コードの見方に切り替えてから読み直す（R-PAGE-MODE）。Explanation の
+ * 見方ではそのまま読み直す。見方は state.view で決める（live.view は Explanation の間も直前のページ側の見方のまま）。
+ */
 export async function refreshFromBadge() {
-  if (live.view !== "code") {
+  if (state.view === "page") {
     setView("code");
   }
   await refresh();

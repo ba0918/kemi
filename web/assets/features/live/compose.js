@@ -399,7 +399,8 @@ function showPage(url, width) {
   if (state.liveSaving) {
     return false;
   }
-  if (live.view !== "page") {
+  // 見方は state.view で決める（Explanation の間も live.view は直前のページ側の見方のまま）。
+  if (state.view !== "page") {
     liveActions.setView("page");
   }
   if (live.side !== "live") {

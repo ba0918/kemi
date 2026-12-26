@@ -644,6 +644,43 @@ if (runs('--live-navigation')) {
   } finally {
     await close();
     if (running) await stopKemi(running);
+  }
+  // --live のExplanationの見方から: 更新バッジを押してもExplanationのまま読み直し、ページへのコメントのスレッドの
+  // `Show on page` はPageの見方を出す（どちらも、直前のページ側の見方によらない）。
+  root=await temporaryDirectory('kemi-explanation-live-badge-');
+  state=await temporaryDirectory('kemi-explanation-live-badge-state-');
+  try {
+    await writeFile(join(root,'a.txt'),'old\n');
+    await run('git',['init','-q',root]);await run('git',['-C',root,'add','a.txt']);
+    await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+    await writeFile(join(root,'a.txt'),'new\n');
+    const badgeSections=[{id:'badge',title:'Badge explanation',blocks:[{id:'intro',part:{type:'text',body:'Read while the code changes'},references:[]}]}];
+    await writeFile(join(root,'badge-explanation.json'),JSON.stringify({sections:badgeSections}));
+    running=await start(['--live',url,'--explanation',join(root,'badge-explanation.json')]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`document.body.dataset.reviewView==='explanation' && document.body.textContent.includes('Read while the code changes')`);
+    await writeFile(join(root,'a.txt'),'newer\n');
+    await wait(`document.querySelector('#update-badge')?.checkVisibility()`);
+    await browser('find','role','button','click','--name','Update available','--exact');
+    await wait(`!document.querySelector('#update-badge')?.checkVisibility()`);
+    await frames();
+    assert.equal(await evaluate(`document.body.dataset.reviewView`),'explanation','the update badge pressed in the Explanation view keeps the Explanation view');
+    console.log('PASS: in --live the update badge pressed in the Explanation view refreshes without leaving the Explanation view');
+    await postJson(running.url,'api/comment',{op:'add_page',page:{url:'/',width:1280,places:[{n:1,kind:'element',points:[],elements:[{selector:'h1',text:'/',rect:{x:0,y:0,w:300,h:40}}]}]},body:'On the page heading'});
+    await browser('reload');
+    await wait(`document.body.dataset.reviewView==='explanation' && document.body.textContent.includes('Read while the code changes')`);
+    await browser('click','#cv-rail');
+    await wait(`!!Array.from(document.querySelectorAll('#cv-items button')).find(e=>e.textContent.includes('On the page heading'))`);
+    await evaluate(`Array.from(document.querySelectorAll('#cv-items button')).find(e=>e.textContent.includes('On the page heading')).click();true`);
+    await wait(`!document.querySelector('#cv-thread').hidden`);
+    // 付けた幅が今の表示幅と違えば、ボタンの名前は付けた幅（例 1280px）になる。どちらでも題は同じ。
+    await evaluate(`Array.from(document.querySelectorAll('#cv-thread-head button')).find(e=>e.title==='Show / at 1280px').click();true`);
+    await wait(`document.body.dataset.reviewView==='page'`,5000).catch(()=>{});
+    assert.equal(await evaluate(`document.body.dataset.reviewView==='page' && document.querySelector('#live-stage').checkVisibility()`),true,`Show on page pressed from the Explanation view shows the Page view (${await evaluate(`document.body.dataset.reviewView`)})`);
+    console.log('PASS: in --live Show on page on a page comment thread pressed from the Explanation view shows the Page view');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
     await new Promise(resolve=>dev.close(resolve));
   }
 }
