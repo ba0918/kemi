@@ -89,6 +89,7 @@ export function renderEditor(editor) {
     editor.wide
       ? null
       : { side: editor.side, start: editor.start, end: editor.end },
+    state.agent.review,
   );
   body.value = editor.body;
   body.addEventListener("input", () => {

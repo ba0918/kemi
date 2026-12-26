@@ -421,15 +421,19 @@ test("nextHighlightOverride_toggles_one_file_at_a_time", () => {
 });
 
 test("draftKey_separates_file_and_range", () => {
-  assert.equal(draftKey("f1", null), "kemi-draft:f1:file");
-  assert.equal(
-    draftKey("f1", { side: "new", start: 3, end: 5 }),
-    "kemi-draft:f1:new:3-5",
-  );
-  assert.notEqual(
-    draftKey("f1", { side: "new", start: 3, end: 5 }),
-    draftKey("f2", { side: "new", start: 3, end: 5 }),
-  );
+  const review = "01K5REVIEW";
+  const range = { side: "new", start: 3, end: 5 };
+  assert.equal(draftKey("f1", null, review), draftKey("f1", null, review));
+  assert.notEqual(draftKey("f1", null, review), draftKey("f1", range, review));
+  assert.notEqual(draftKey("f1", range, review), draftKey("f1", { ...range, side: "old" }, review));
+  assert.notEqual(draftKey("f1", range, review), draftKey("f2", range, review));
+});
+
+test("draftKey_separates_reviews_on_the_same_file_and_line", () => {
+  const range = { side: "new", start: 3, end: 5 };
+  assert.notEqual(draftKey("f1", range, "01K5FIRST"), draftKey("f1", range, "01K5SECOND"));
+  assert.notEqual(draftKey("f1", null, "01K5FIRST"), draftKey("f1", null, "01K5SECOND"));
+  assert.equal(draftKey("f1", range, "01K5FIRST"), draftKey("f1", { ...range }, "01K5FIRST"));
 });
 
 /**

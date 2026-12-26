@@ -156,7 +156,7 @@ export function openBlockEditor(index) {
     ...range,
     anchor: block.end,
     wide: false,
-    body: loadDraft(draftKey(entry.file.id, range)),
+    body: loadDraft(draftKey(entry.file.id, range, state.agent.review)),
     suggestion: lines.slice(block.start - 1, block.end).join("\n"),
     suggestionOn: false,
     needsFocus: true,

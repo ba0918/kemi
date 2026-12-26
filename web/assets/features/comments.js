@@ -131,7 +131,7 @@ export function openFileWideEditor() {
     end: 0,
     anchor: 0,
     wide: true,
-    body: loadDraft(draftKey(entry.file.id, null)),
+    body: loadDraft(draftKey(entry.file.id, null, state.agent.review)),
     suggestion: "",
     suggestionOn: false,
     needsFocus: true,
@@ -180,7 +180,7 @@ export function openEditorAt(side, number) {
     end,
     anchor: number,
     wide: false,
-    body: loadDraft(draftKey(entry.file.id, { side, start, end })),
+    body: loadDraft(draftKey(entry.file.id, { side, start, end }, state.agent.review)),
     suggestion: selectionText(),
     suggestionOn: false,
     needsFocus: true,
@@ -276,7 +276,7 @@ export async function addComment(payload) {
           end: payload.end_line,
         }
       : null;
-    const key = draftKey(payload.file_id, selection);
+    const key = draftKey(payload.file_id, selection, state.agent.review);
     if (loadDraft(key) === payload.body) {
       clearDraft(key);
     }

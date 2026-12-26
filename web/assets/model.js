@@ -721,16 +721,19 @@ export function editingSuggestionText(comment) {
 }
 
 /**
- * 下書きをファイルとコメント位置ごとに分ける localStorage のキー。
+ * 下書きをレビューとファイルとコメント位置ごとに分ける localStorage のキー。ファイルの id はレビューごとに
+ * 振り直すので、レビューで分けないと、同じ待ち受けポートで開いた別のレビューに前の下書きが出る。
  * @param {string} fileId
  * @param {{ side: string, start: number, end: number } | null} selection
+ * @param {string | null | undefined} review レビューの id（エージェント用の API が無いレビューでは無い）
  * @returns {string}
  */
-export function draftKey(fileId, selection) {
+export function draftKey(fileId, selection, review) {
+  const prefix = review ? `kemi-draft:${review}:${fileId}` : `kemi-draft:${fileId}`;
   if (!selection) {
-    return `kemi-draft:${fileId}:file`;
+    return `${prefix}:file`;
   }
-  return `kemi-draft:${fileId}:${selection.side}:${selection.start}-${selection.end}`;
+  return `${prefix}:${selection.side}:${selection.start}-${selection.end}`;
 }
 
 /**
