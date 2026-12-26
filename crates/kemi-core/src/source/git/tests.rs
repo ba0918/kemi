@@ -335,6 +335,43 @@ fn worktree_includes_untracked_as_add() {
 }
 
 #[test]
+fn worktree_without_any_commit_shows_every_file_as_added() {
+    let repo = TempRepo::new();
+    repo.write("staged.txt", "a\nb\n");
+    repo.git(&["add", "staged.txt"]);
+    repo.write("untracked.txt", "x\n");
+    let big = "x".repeat(UNTRACKED_LIMIT as usize + 1);
+    repo.write("big.txt", &big);
+    repo.git(&["add", "big.txt"]);
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+    let mut paths: Vec<_> = review.groups[0]
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["big.txt", "staged.txt", "untracked.txt"]);
+
+    let staged = find_file(&review, "staged.txt");
+    assert_eq!(staged.status, Status::Add);
+    assert_eq!((staged.add, staged.del), (2, 0));
+    let content = source.content(&staged.id).unwrap();
+    assert_eq!(content.old, None);
+    assert_eq!(content.new.unwrap(), b"a\nb\n");
+
+    let untracked = find_file(&review, "untracked.txt");
+    assert_eq!(untracked.status, Status::Add);
+    assert_eq!((untracked.add, untracked.del), (1, 0));
+
+    let big = find_file(&review, "big.txt");
+    assert_eq!(big.status, Status::Add);
+    assert!(big.content_skipped);
+    assert_eq!(big.new_size, UNTRACKED_LIMIT + 1);
+}
+
+#[test]
 fn worktree_file_ids_survive_re_review() {
     let repo = TempRepo::new();
     repo.write("a.txt", "one\n");

@@ -167,13 +167,33 @@ impl GitSource {
     fn review_worktree(&self) -> Result<(ReviewMeta, Plan), SourceError> {
         let attributes = read_attributes(&self.repo);
         let generated = GeneratedAttributes::parse(&attributes);
-        let mut entries = worktree::diff_entries(&self.repo)?;
+        // まだコミットの無いリポジトリでは HEAD と比べられない。インデックスにあるファイルも
+        // untracked と同じく、すべて新規として並べる。
+        let born = match commit_sha(&self.repo, "HEAD") {
+            Ok(_) => true,
+            Err(SourceError::Git(_)) => false,
+            Err(error) => return Err(error),
+        };
+        let (mut entries, listing): (Vec<DiffEntry>, &[&str]) = if born {
+            (
+                worktree::diff_entries(&self.repo)?,
+                &["ls-files", "--others", "--exclude-standard", "-z"],
+            )
+        } else {
+            (
+                Vec::new(),
+                &[
+                    "ls-files",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                ],
+            )
+        };
 
-        let untracked = git_raw(
-            &self.repo,
-            &["ls-files", "--others", "--exclude-standard", "-z"],
-        )?;
-        for path in split_z(&untracked) {
+        let added = git_raw(&self.repo, listing)?;
+        for path in split_z(&added) {
             let full = self.repo.join(path_from_bytes(path));
             // symlink は辿らない。通常のファイルでないもの（symlink、入れ子のリポジトリ、FIFO）は
             // 巨大なファイルと同じく内容を読まない。一覧の後に消えたものは並べない。
