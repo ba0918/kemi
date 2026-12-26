@@ -293,8 +293,9 @@ function placeBlockComments(article, block, revision, ranges) {
 
 export function renderExplanationComments() {
   const version = state.explanation.reading;
-  for (const injected of dom.explanationDocument.querySelectorAll(`[${INJECTED}]`)) {
-    injected.remove();
+  // 消すのは自分が入れた札の入れ物だけ。Copy code も同じ印を持つが、パートの描画が入れたもので残す。
+  for (const host of dom.explanationDocument.querySelectorAll("[data-explanation-cards]")) {
+    host.remove();
   }
   for (const marked of dom.explanationDocument.querySelectorAll(".has-comment")) {
     marked.classList.remove("has-comment");

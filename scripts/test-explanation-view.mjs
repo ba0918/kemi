@@ -234,7 +234,7 @@ if (runs('--navigation')) try {
   await writeFile(join(root,'b.txt'),'another file\n');
   await writeFile(join(root,'skip.txt'),'x'.repeat(1_048_577));
   const sections = [{id:'intro',title:'Reading order',blocks:[{id:'first',part:{type:'text',body:bodyA},references:[]},...Array.from({length:12},(_,i)=>({id:`context-${i}`,part:{type:'text',body:`Context paragraph ${i}\n\n${'Reader context. '.repeat(40)}`},references:[]}))]},
-    {id:'middle',title:'Middle section',blocks:[{id:'headings',part:{type:'text',body:'## Sub heading one\n\nUnder the first sub heading.\n\n### Sub heading two\n\nUnder the second sub heading.'},references:[]},{id:'code',part:codeB,references:[ref,{...ref,path:'b.txt'}]},{id:'last',part:{type:'text',body:'**C survives**'},references:[]},{id:'diagram',part:sequence,references:[]}]}];
+    {id:'middle',title:'Middle section',blocks:[{id:'headings',part:{type:'text',body:'## Sub heading one\n\nUnder the first sub heading.\n\n### Sub heading two\n\nUnder the second sub heading.\n\n```\ncopy me\n```'},references:[]},{id:'code',part:codeB,references:[ref,{...ref,path:'b.txt'}]},{id:'last',part:{type:'text',body:'**C survives**'},references:[]},{id:'diagram',part:sequence,references:[]}]}];
   await writeFile(join(root, 'explanation.json'), JSON.stringify({sections}));
   running = await start(['--worktree','--explanation',join(root,'explanation.json')]);
   await browser('set','viewport','1280','900');
@@ -242,6 +242,13 @@ if (runs('--navigation')) try {
   await browser('open',running.url);
   await wait(`document.body.textContent.includes('C survives')`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Explanation' && e.getAttribute('aria-pressed')==='true')`),true);
+  // コードのパートにも、Markdown のコードブロックにも、Conversation と同じく右上に Copy code がある。
+  await wait(`Array.from(document.querySelectorAll('#explanation-document pre code')).some(e=>e.textContent.includes('copy me'))`);
+  const copyButtons = `Array.from(document.querySelectorAll('#explanation-document button')).filter(e=>e.getAttribute('aria-label')==='Copy code' && e.getClientRects().length)`;
+  assert.ok(await evaluate(`${copyButtons}.length`) >= 2, 'the code part and the Markdown code block each show Copy code');
+  await evaluate(`window.__kemiCopied = []; navigator.clipboard.writeText = async (text) => { window.__kemiCopied.push(text); }; ${copyButtons}.find(e=>e.closest('pre, .part-code-frame')?.textContent.includes('copy me') || e.parentElement.textContent.includes('copy me')).click(); true`);
+  await wait(`window.__kemiCopied.length === 1`);
+  assert.equal(await evaluate(`window.__kemiCopied[0]`), 'copy me', 'Copy code copies the code of its block');
   const initialHar=join(root,'initial.har');await browser('network','har','stop',initialHar);
   const initialRequests=JSON.parse(await readFile(initialHar,'utf8')).log.entries;
   assert.equal(initialRequests.filter(e=>e.request.url.includes('/api/file/')).length,0,'opening Explanation does not precompute Code content');
