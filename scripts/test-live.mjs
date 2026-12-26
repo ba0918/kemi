@@ -6,6 +6,7 @@
 //
 // 場面は場面の関数の名前で選ぶ（例 `placesGlowFromTheListAndTheThread`）。`unreadableResourcesMakeNoPartialCommentImage:canvas`
 // のように `:` の後ろを渡すと、その場面は渡したものだけを確かめる。
+// 場面が落ちても後ろの場面は走らせ、最後に落ちた場面を並べて、0 でない終了コードで終わる。
 //
 // 場面は領域ごとに scripts/live/ に分けてある: relay-and-view.mjs（中継とページの見方）、snapshots-and-mocks.mjs
 // （スナップショット・モック・比べる相手）、changes-and-marks.mjs（変化の一覧と印）、page-comments.mjs（ページへの
@@ -178,10 +179,25 @@ function chosenScenes(args) {
 }
 
 const chosen = chosenScenes(process.argv.slice(3));
+/** 落ちた場面の名前と、落ちた理由。1 つの場面が落ちても、後ろの場面は走らせる。 */
+const failures = [];
 try {
   for (const { scene, argument } of chosen) {
-    await scene(await makeRepository(), argument);
+    const name = argument === undefined ? scene.name : `${scene.name}:${argument}`;
+    try {
+      await scene(await makeRepository(), argument);
+    } catch (error) {
+      failures.push({ name, error });
+      console.error(`FAIL: ${name}\n${error?.stack ?? error}`);
+      // 落ちた場面が残したページの状態（開いたままのダイアログ、変えた画面の大きさ、ページに足したもの）を次の場面に
+      // 持ち込まないよう、ブラウザを閉じる。次の場面の最初の操作が新しいブラウザを開く。
+      await close();
+    }
   }
 } finally {
   await close();
+}
+if (failures.length > 0) {
+  console.error(`${failures.length} of ${chosen.length} scenes failed:\n${failures.map(({ name, error }) => `  ${name}: ${String(error?.message ?? error).split('\n')[0]}`).join('\n')}`);
+  process.exitCode = 1;
 }
