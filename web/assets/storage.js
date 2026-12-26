@@ -1,13 +1,48 @@
 // @ts-check
 // localStorage の読み書きをここへ集める。下書きの鍵の計算は持たず、呼ぶ側が
 // model.js の draftKey で作った鍵を渡す。
+// localStorage が使えない（無効にした保存、容量切れ）ときは、覚えていない扱いにして書くのを諦める。
+// 覚えるのは表示の好みと下書きだけなので、それを失ってもレビューは止めない（R-SERVE）。
+
+/**
+ * @param {string} key
+ * @returns {string | null}
+ */
+function read(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {string} key
+ * @param {string} value
+ */
+function write(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 覚えられなくても、ページの状態はそのまま使い続ける。
+  }
+}
+
+/** @param {string} key */
+function remove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // 消せなくても、ページの状態はそのまま使い続ける。
+  }
+}
 
 /**
  * @param {string} key
  * @returns {string}
  */
 export function loadDraft(key) {
-  return localStorage.getItem(key) || "";
+  return read(key) || "";
 }
 
 /**
@@ -17,9 +52,9 @@ export function loadDraft(key) {
  */
 export function saveDraft(key, value) {
   if (value === "") {
-    localStorage.removeItem(key);
+    remove(key);
   } else {
-    localStorage.setItem(key, value);
+    write(key, value);
   }
 }
 
@@ -28,27 +63,27 @@ export function saveDraft(key, value) {
  * @param {string} key
  */
 export function clearDraft(key) {
-  localStorage.removeItem(key);
+  remove(key);
 }
 
 /** @returns {"unified" | "split"} */
 export function loadMode() {
-  return localStorage.getItem("kemi-mode") === "split" ? "split" : "unified";
+  return read("kemi-mode") === "split" ? "split" : "unified";
 }
 
 /** @param {"unified" | "split"} mode */
 export function saveMode(mode) {
-  localStorage.setItem("kemi-mode", mode);
+  write("kemi-mode", mode);
 }
 
 /** @returns {string} */
 export function loadTheme() {
-  return localStorage.getItem("kemi-theme") || "auto";
+  return read("kemi-theme") || "auto";
 }
 
 /** @param {string} theme */
 export function saveTheme(theme) {
-  localStorage.setItem("kemi-theme", theme);
+  write("kemi-theme", theme);
 }
 
 /**
@@ -56,12 +91,12 @@ export function saveTheme(theme) {
  * @returns {boolean}
  */
 export function loadConversationOpen() {
-  return localStorage.getItem("kemi-conversation-open") === "1";
+  return read("kemi-conversation-open") === "1";
 }
 
 /** @param {boolean} open */
 export function saveConversationOpen(open) {
-  localStorage.setItem("kemi-conversation-open", open ? "1" : "0");
+  write("kemi-conversation-open", open ? "1" : "0");
 }
 
 /**
@@ -69,13 +104,13 @@ export function saveConversationOpen(open) {
  * @returns {number | null}
  */
 export function loadConversationWidth() {
-  const width = Number(localStorage.getItem("kemi-conversation-width"));
+  const width = Number(read("kemi-conversation-width"));
   return Number.isFinite(width) && width > 0 ? width : null;
 }
 
 /** @param {number} width */
 export function saveConversationWidth(width) {
-  localStorage.setItem("kemi-conversation-width", String(Math.round(width)));
+  write("kemi-conversation-width", String(Math.round(width)));
 }
 
 /**
@@ -83,13 +118,13 @@ export function saveConversationWidth(width) {
  * @returns {number | null}
  */
 export function loadCodePanelWidth() {
-  const width = Number(localStorage.getItem("kemi-code-panel-width"));
+  const width = Number(read("kemi-code-panel-width"));
   return Number.isFinite(width) && width > 0 ? width : null;
 }
 
 /** @param {number} width */
 export function saveCodePanelWidth(width) {
-  localStorage.setItem("kemi-code-panel-width", String(Math.round(width)));
+  write("kemi-code-panel-width", String(Math.round(width)));
 }
 
 /**
@@ -99,10 +134,10 @@ export function saveCodePanelWidth(width) {
  * @returns {{ width: number | null, collapsed: boolean }}
  */
 export function loadSidePane(view) {
-  const width = Number(localStorage.getItem(`kemi-side-${view}-width`));
+  const width = Number(read(`kemi-side-${view}-width`));
   return {
     width: Number.isFinite(width) && width > 0 ? width : null,
-    collapsed: localStorage.getItem(`kemi-side-${view}-collapsed`) === "1",
+    collapsed: read(`kemi-side-${view}-collapsed`) === "1",
   };
 }
 
@@ -111,6 +146,6 @@ export function loadSidePane(view) {
  * @param {{ width: number, collapsed: boolean }} pane
  */
 export function saveSidePane(view, pane) {
-  localStorage.setItem(`kemi-side-${view}-width`, String(Math.round(pane.width)));
-  localStorage.setItem(`kemi-side-${view}-collapsed`, pane.collapsed ? "1" : "0");
+  write(`kemi-side-${view}-width`, String(Math.round(pane.width)));
+  write(`kemi-side-${view}-collapsed`, pane.collapsed ? "1" : "0");
 }
