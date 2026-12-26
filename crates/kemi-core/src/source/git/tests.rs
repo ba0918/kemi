@@ -371,6 +371,71 @@ fn worktree_without_any_commit_shows_every_file_as_added() {
     assert_eq!(big.new_size, UNTRACKED_LIMIT + 1);
 }
 
+/// HEAD が指すブランチの ref ファイルに `content` を書いた、コミットの無いリポジトリ。
+fn repo_with_branch_ref(content: &str) -> TempRepo {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.git(&["add", "a.txt"]);
+    let branch = repo.git(&["symbolic-ref", "HEAD"]);
+    repo.write(&format!(".git/{}", branch.trim()), content);
+    repo
+}
+
+fn assert_worktree_fails_with_git_error(repo: &TempRepo) {
+    let result = source(repo, GitMode::Worktree).review();
+    assert!(
+        matches!(result, Err(SourceError::Git(_))),
+        "expected a git error, got {result:?}"
+    );
+}
+
+#[test]
+fn worktree_fails_when_the_branch_ref_names_a_missing_object() {
+    let repo = repo_with_branch_ref("1111111111111111111111111111111111111111\n");
+    assert_worktree_fails_with_git_error(&repo);
+}
+
+#[test]
+fn worktree_fails_when_the_packed_branch_ref_names_a_missing_object() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.git(&["add", "a.txt"]);
+    let branch = repo.git(&["symbolic-ref", "HEAD"]);
+    repo.write(
+        ".git/packed-refs",
+        &format!(
+            "# pack-refs with: peeled fully-peeled sorted \n\
+             2222222222222222222222222222222222222222 {}\n",
+            branch.trim()
+        ),
+    );
+    assert_worktree_fails_with_git_error(&repo);
+}
+
+#[test]
+fn worktree_fails_when_the_branch_ref_is_not_an_object_name() {
+    let repo = repo_with_branch_ref("not an object name\n");
+    assert_worktree_fails_with_git_error(&repo);
+}
+
+#[test]
+fn worktree_fails_when_detached_head_names_a_missing_object() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write(".git/HEAD", "3333333333333333333333333333333333333333\n");
+    assert_worktree_fails_with_git_error(&repo);
+}
+
+#[test]
+fn worktree_fails_when_head_is_not_a_ref_or_an_object_name() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.git(&["add", "a.txt"]);
+    repo.write(".git/HEAD", "this is not a ref\n");
+    assert_worktree_fails_with_git_error(&repo);
+}
+
 #[test]
 fn worktree_file_ids_survive_re_review() {
     let repo = TempRepo::new();

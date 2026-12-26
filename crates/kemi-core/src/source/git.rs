@@ -168,11 +168,11 @@ impl GitSource {
         let attributes = read_attributes(&self.repo);
         let generated = GeneratedAttributes::parse(&attributes);
         // まだコミットの無いリポジトリでは HEAD と比べられない。インデックスにあるファイルも
-        // untracked と同じく、すべて新規として並べる。
-        let born = match commit_sha(&self.repo, "HEAD") {
-            Ok(_) => true,
-            Err(SourceError::Git(_)) => false,
-            Err(error) => return Err(error),
+        // untracked と同じく、すべて新規として並べる。HEAD が壊れているときは HEAD と比べる
+        // 経路に進み、git の失敗をそのまま返す。
+        let born = match resolve_commit(&self.repo, "HEAD")? {
+            Some(_) => true,
+            None => !head_is_unborn(&self.repo)?,
         };
         let (mut entries, listing): (Vec<DiffEntry>, &[&str]) = if born {
             (
@@ -882,21 +882,46 @@ fn resolve_ref(repo: &Path, revision: &str) -> Result<String, SourceError> {
 /// `<revision>^{commit}` を完全な sha に解決する。git を起動できなければ Io、
 /// 解決できなければ ref not found。
 fn commit_sha(repo: &Path, revision: &str) -> Result<String, SourceError> {
+    resolve_commit(repo, revision)?.ok_or_else(|| ref_not_found(revision))
+}
+
+/// `<revision>^{commit}` を完全な sha に解決する。git を起動できなければ Io、
+/// 解決できなければ None。
+fn resolve_commit(repo: &Path, revision: &str) -> Result<Option<String>, SourceError> {
     let spec = format!("{revision}^{{commit}}");
-    let output = Command::new("git")
+    let output = git_output(repo, &["rev-parse", "--verify", "--quiet", &spec])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(output.stdout)
+        .ok()
+        .map(|sha| sha.trim().to_string()))
+}
+
+/// HEAD がまだ ref の無いブランチを指しているか（コミットの無いリポジトリ）。HEAD が
+/// ブランチを指していない、ブランチの ref を読めない、ref があるのに指す先が無い、の
+/// どれも壊れた HEAD で、まだコミットが無いのではない。
+fn head_is_unborn(repo: &Path) -> Result<bool, SourceError> {
+    let on_branch = git_output(repo, &["symbolic-ref", "--quiet", "HEAD"])?;
+    if !on_branch.status.success() {
+        return Ok(false);
+    }
+    // ^{commit} を付けずに引くと、ref があれば指す先が無くても成功する。
+    let branch_ref = git_output(repo, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+    Ok(!branch_ref.status.success())
+}
+
+/// 終了コードを呼び出し側が読む git の呼び出し。git を起動できなければ Io。
+fn git_output(repo: &Path, args: &[&str]) -> Result<std::process::Output, SourceError> {
+    Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args(["rev-parse", "--verify", "--quiet", &spec])
+        .args(args)
         .output()
         .map_err(|source| SourceError::Io {
             path: repo.to_path_buf(),
             source,
-        })?;
-    if !output.status.success() {
-        return Err(ref_not_found(revision));
-    }
-    let sha = String::from_utf8(output.stdout).map_err(|_| ref_not_found(revision))?;
-    Ok(sha.trim().to_string())
+        })
 }
 
 fn ref_not_found(revision: &str) -> SourceError {
