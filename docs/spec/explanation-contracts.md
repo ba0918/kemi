@@ -292,29 +292,7 @@
 - liveの新しい作業ツリーの一覧を旧tokenで表示する。凍結payloadの版を最後のライブリロード版へ付け替える。
 - 説明だけのliveを会話なしとして消す。Seenを保存するたびに全世代の参照索引を書き直す。
 
-## 文書照合の根拠と承認後の反映先
-
-現行の事実は次の読みで確認した。新契約の動作確認ではない。
-
-- `domain/review.rs` は `CommentTarget::File/Page` と `Reply/Message.body: String`。
-- `domain/agent.rs` は本文65,536バイト、エージェント返信50件、発言200件、全件検証後の書き込み。
-- `session/encoding.rs` は書く版3、読む版2・3。
-- `api/submit.rs` と `src/agent.rs::print_events` はそれぞれresult/waitの `kemi:2`。
-- `src/main.rs::print_result` はverdictを読んでから保存された文字列をそのまま出す。
-- `crates/kemi-core/src/domain/content.rs` はCRLF/CRをLFへ正規化し、行分割では最後の改行一つを除く。
-  `domain/comment.rs` のFile hashはその行全体に基づく。説明の内容一致はこの規則を使わない。
-- `source/mod.rs::read_side` はDiskを読み直し、`web/assets/api.js::getFile` はfile_idと描画オプション等だけを送る。
-  `web/assets/state.js::fileCacheKey` はfile_id、テーマ、ハイライト指定だけを鍵にする。
-  現行の識別子にはレビュー全体の差分表示版や読み取りバイトの保証はない。
-- `web/assets/views/conversation.js` の会話は共通で、bodyもpartsも [共通パーツの表示規則](content-parts.md) に従う。
-- shoryoの説明型はpartのID・見出しを持たず、`web/components/explanation.js` はtextをplainに表示する。
-  図の型・構造上限・描画失敗の元JSON・パン操作を実コードと説明referenceで照合した。
-  公開出典は [ba0918/shoryo](https://github.com/ba0918/shoryo) 内の `crates/shoryo-core/src/explanation.rs`、`web/components/explanation.js`、`skills/shoryo/references/explanations.md`。
-  Cargo.tomlのrepository欄とMITのLICENSEを確認した。調査したcloneの配置は実装要件ではなく、公開版と調査版のcommit一致は未確認。
-- 現行 [R-PAGE-SESSION](live.md#r-page-session-保留と復元) は会話なしのliveを保留で残さず、復元で新しい作業ツリーを読む。
-  説明だけの保持と復元後の新tokenはこの節への改訂候補として明記した。
-- 現行 [R-SESSION](session.md#r-session-セッションの保存と復元) は凍結メタデータをpayloadに分離し、一般状態保存をファイル数から切り離している。
-  今回は参照索引を永続保存しない方式を選び、その性能契約を緩めず、小さい世代情報だけをsessionへ追加する。
+## 承認後の反映先
 
 上の対応表の正典節からこの改訂を参照し、用語は `CONTEXT.md` に置く。CLI/JSONを実装する変更では `README.md` と `skills/kemi/` の派生説明も同時に更新する。
 実装状況はコードと実装計画で確認する。
