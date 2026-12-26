@@ -288,8 +288,9 @@ export function getSnapshot(id) {
 }
 
 /**
- * @param {string} screen この画面の識別子（説明の版の保持を要求するときと同じもの）。つなぎ直しも
- *   同じ URL を使う
+ * @param {string} screen この画面の識別子（説明の版の保持を要求するときと同じもの）。サーバはこの流れが
+ *   開いている間、画面がつながっているとみなし、説明の更新に容量が要るときもこの画面の保持を守る。
+ *   つなぎ直しも同じ URL を使う
  * @param {() => void} onUpdate 新側の供給元が変わった（更新バッジ）
  * @param {() => void} onUnit もう片方のグループ単位の作成の状態が変わった
  * @param {AgentHandlers} agent 返信・発言・エージェントの状態の通知と、届かなかった通知の取り直し

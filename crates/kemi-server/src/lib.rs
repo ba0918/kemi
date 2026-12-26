@@ -11,6 +11,7 @@ mod highlight;
 mod lan;
 mod live;
 mod preparation;
+mod screens;
 mod secret;
 mod serve;
 mod session;
@@ -461,6 +462,8 @@ pub(crate) struct AppState {
     /// persist のスナップショットと保存を 1 つずつ進める（R-SESSION）。登録ページと画面が
     /// 保持する説明の版も、この門の中身として守る。
     pub(crate) persist: Mutex<PersistGuarded>,
+    /// 通知の流れがつながっている画面。説明の更新に容量が要るときだけ読む。
+    pub(crate) screens: Arc<screens::ConnectedScreens>,
     pub events: broadcast::Sender<Event>,
     pub(crate) agent: AgentChannel,
     pub(crate) stopping: Stopping,

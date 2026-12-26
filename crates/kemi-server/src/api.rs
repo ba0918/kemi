@@ -672,6 +672,8 @@ async fn events(
     if let Some(screen) = &query.screen {
         explanation::validate_screen(screen)?;
     }
+    // 応答のヘッダを返す前に数えるので、ヘッダを受け取った画面はつながっているとみなされる。
+    let connection = query.screen.map(|screen| state.screens.connect(screen));
     let receiver = state.events.subscribe();
     let mut shutdown = state.stopping.shutdown.subscribe();
     // submit 後の graceful shutdown は接続が閉じるまで待つので、SSE は停止通知で終端する。
@@ -687,22 +689,26 @@ async fn events(
     };
     let stream = BroadcastStream::new(receiver)
         .take_until(stop)
-        .filter_map(|event| async move {
-            let (name, data) = match event {
-                Ok(Event::Update) => ("update", "{}".to_string()),
-                Ok(Event::Unit) => ("unit", "{}".to_string()),
-                Ok(Event::Thread(comment)) => ("thread", comment.to_string()),
-                Ok(Event::Message(message)) => ("message", message.to_string()),
-                Ok(Event::Agent(agent)) => ("agent", agent.to_string()),
-                Ok(Event::Snapshots) => ("snapshots", "{}".to_string()),
-                Ok(Event::Explanation(value)) => ("explanation", value.to_string()),
-                // 取りこぼした通知は、どれだったか分からない。ページは更新があったもの
-                // として扱い、スレッドと発言とエージェントの状態を取り直す。
-                Err(_) => ("lagged", "{}".to_string()),
-            };
-            Some(Ok::<_, Infallible>(
-                SseEvent::default().event(name).data(data),
-            ))
+        .filter_map(move |event| {
+            // 流れが捨てられたとき（ページを閉じた、接続が切れた、停止した）に数から外す。
+            let _connection = &connection;
+            async move {
+                let (name, data) = match event {
+                    Ok(Event::Update) => ("update", "{}".to_string()),
+                    Ok(Event::Unit) => ("unit", "{}".to_string()),
+                    Ok(Event::Thread(comment)) => ("thread", comment.to_string()),
+                    Ok(Event::Message(message)) => ("message", message.to_string()),
+                    Ok(Event::Agent(agent)) => ("agent", agent.to_string()),
+                    Ok(Event::Snapshots) => ("snapshots", "{}".to_string()),
+                    Ok(Event::Explanation(value)) => ("explanation", value.to_string()),
+                    // 取りこぼした通知は、どれだったか分からない。ページは更新があったもの
+                    // として扱い、スレッドと発言とエージェントの状態を取り直す。
+                    Err(_) => ("lagged", "{}".to_string()),
+                };
+                Some(Ok::<_, Infallible>(
+                    SseEvent::default().event(name).data(data),
+                ))
+            }
         });
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }

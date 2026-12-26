@@ -883,36 +883,72 @@ async fn explanation_accepts_known_old_code_bases_but_not_unknown_tokens_or_curr
     );
 }
 
-#[tokio::test]
-async fn held_explanation_versions_are_not_discarded_to_accept_an_over_capacity_update() {
-    let server = AgentServer::start().await;
+/// 説明を版 1 から 128 まで更新し、`held` が選んだ版を `screen` の画面に保持させる。版の数の上限
+/// （128）に達しているので、次の更新は古い版を 1 つ外さないと入らない。返すのはその次の更新。
+async fn fill_explanation_history(
+    server: &AgentServer,
+    screen: &str,
+    held: impl Fn(u64) -> bool,
+) -> Value {
     let context: Value = server
         .agent_post("context", json!({}))
         .await
         .json()
         .await
         .unwrap();
-    for expected in 0..128 {
-        assert_eq!(server.agent_post("explain",json!({"expected_revision":expected,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(),200);
+    let update = |expected: u64| json!({"expected_revision":expected,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
+    for revision in 1..=128 {
         assert_eq!(
             server
-                .page
-                .post(
-                    "api/explanation",
-                    json!({"op":"hold","screen":"reader","revision":expected+1})
-                )
+                .agent_post("explain", update(revision - 1))
                 .await
                 .status(),
             200
         );
+        if held(revision) {
+            assert_eq!(
+                server
+                    .page
+                    .post(
+                        "api/explanation",
+                        json!({"op":"hold","screen":screen,"revision":revision})
+                    )
+                    .await
+                    .status(),
+                200
+            );
+        }
     }
+    update(128)
+}
+
+/// 画面の通知の流れを開く。応答のヘッダが届いた時点で、サーバはその画面をつながっているとみなす。
+async fn open_screen_stream(server: &AgentServer, screen: &str) -> reqwest::Response {
+    let stream = server
+        .page
+        .get(&format!("api/events?screen={screen}"))
+        .await;
+    assert_eq!(stream.status(), 200);
+    stream
+}
+
+#[tokio::test]
+async fn versions_held_by_a_connected_screen_are_not_discarded_to_accept_an_over_capacity_update() {
+    let server = AgentServer::start().await;
+    let _stream = open_screen_stream(&server, "reader").await;
+    let update = fill_explanation_history(&server, "reader", |_| true).await;
     let before = server.sink.last_state();
-    let update = json!({"expected_revision":128,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     assert_eq!(
         server.agent_post("explain", update.clone()).await.status(),
         413
     );
     assert_eq!(server.sink.last_state(), before);
+    let context: Value = server
+        .agent_post("context", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
     let refreshed: Value = server
         .page
         .get("api/review?refresh=1")
@@ -941,6 +977,71 @@ async fn held_explanation_versions_are_not_discarded_to_accept_an_over_capacity_
         200
     );
     assert_eq!(server.agent_post("explain", update).await.status(), 200);
+    assert_eq!(
+        server.page.get("api/explanation?revision=1").await.status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn versions_held_by_a_screen_without_an_event_stream_are_discarded_when_room_is_needed() {
+    let server = AgentServer::start().await;
+    let update = fill_explanation_history(&server, "closed", |_| true).await;
+    assert_eq!(server.agent_post("explain", update).await.status(), 200);
+    assert_eq!(
+        server.page.get("api/explanation?revision=1").await.status(),
+        404
+    );
+    assert_eq!(
+        server.page.get("api/explanation?revision=2").await.status(),
+        200
+    );
+    assert_eq!(
+        server
+            .page
+            .post(
+                "api/explanation",
+                json!({"op":"hold","screen":"closed","revision":1})
+            )
+            .await
+            .status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn a_version_held_by_a_screen_without_an_event_stream_stays_while_other_versions_make_room() {
+    let server = AgentServer::start().await;
+    let update = fill_explanation_history(&server, "closed", |revision| revision == 1).await;
+    assert_eq!(server.agent_post("explain", update).await.status(), 200);
+    assert_eq!(
+        server.page.get("api/explanation?revision=1").await.status(),
+        200
+    );
+    assert_eq!(
+        server.page.get("api/explanation?revision=2").await.status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn holds_stop_counting_when_the_room_is_needed_after_the_screen_stream_closes() {
+    let server = AgentServer::start().await;
+    let stream = open_screen_stream(&server, "reader").await;
+    let update = fill_explanation_history(&server, "reader", |_| true).await;
+    assert_eq!(
+        server.agent_post("explain", update.clone()).await.status(),
+        413
+    );
+
+    drop(stream);
+
+    eventually(
+        "the update being accepted after the stream closed",
+        async || server.agent_post("explain", update.clone()).await.status(),
+        |status| *status == 200,
+    )
+    .await;
     assert_eq!(
         server.page.get("api/explanation?revision=1").await.status(),
         404

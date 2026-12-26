@@ -7,10 +7,10 @@ use axum::{
 };
 use kemi_core::domain::agent::{AgentEvent, HandedComment};
 use kemi_core::domain::explanation::{
-    CONTEXT_CONTRACT_VERSION, CodeReferenceEntry, ExplanationDocument, ExplanationHistory,
-    ExplanationReference, ExplanationSection, ExplanationVersion, ReferenceContext, ReferenceUnit,
-    RetainedVersions, explanation_line_budget, history_candidate, validate_update,
-    validate_version,
+    CONTEXT_CONTRACT_VERSION, CodeReferenceEntry, ExplanationDocument, ExplanationError,
+    ExplanationHistory, ExplanationReference, ExplanationSection, ExplanationVersion,
+    ReferenceContext, ReferenceUnit, RetainedVersions, explanation_line_budget, history_candidate,
+    validate_update, validate_version,
 };
 use kemi_core::domain::review::{Comment, CommentTarget};
 use serde::Deserialize;
@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use super::{ApiError, ensure_display_persisted};
 use crate::code_lines::{LinesError, Targets, confirm, explanation_lines};
 use crate::explanation::reference_map;
+use crate::screens::ConnectedScreens;
 use crate::{AppState, Event, PersistGuarded};
 
 #[derive(Deserialize)]
@@ -180,8 +181,12 @@ fn update_error(error: kemi_core::domain::explanation::ExplanationError) -> ApiE
 }
 
 /// 新しい版を足し、容量に収まるまで古い版を外した保存状態の候補。
+///
+/// 画面が保持する版は、まずすべて外さずに収める。それで収まらないときだけ、通知の流れが
+/// つながっていない画面の保持を数えずに収め直す（閉じた・読み込み直したページは保持を解放しない）。
 fn explanation_candidate(
     guarded: &PersistGuarded,
+    connected: &ConnectedScreens,
     session: &crate::session::Session,
     incoming: &ExplanationVersion,
     revision: u64,
@@ -208,27 +213,36 @@ fn explanation_candidate(
         })
         .collect();
     let other_saved_bytes = kemi_core::session::additional_saved_size(&candidate);
-    let screens: Vec<_> = guarded
-        .explanation_holds
-        .values()
-        .flatten()
-        .copied()
-        .collect();
-    let versions = history_candidate(
-        session
-            .state
-            .explanation
-            .as_ref()
-            .map_or(&[], |h| h.versions.as_slice()),
-        incoming.clone(),
-        &RetainedVersions {
-            comments: &comments,
-            events: &events,
-            screens: &screens,
-            other_saved_bytes,
-            saved_lines: &line_sizes,
-        },
-    )
+    let held = |counted: &dyn Fn(&str) -> bool| -> Vec<u64> {
+        guarded
+            .explanation_holds
+            .iter()
+            .filter(|(screen, _)| counted(screen))
+            .flat_map(|(_, revisions)| revisions)
+            .copied()
+            .collect()
+    };
+    let fit = |screens: &[u64]| {
+        history_candidate(
+            session
+                .state
+                .explanation
+                .as_ref()
+                .map_or(&[], |h| h.versions.as_slice()),
+            incoming.clone(),
+            &RetainedVersions {
+                comments: &comments,
+                events: &events,
+                screens,
+                other_saved_bytes,
+                saved_lines: &line_sizes,
+            },
+        )
+    };
+    let versions = match fit(&held(&|_| true)) {
+        Err(ExplanationError::Capacity) => fit(&held(&|screen| connected.is_connected(screen))),
+        fitted => fitted,
+    }
     .map_err(|error| ApiError::too_large(error.to_string()))?;
     explanation_lines.retain(|revision, _| versions.iter().any(|v| v.revision == *revision));
     candidate.saved_lines.explanation = explanation_lines;
@@ -325,7 +339,7 @@ pub(crate) async fn explain(
     // 検査、保存、状態への反映は保存の門とセッションのロックを持ったまま続けて行う。保存は書き込みを
     // 含むので、ロックごと blocking pool で走らせる。
     crate::session::blocking(move || {
-        let gate = super::mutation_gate(&state)?;
+        let mut gate = super::mutation_gate(&state)?;
         let sink = state
             .session_sink
             .as_ref()
@@ -376,9 +390,19 @@ pub(crate) async fn explain(
         };
         validate_version(&incoming).map_err(|error| ApiError::bad_request(error.to_string()))?;
         let lines = lines.map_err(lines_error)?;
-        let candidate = explanation_candidate(&gate, &session, &incoming, revision, lines)?;
+        let candidate =
+            explanation_candidate(&gate, &state.screens, &session, &incoming, revision, lines)?;
         sink.save_explanation_state(candidate.clone())
             .map_err(ApiError::internal)?;
+        // 外した版の保持は、もう指す版が無い。外すのはつながっていない画面の保持だけで、
+        // つながっている画面の保持が指す版は外していない。
+        if let Some(history) = &candidate.explanation {
+            let kept = |revision: &u64| history.versions.iter().any(|v| v.revision == *revision);
+            gate.explanation_holds.retain(|_, revisions| {
+                revisions.retain(kept);
+                !revisions.is_empty()
+            });
+        }
         session.state.explanation = candidate.explanation;
         session.state.comments = candidate.comments;
         session.state.saved_lines = candidate.saved_lines;

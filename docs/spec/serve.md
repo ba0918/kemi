@@ -62,6 +62,9 @@
   - `GET /s/<token>/api/events`: `R-LIVE` の通知と、エージェントの返信・発言・状態の通知（SSE）。
     ページは `?screen=<画面の識別子>` を添える。識別子は説明の版の保持を要求するときと同じもので、
     秘密ではない。空か 128 バイトを超える識別子は 400 で断る。添えない接続も受け付ける。
+    サーバは、その識別子の流れが 1 本以上開いている間、画面がつながっているとみなす。説明の更新に容量が
+    足りないとき、つながっていない画面の説明の版の保持は数えない（[R-EXPLANATION-SESSION](explanation-contracts.md#r-explanation-session-保存と復元)）。
+    識別子を添えない接続は、どの画面もつながっているとはみなさない。
   - エージェント用の API（`kemi wait` / `kemi reply` が使う）。受理の条件は
     [agent-channel.md](agent-channel.md#r-agent-link-つなぎ先と安全)、URL の形は DA1。
   - `--live` では中継のための 2 つ目のポートを持つ（[live.md](live.md#r-page-proxy-中継と安全)）。

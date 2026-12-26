@@ -283,6 +283,7 @@ async fn run_servers(
             registered_pages: std::collections::BTreeSet::new(),
             explanation_holds: std::collections::BTreeMap::new(),
         }),
+        screens: Arc::default(),
         events,
         agent: AgentChannel {
             link: Mutex::new(agent),
