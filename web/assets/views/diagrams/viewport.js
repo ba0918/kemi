@@ -198,7 +198,9 @@ export function diagramViewport(part, modal = false, options = {}) {
   const resize = new ResizeObserver(() => { if (signature !== conditions()) schedule(); if (fitted) whole(); });
   const observer = new MutationObserver(records => {
     if (!host.isConnected) { observer.disconnect(); resize.disconnect(); document.fonts.removeEventListener('loadingdone', schedule); window.removeEventListener('resize', schedule); zoom.destroy(); return; }
-    if (records.some(record => (record.type === 'attributes' && !(record.target instanceof SVGElement)) || document.head.contains(record.target)) && signature !== conditions()) schedule();
+    // 文字の大きさ・書体・zoom・見えるかどうかを変えうるのは、図の祖先（と面そのもの）の属性と head の中身だけ。
+    // ほかの要素の属性（Code の見方のスクロールで毎フレーム変わる行の style など）では条件を読み直さない。
+    if (records.some(record => (record.type === 'attributes' && !(record.target instanceof SVGElement) && record.target.contains(surface)) || document.head.contains(record.target)) && signature !== conditions()) schedule();
   });
   requestAnimationFrame(() => {
     if (!host.isConnected) return;
