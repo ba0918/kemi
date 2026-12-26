@@ -455,9 +455,14 @@ mod tests {
             saved,
             saved_lines(&old, &shifted, ReferenceSide::New, 6, 8).unwrap()
         );
+        let removed: Vec<String> = shifted
+            .iter()
+            .filter(|line| line.as_str() != "inserted")
+            .cloned()
+            .collect();
         assert_eq!(
             saved,
-            saved_lines(&old, &new, ReferenceSide::New, 6, 8).unwrap()
+            saved_lines(&old, &removed, ReferenceSide::New, 6, 8).unwrap()
         );
     }
 
