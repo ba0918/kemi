@@ -973,7 +973,8 @@ export async function latePlacesKeepTheirWidth(repository) {
 
 /**
  * 保存している間の書きかけ（R-PAGE-COMMENT）: 保存の要求が返るまで、場所を足す・取り消す・消す・本文を書き換えることは
- * できず、保存し終えると書く欄が空いて、また書ける。保存したコメントは保存を押したときの場所と本文を持つ。
+ * できず、上部とページのツリーの表示幅もページも変えられない。保存し終えると書く欄が空いて、また書ける。保存したコメントは
+ * 保存を押したときの場所と本文を持つ。
  */
 export async function draftsStayWhileSaving(repository) {
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi }) => {
@@ -1011,23 +1012,16 @@ export async function draftsStayWhileSaving(repository) {
     // 画像は場所のあるページとその表示幅で作るので、保存している間は表示幅もページも変えさせない。
     const widthLocked = `JSON.stringify(Array.from(document.querySelectorAll('.lv-widths button')).every((choice) => choice.disabled) && document.querySelector('.lv-width-input').disabled)`;
     assert.equal(await evaluate(widthLocked), 'true', 'the width buttons and input are locked while saving');
-    await evaluate(`(() => {
-      window.__kemiPageLoads = 0;
-      window.addEventListener('message', (event) => {
-        if (event.data?.kemi === 'live' && event.data.type === 'page') window.__kemiPageLoads += 1;
-      });
-      return true;
-    })()`);
-    await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-width-tag[data-width="1280"]');
-    await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
-    // 保存している間は表示幅もページも切り替えないので、何も起きないことには合図が無い。
-    await new Promise((done) => setTimeout(done, 1500));
-    assert.equal(await evaluate(`document.querySelector('${livePane} .lv-frame').style.width`), '390px', 'the width is not changed from the page tree while saving');
-    assert.equal(await evaluate(`window.__kemiPageLoads`), 0, 'the page is not opened again while saving');
+    // ページのツリーの表示幅とページを開く操作も、保存している間は押せない。
+    const treeLocked = (disabled) => `Array.from(document.querySelectorAll('#page-tree .lv-page-open, #page-tree .lv-width-tag')).every((choice) => choice.disabled === ${disabled})`;
+    assert.equal(await evaluate(`document.querySelectorAll('#page-tree .lv-page[data-page="/rich.html"] .lv-width-tag[data-width="1280"], #page-tree .lv-page[data-page="/rich.html"] .lv-page-open').length`), 2, 'the page tree lists the page with its widths');
+    assert.equal(await evaluate(treeLocked(true)), true, 'the widths and pages of the page tree are locked while saving');
+    assert.equal(await evaluate(`document.querySelector('${livePane} .lv-frame').style.width`), '390px', 'the width stays while saving');
     await evaluate(`window.__kemiHeldSaves.forEach((release) => release()); true`);
     await waitFor(`${draftNumbers} === '[]'`);
     assert.equal(await evaluate(`document.querySelector('#live-compose .lv-compose-body').readOnly`), false, 'the body can be written again after saving');
     assert.equal(await evaluate(`JSON.stringify(Array.from(document.querySelectorAll('.lv-widths button')).some((choice) => choice.disabled) || document.querySelector('.lv-width-input').disabled)`), 'false', 'the width can be changed again after saving');
+    assert.equal(await evaluate(treeLocked(false)), true, 'the widths and pages of the page tree can be chosen again after saving');
     const comment = (await reviewJson(kemi)).comments.at(-1);
     assert.deepEqual([comment.body, comment.page.places.map((place) => place.n)], ['saved as it was', [1]]);
     await clickInPane(livePane, 40, 100);
