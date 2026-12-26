@@ -1783,6 +1783,50 @@ async fn the_current_lines_of_a_reference_are_read_by_file_id_and_refused_with_a
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_current_lines_follow_a_file_edited_on_disk_before_refresh() {
+    let repo = TempRepo::new();
+    repo.write("c.txt", "1\n2\n3\n");
+    repo.commit("base");
+    repo.write("c.txt", "1\ntwo\n3\n");
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = AgentServer::start_with(source).await;
+    let review = server.page.get_json("api/review").await;
+    let id = review["groups"][0]["files"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let query = format!("api/lines/{id}?side=new&start=2&end=3");
+    let texts = |lines: &Value| -> Vec<String> {
+        lines["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| {
+                format!(
+                    "{} {}",
+                    line["kind"].as_str().unwrap(),
+                    line["text"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        texts(&server.page.get_json(&query).await),
+        ["add two", "unchanged 3"]
+    );
+    repo.write("c.txt", "1\nzwei\ndrei\n");
+    assert_eq!(
+        texts(&server.page.get_json(&query).await),
+        ["add zwei", "add drei"]
+    );
+    repo.write("c.txt", "1\ntwo\n3\n");
+    assert_eq!(
+        texts(&server.page.get_json(&query).await),
+        ["add two", "unchanged 3"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_untracked_file_edited_on_disk_before_refresh_is_judged_by_the_bytes_read_at_receipt() {
     let repo = TempRepo::new();
     repo.write("a.txt", "one\n");

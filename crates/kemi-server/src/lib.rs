@@ -467,6 +467,8 @@ pub(crate) struct AppState {
     /// `--live` の中継の情報。トークンの URL で cookie を入れ、`api/review` に添える。
     pub live: Option<Arc<live::LiveInfo>>,
     pub(crate) clock: Clock,
+    /// `api/lines` が最後に並べたファイルの 1 列の差分。読んだ内容が同じなら並べ直さない。
+    pub(crate) current_lines: Mutex<Option<api::CurrentLinesMemo>>,
 }
 
 impl AppState {

@@ -42,6 +42,7 @@ pub(crate) use self::channel::start_status_ticker;
 use self::channel::{agent_json, hand_api, message_api};
 use self::comments::comment_api;
 use self::file::file_api;
+pub(crate) use self::lines::CurrentLinesMemo;
 use self::mock::{assign_mock, list_mock_files, list_mocks, mock_file};
 use self::rendered::{render_file, repository_image, review_image};
 use self::review_json::{current_explanation_json, review_json};

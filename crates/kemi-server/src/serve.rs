@@ -296,6 +296,7 @@ async fn run_servers(
         },
         live: live.as_ref().map(|(_, info, _)| info.clone()),
         clock: params.clock,
+        current_lines: Mutex::new(None),
     });
 
     if let Some(agent) = &params.agent {
