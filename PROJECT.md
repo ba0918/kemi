@@ -40,7 +40,7 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | `app.js` | 結線と起動だけ。すべてを import してよい唯一のモジュール |
 | `features/` | 状態を変え、`api.js` を呼び、描き直す。`features/explanation/` は `explanation` の一部（親の `explanation.js` が import し、親を呼ぶときは `actions` を通す） |
 | `views/` | 要素を作る。`api.js` を除く leaf と、ほかの `views/` を import してよい（循環させない）。`api.js`・`features/`・`app.js` は import しない。`views/diagrams/` は図の view で、`diagrams/` を使う |
-| leaf | `model.js`（純粋）、`conversation-model.js`（会話パネルとエージェントとの往復の純粋な読み）、`api.js`（通信）、`dom.js`（要素と道具）、`state.js`（状態と派生の読み）、`storage.js`（localStorage）、`actions.js`（下から上を呼ぶ入れ物）、`live-model.js`（`--live` のページの見方の純粋な読みと、書いているページへのコメントの場所の扱い）、`live-diff.js`（`--live` の差分の純粋な処理。要素の記述を比べて変化の一覧を作る）、`explanation-model.js`（説明ビューの純粋な読み）、`diagrams/`（shoryo から取り込んだ図の描画の束。DOM を使う。上流とそろえるため、中身を kemi の層に合わせて書き換えない） |
+| leaf | `model.js`（純粋）、`conversation-model.js`（会話パネルとエージェントとの往復の純粋な読み）、`api.js`（通信）、`dom.js`（要素と道具）、`state.js`（状態と派生の読み）、`storage.js`（localStorage）、`actions.js`（下から上を呼ぶ入れ物）、`live-model.js`（`--live` のページの見方の純粋な読みと、書いているページへのコメントの場所の扱い）、`live-diff.js`（`--live` の差分の純粋な処理。要素の記述を比べて変化の一覧を作る）、`explanation-model.js`（説明ビューの純粋な読み）、`element-references.js`（図の要素の参照の純粋な読み。参照を持つ要素の印と、コードの面の Prev / Next の順）、`content-types.js`（抜粋のパーツと保存した行の JSDoc の型だけ）、`diagrams/`（shoryo から取り込んだ図の描画の束。DOM を使う。上流とそろえるため、中身を kemi の層に合わせて書き換えない） |
 
 - 下から上への呼び出し（view のボタンが feature を呼ぶ、前の feature が後ろの feature を
   呼ぶ）は `actions.js` を通す。中身は `app.js` が起動時に `bindActions` で 1 回だけ入れる。
@@ -103,7 +103,7 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | Browser（コメント札のレイアウト） | `node scripts/test-comment-chip-layout.mjs <target/release/kemi>`（agent-browser が要る） |
 | Browser（コードの見方の操作の細部） | `node scripts/test-review-interactions.mjs <target/release/kemi>`（agent-browser が要る。行に乗せたときの本文の位置、コメントの編集の suggestion、確認ダイアログのフォーカス、`?` のキー操作の一覧） |
 | Browser（偽サーバ） | `node scripts/test-horizontal-scroll.mjs`（agent-browser が要る。`web/` は自前の HTTP サーバから配るので引数は無い） |
-| Browser（`--live`） | `node scripts/test-live.mjs <target/release/kemi> [<場面>...]`（agent-browser が要る。場面は `scripts/live/` の場面の関数の名前で、並べた順に走る。省くと全部。`<場面>:<値>` は値を受け取る場面にだけ渡せる） |
+| Browser（`--live`） | `node scripts/test-live.mjs <target/release/kemi> [<場面>...]`（agent-browser が要る。場面は `scripts/live/` の場面の関数の名前で、並べた順に走る。省くと全部。`<場面>:<値>` は値を受け取る場面にだけ渡せる。場面が落ちても残りの場面を走らせ、最後に落ちた場面を並べて 0 でない終了コードで終わる） |
 | Browser（説明の見方） | `node scripts/test-explanation-view.mjs <target/release/kemi> [--parts-only \| --navigation \| --live-navigation \| --range-navigation \| --code-links \| --code-panel]`（どれか 1 つで、その節だけ: 復元した会話の parts、説明の見方、`--live` の説明、コミット範囲の参照、抜粋と保存した行、図の要素から開くコードの面） / `node scripts/test-explanation-selection.mjs <target/release/kemi>`（agent-browser が要る） |
 | Release plan | `dist plan`（cargo-dist をローカルに入れて実行） |
 
