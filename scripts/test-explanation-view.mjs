@@ -1375,6 +1375,29 @@ if (runs('--code-panel')) {
     await wait(focusedAsk,5000).catch(()=>{});
     assert.equal(await evaluate(focusedAsk),true,`closing returns focus to the pressed element in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
     console.log('PASS: closing the panel opened from a reply diagram returns focus to the pressed element in the redrawn thread');
+    // 返信の図を別表示で開いている間にスレッドを描き直しても（発言が届く）、別表示を閉じるとフォーカスは画面にある
+    // スレッドの中へ戻り、別表示の中で要素を押すと、描き直した図の要素から面を開く。
+    const separately=async()=>{
+      await evaluate(`(()=>{const b=${replyLink('ask')}.closest('.part-diagram').querySelector('button[aria-label="Open diagram separately"]');window.__kemiEnlarge=b;b.click();return true})()`);
+      await wait(`!!document.querySelector('dialog text[data-message-label]')`);
+      await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'message',body:'Redraw the thread.'}]})});
+      await wait(`!window.__kemiEnlarge.isConnected && !!${replyLink('ask')}`);
+    };
+    await separately();
+    await browser('find','role','button','click','--name','Close diagram','--exact');
+    await wait(`!document.querySelector('dialog')`);
+    assert.equal(await evaluate(`(()=>{const a=document.activeElement;return a.isConnected&&a!==document.body&&document.querySelector('#cv-thread').contains(a);})()`),true,`closing the separate view returns focus into the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
+    console.log('PASS: closing the separate view of a reply diagram after the thread was redrawn returns focus into the thread');
+    await separately();
+    await evaluate(`document.querySelector('dialog [data-element-id="ask"]').focus();true`);
+    await browser('press','Enter');
+    await wait(`!document.querySelector('dialog') && ${panelShown}`);
+    assert.equal((await evaluate(panelState)).name,'Reader → Server: Ask');
+    await browser('press','Escape');
+    await wait(conversationShown);
+    await wait(focusedAsk,5000).catch(()=>{});
+    assert.equal(await evaluate(focusedAsk),true,`after a press in the separate view of a redrawn diagram, closing the panel returns focus to the element in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
+    console.log('PASS: a press in the separate view after the thread was redrawn opens the panel from the redrawn diagram');
     // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
     await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],labels:['Ask ‹›','Plain','Retry','Done ‹›'],
       first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},rows:['fn line_24() {}','fn line_25() {}']},

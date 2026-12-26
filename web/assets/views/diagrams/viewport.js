@@ -37,6 +37,28 @@ export function diagramCommentButton(title, comment) {
 }
 
 /**
+ * @typedef {{part: object, host: HTMLElement, svg: SVGSVGElement, enlarge: HTMLButtonElement, links: import('./elements.js').ElementLinks | undefined}} InlineDiagram
+ */
+
+/** インラインの図の要素から、その図。別表示を開いている間に図が描き直されたとき、いま画面にある同じ図を探すのに使う。 */
+/** @type {WeakMap<Element, InlineDiagram>} */
+const inlineDiagrams = new WeakMap();
+
+/**
+ * 別表示を開いたインラインの図。描き直されて画面から外れていれば、いま画面にある同じパーツの図。無ければ開いたときの図。
+ * @param {InlineDiagram} opened
+ * @returns {InlineDiagram}
+ */
+function currentInline(opened) {
+  if (opened.host.isConnected) return opened;
+  for (const host of document.querySelectorAll('section.part-diagram:not(.part-diagram-modal)')) {
+    const found = inlineDiagrams.get(host);
+    if (found && found.part === opened.part) return found;
+  }
+  return opened;
+}
+
+/**
  * @param {import('../../content-types.js').IdentifiedSequence|import('../../diagrams/types.js').Flow} part @param {boolean} [modal]
  * @param {{comment?: (button: HTMLButtonElement) => void, close?: () => void, links?: import('./elements.js').ElementLinks}} [options]
  * close は別表示を閉じる処理（別表示でだけ渡す）。links は参照を持つ要素を押したときの受け手。別表示には、別表示を閉じてから
@@ -100,7 +122,11 @@ export function diagramViewport(part, modal = false, options = {}) {
       const dialog = document.createElement('dialog'); dialog.className = 'part-diagram-dialog';
       dialog.setAttribute('aria-label', part.title);
       dialog.addEventListener('keydown', event => event.stopPropagation());
-      const finish = () => { dialog.close(); dialog.remove(); enlarge.focus(); host.scrollIntoView({ block: 'nearest' }); };
+      // 開いている間に会話パネルの描き直しで図が作り直されていれば、閉じた後は画面にある同じ図へ戻る。
+      const finish = () => {
+        const shown = currentInline(self);
+        dialog.close(); dialog.remove(); shown.enlarge.focus(); shown.host.scrollIntoView({ block: 'nearest' });
+      };
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(); });
       // 暗くした背景を押しても閉じる。背景を押すと dialog 自身に届くので、箱の外かを位置で見分ける（箱の余白も dialog に届く）。
       dialog.addEventListener('click', event => {
@@ -109,18 +135,21 @@ export function diagramViewport(part, modal = false, options = {}) {
       });
       // 面は別表示の上には出さない。別表示を閉じ、インラインの同じ要素から開く（読み位置、フォーカス、Prev / Next は
       // インラインの図を基準にする）。インラインの要素が描き直しの途中で見つからなければ、図のまとまりを基準にする。
-      const links = options.links;
-      const pressed = links && {
-        part: links.part,
+      const pressed = options.links && {
+        part: options.links.part,
         open: (/** @type {string} */ id) => {
+          const shown = currentInline(self);
           finish();
-          links.open(id, svg.querySelector(`[data-element-id="${CSS.escape(id)}"]`) ?? host);
+          (shown.links ?? options.links)?.open(id, shown.svg.querySelector(`[data-element-id="${CSS.escape(id)}"]`) ?? shown.host);
         },
       };
       const view = diagramViewport(part, true, { close: finish, links: pressed || undefined });
       dialog.append(view); document.body.append(dialog); dialog.showModal();
       /** @type {HTMLButtonElement|null} */ (view.querySelector('button[aria-label="Close diagram"]'))?.focus();
     });
+    /** @type {InlineDiagram} */
+    const self = { part, host, svg, enlarge, links: options.links };
+    inlineDiagrams.set(host, self);
     if (options.comment) controls.append(diagramCommentButton(part.title, options.comment));
   }
   surface.addEventListener('keydown', event => {
