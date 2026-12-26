@@ -378,7 +378,13 @@ function changeItems(className, changes, listed, handlers, onListed) {
   list.append(more);
   showUpTo(Math.max(listed, LISTED_CHANGES));
   showMore.addEventListener("click", () => {
+    const focused = document.activeElement === showMore;
+    const first = shown;
     showUpTo(shown + LISTED_CHANGES);
+    // 残りを全部出すと押した操作は隠れるので、フォーカスを body に落とさず、足した最初の行へ移す。
+    if (focused && more.hidden) {
+      /** @type {HTMLElement | null} */ (list.children[first]?.querySelector(".lv-change-go") ?? null)?.focus();
+    }
     onListed(shown);
   });
   return list;

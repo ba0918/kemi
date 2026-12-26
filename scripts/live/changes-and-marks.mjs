@@ -905,3 +905,29 @@ export async function manyElementsAreRecordedAndCompared(repository) {
     console.log('PASS 変化が多いときも、続きを出す操作で一覧の残りをすべて見られる');
   });
 }
+
+/**
+ * 変化の一覧の続きを出す操作（`Show more`）で残りを全部出すと、その操作は隠れる。押した操作にあったフォーカスは
+ * body に落とさず、足した最初の行へ移す。
+ */
+export async function showMoreLeavesTheFocusInTheList(repository) {
+  const cards = 310;
+  const page = `many.html?cards=${cards}`;
+  await withLiveReview({ repository, page }, async ({ kemi, dev }) => {
+    await browser('set', 'viewport', '1280', '900');
+    await browser('open', kemi.url);
+    await waitForSnapshot(kemi, startSnapshot, `${changeList}?.dataset.main === '0'`, 120000);
+    await writeFile(join(dev.dir, 'many.css'), manyCss('rgb(214, 69, 69)'));
+    await waitFor(`${changeList}?.dataset.main === '${cards}'`, 120000);
+    const before = await evaluate(`${changeList}.querySelectorAll('.lv-change-main .lv-change').length`);
+    await evaluate(`(() => { const more = ${changeList}.querySelector('.lv-change-main .lv-change-more:not([hidden]) button'); more.focus(); more.click(); return true; })()`);
+    assert.equal(await evaluate(`${changeList}.querySelectorAll('.lv-change-main .lv-change').length`), cards);
+    const focus = await evaluate(`(() => {
+      const active = document.activeElement;
+      const first = ${changeList}.querySelectorAll('.lv-change-main .lv-change')[${before}];
+      return JSON.stringify({ onFirstAdded: active.isConnected && active.tagName === 'BUTTON' && first.contains(active), active: active.outerHTML.slice(0, 120) });
+    })()`);
+    assert.equal(JSON.parse(focus).onFirstAdded, true, `focus moves to the first added row: ${focus}`);
+    console.log('PASS 変化の一覧の続きを出す操作で残りを全部出すと、フォーカスは足した最初の行へ移る');
+  });
+}

@@ -59,6 +59,7 @@ import {
   cssomChangesAreFollowed,
   widthSwitchesWithoutResizingTheDocument,
   manyElementsAreRecordedAndCompared,
+  showMoreLeavesTheFocusInTheList,
 } from './live/changes-and-marks.mjs';
 import {
   toolsAndTheHintStartTheFirstComment,
@@ -135,6 +136,7 @@ const SCENES = [
   cssomChangesAreFollowed,
   widthSwitchesWithoutResizingTheDocument,
   manyElementsAreRecordedAndCompared,
+  showMoreLeavesTheFocusInTheList,
   pageCommentPlacesArePutAndSaved,
   penPlacesLeaveOutWhatContainsTheLine,
   penGlowAndImageStayAroundTheDrawnArea,
