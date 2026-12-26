@@ -809,6 +809,17 @@ if (runs('--code-links')) {
     // スレッドの引用は元のブロックの抜粋、返信は返信の抜粋（新側の 3〜4 行は足した 2 行。消した行は範囲の最初の行より前）。
     assert.deepEqual(await evaluate(`Array.from(${thread}.querySelectorAll('.part-excerpt')).map(e=>e.querySelector('.line-reference-path').textContent)`),['src/a.rs:2–5 (new)','src/a.rs:3–4 (new)']);
     assert.deepEqual(await evaluate(rowsOf(`${thread}.querySelectorAll('.part-excerpt')[1]`)),['fn changed_3() {}','fn changed_4() {}']);
+    // 返信の抜粋を Show N more lines で開いた後に別の返信が届き、スレッドを描き直しても、抜粋は開いたまま。
+    const foldedReply={type:'excerpt',title:'Folded reply excerpt',reference:lineRef(11,30)};
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'reply',comment_id:comment.id,parts:[foldedReply]}]})});
+    const folded=`Array.from(${thread}.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Folded reply excerpt'))`;
+    await wait(`${rowsOf(folded)}.length===12`);
+    await evaluate(`(()=>{const e=${folded};window.__kemiUnfolded=e;Array.from(e.querySelectorAll('button')).find(b=>b.textContent.includes('Show 8 more lines')).click();return true})()`);
+    assert.equal((await evaluate(rowsOf(folded))).length,20);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'reply',comment_id:comment.id,body:'Redraw after unfolding.'}]})});
+    await wait(`!window.__kemiUnfolded.isConnected && ${thread}.textContent.includes('Redraw after unfolding.')`);
+    assert.deepEqual({rows:(await evaluate(rowsOf(folded))).length,more:await evaluate(`!!${folded}.querySelector('.saved-lines-more')`)},{rows:20,more:false},'the unfolded reply excerpt stays unfolded after the thread is redrawn');
+    console.log('PASS: a reply excerpt opened with Show N more lines stays open when another reply redraws the thread');
     await browser('find','role','button','click','--name','‹ Conversation');
     const list=`document.querySelector('#cv-list')`;
     const message=`Array.from(${list}.querySelectorAll('.part-excerpt')).find(e=>e.textContent.includes('Message excerpt'))`;
@@ -874,8 +885,10 @@ if (runs('--code-links')) {
     assert.deepEqual(await evaluate(rowsOf(block('short'))),['fn line_2() {}','fn line_3() {}','fn line_4() {}','fn line_5() {}','fn changed_3() {}','fn changed_4() {}','fn edited_5() {}']);
     await browser('find','role','button','click','--name','‹ Conversation').catch(()=>{});
     await evaluate(`${block('short')}.querySelector('.explanation-card').click();true`);
-    await wait(`Array.from(${thread}.querySelectorAll('.part-excerpt')).length===2`);
+    await wait(`Array.from(${thread}.querySelectorAll('.part-excerpt')).length===3`);
     assert.deepEqual(await evaluate(rowsOf(`${thread}.querySelectorAll('.part-excerpt')[1]`)),['fn changed_3() {}','fn changed_4() {}']);
+    // 開いた抜粋はページを開いている間だけ覚えるので、復元したページでは畳んで出す。
+    assert.equal((await evaluate(rowsOf(folded))).length,12,'the reply excerpt opened before suspending is folded again after resuming');
     console.log('PASS: suspended and resumed excerpts show the same saved lines in the explanation and the conversation');
   } finally {
     await close();

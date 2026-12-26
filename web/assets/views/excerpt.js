@@ -63,14 +63,20 @@ export function showSavedLineColors(host, html) {
 
 /**
  * 保存した行。fold なら 14 行を超えたとき途中を畳み、`Show N more lines` でその場で全部を出す。
+ * keep に開いたことが残っていれば（会話パネルの描き直しの前に開いていた）、畳まずに出す。
  * 行は出した後に、`path` の言語で色付けする。
  * @param {SavedLine[]} lines
  * @param {boolean} fold
  * @param {string} path
+ * @param {import('./parts.js').ReaderKeep} [keep]
  */
-export function savedLinesView(lines, fold, path) {
+export function savedLinesView(lines, fold, path, keep) {
   const host = el("div", "saved-lines");
-  const { head, hidden, tail } = fold ? foldSavedLines(lines) : { head: lines, hidden: 0, tail: [] };
+  /** @type {string | undefined} */
+  let signed;
+  const sign = () => (signed ??= JSON.stringify([path, lines]));
+  const opened = fold && keep?.read(sign)?.kind === "excerpt";
+  const { head, hidden, tail } = fold && !opened ? foldSavedLines(lines) : { head: lines, hidden: 0, tail: [] };
   appendRows(host, head);
   if (hidden > 0) {
     const more = button("saved-lines-more");
@@ -79,6 +85,7 @@ export function savedLinesView(lines, fold, path) {
     more.append(dots, textEl("span", "", `Show ${hidden} more lines`));
     more.addEventListener("click", () => {
       const focused = document.activeElement === more;
+      keep?.write(sign, { kind: "excerpt" });
       host.replaceChildren();
       appendRows(host, lines);
       showSavedLineColors(host, savedColors.get(host) ?? null);
@@ -111,7 +118,7 @@ const checks = new WeakMap();
  * 参照ごとの見出しの行（パス、Outdated、Open in Code）と保存した行。抜粋と、図の要素から開く面のカードが使う。
  * @param {LineReference} reference
  * @param {SavedLine[]} lines
- * @param {{className: string, fold: boolean, title?: string, comment?: (button: HTMLButtonElement) => void}} options
+ * @param {{className: string, fold: boolean, title?: string, comment?: (button: HTMLButtonElement) => void, keep?: import('./parts.js').ReaderKeep}} options
  */
 export function lineReferenceView(reference, lines, options) {
   const host = el("section", options.className);
@@ -143,7 +150,7 @@ export function lineReferenceView(reference, lines, options) {
   const unavailable = textEl("p", "line-reference-unavailable", "");
   unavailable.setAttribute("role", "status");
   unavailable.hidden = true;
-  host.append(head, unavailable, savedLinesView(lines, options.fold, reference.path));
+  host.append(head, unavailable, savedLinesView(lines, options.fold, reference.path, options.keep));
   let generation = 0;
   const check = () => {
     const current = ++generation;
@@ -170,13 +177,15 @@ export function lineReferenceView(reference, lines, options) {
  * @param {import('../content-types.js').Excerpt} part
  * @param {SavedLine[]} lines
  * @param {(button: HTMLButtonElement) => void} [comment] 説明のブロックの抜粋にだけ渡す
+ * @param {import('./parts.js').ReaderKeep} [keep] 会話パネルの抜粋にだけ渡す
  */
-export function excerptView(part, lines, comment) {
+export function excerptView(part, lines, comment, keep) {
   return lineReferenceView(part.reference, lines, {
     className: "part-excerpt",
     fold: true,
     title: part.title,
     comment,
+    keep,
   });
 }
 

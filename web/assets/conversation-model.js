@@ -358,3 +358,59 @@ const FOLLOW_MARGIN = 12;
 export function followsNewest(view) {
   return view.scrollHeight - view.scrollTop - view.clientHeight <= FOLLOW_MARGIN;
 }
+
+/**
+ * 会話パネルを描き直しても残す、読み手の状態（R-EXPLANATION-CODE-PANEL の `Show N more lines` で抜粋を開いたこと）。
+ * 鍵は書き込みの id とその中のパーツの位置。`sign` はそのパーツの中身の印で、`id` は書き込みが消えたときに捨てるのに使う。
+ * @typedef {{ kind: "excerpt" }} ReaderValue
+ * @typedef {Map<string, { id: string, sign: string, value: ReaderValue }>} ReaderStates
+ */
+
+/**
+ * 鍵に残した状態。中身の印が違えば（同じ位置のパーツの中身が変わった）捨てて null。
+ * 印は残した状態があるときだけ求める（保存した行は数十万行になり得る）。
+ * @param {ReaderStates} states
+ * @param {string} key
+ * @param {() => string} sign
+ * @returns {ReaderValue | null}
+ */
+export function readerState(states, key, sign) {
+  const kept = states.get(key);
+  if (!kept) {
+    return null;
+  }
+  if (kept.sign !== sign()) {
+    states.delete(key);
+    return null;
+  }
+  return kept.value;
+}
+
+/**
+ * 鍵の状態を残す。null なら忘れる。
+ * @param {ReaderStates} states
+ * @param {string} key
+ * @param {string} id 書き込みの id
+ * @param {() => string} sign
+ * @param {ReaderValue | null} value
+ */
+export function keepReaderState(states, key, id, sign, value) {
+  if (value === null) {
+    states.delete(key);
+  } else {
+    states.set(key, { id, sign: sign(), value });
+  }
+}
+
+/**
+ * 会話から消えた書き込みの状態を捨てる。
+ * @param {ReaderStates} states
+ * @param {Set<string>} ids いまある書き込み（コメント・返信・発言）の id
+ */
+export function pruneReaderStates(states, ids) {
+  for (const [key, kept] of states) {
+    if (!ids.has(kept.id)) {
+      states.delete(key);
+    }
+  }
+}

@@ -13,6 +13,9 @@ import {
   handControl,
   handLineState,
   otherThreadNews,
+  keepReaderState,
+  pruneReaderStates,
+  readerState,
   replaceComment,
   threadChip,
   threadUnread,
@@ -391,4 +394,50 @@ test("comments in the review list take the quoted block's saved lines of their o
   assert.equal(comments[1].quote_lines, lines[1].b0);
   assert.equal(comments[2].quote_lines, null);
   assert.equal("quote_lines" in comments[3], false);
+});
+
+test("a kept reader state comes back for the same key while the part's content is the same", () => {
+  /** @type {import("./conversation-model.js").ReaderStates} */
+  const states = new Map();
+  keepReaderState(states, "r1|1", "r1", () => "lines", { kind: "excerpt" });
+  assert.deepEqual(readerState(states, "r1|1", () => "lines"), { kind: "excerpt" });
+  assert.deepEqual(readerState(states, "r1|1", () => "lines"), { kind: "excerpt" });
+  assert.equal(readerState(states, "r1|2", () => "lines"), null);
+});
+
+test("a reader state is dropped once the part under its key has different content", () => {
+  /** @type {import("./conversation-model.js").ReaderStates} */
+  const states = new Map();
+  keepReaderState(states, "r1|1", "r1", () => "old lines", { kind: "excerpt" });
+  assert.equal(readerState(states, "r1|1", () => "new lines"), null);
+  assert.equal(readerState(states, "r1|1", () => "old lines"), null);
+});
+
+test("reading a key with no kept state does not compute the content's sign", () => {
+  /** @type {import("./conversation-model.js").ReaderStates} */
+  const states = new Map();
+  assert.equal(
+    readerState(states, "r1|1", () => {
+      throw new Error("sign computed");
+    }),
+    null,
+  );
+});
+
+test("keeping null forgets the reader state of the key", () => {
+  /** @type {import("./conversation-model.js").ReaderStates} */
+  const states = new Map();
+  keepReaderState(states, "m1|0", "m1", () => "part", { kind: "excerpt" });
+  keepReaderState(states, "m1|0", "m1", () => "part", null);
+  assert.equal(states.size, 0);
+});
+
+test("pruning drops the reader states of posts that are no longer in the conversation", () => {
+  /** @type {import("./conversation-model.js").ReaderStates} */
+  const states = new Map();
+  keepReaderState(states, "c1|quote", "c1", () => "a", { kind: "excerpt" });
+  keepReaderState(states, "r2|0", "r2", () => "b", { kind: "excerpt" });
+  keepReaderState(states, "m3|1", "m3", () => "c", { kind: "excerpt" });
+  pruneReaderStates(states, new Set(["c1", "m3"]));
+  assert.deepEqual([...states.keys()], ["c1|quote", "m3|1"]);
 });

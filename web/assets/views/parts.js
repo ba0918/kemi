@@ -6,26 +6,33 @@ import { gridView } from "./diagrams/grid.js";
 import { excerptView } from "./excerpt.js";
 
 /**
- * 返信・発言の本文。lines は parts の位置（文字列の添字）から、その抜粋の保存した行への表。
- * @param {string | {body: string|null, parts?: import('../content-types.js').ContentPart[]|null, lines?: Record<string, import('../content-types.js').PartLines>|null}} content
+ * 描き直しても残す読み手の状態の読み書き。`sign` はパーツの中身の印で、中身が変わったパーツには残した状態を戻さない。
+ * @typedef {{read: (sign: () => string) => import('../conversation-model.js').ReaderValue | null, write: (sign: () => string, value: import('../conversation-model.js').ReaderValue | null) => void}} ReaderKeep
  */
-export function contentView(content) {
+
+/**
+ * 返信・発言の本文。lines は parts の位置（文字列の添字）から、その抜粋の保存した行への表。
+ * keepAt はパーツの位置から、そのパーツの読み手の状態の読み書き。
+ * @param {string | {body: string|null, parts?: import('../content-types.js').ContentPart[]|null, lines?: Record<string, import('../content-types.js').PartLines>|null}} content
+ * @param {(index: number) => ReaderKeep} [keepAt]
+ */
+export function contentView(content, keepAt) {
   if (typeof content === "string" || !content.parts) {
     const body = typeof content === "string" ? content : (content.body ?? "");
     return partView({ type: "text", body });
   }
   const host = el("div", "content-parts");
   for (const [index, part] of content.parts.entries()) {
-    host.append(partView(part, { lines: content.lines?.[String(index)] }));
+    host.append(partView(part, { lines: content.lines?.[String(index)], keep: keepAt?.(index) }));
   }
   return host;
 }
 
 /**
- * @typedef {{onMarkdown?: (host: HTMLElement) => void, onBlockComment?: (button: HTMLButtonElement) => void, lines?: import('../content-types.js').PartLines}} PartHooks
+ * @typedef {{onMarkdown?: (host: HTMLElement) => void, onBlockComment?: (button: HTMLButtonElement) => void, lines?: import('../content-types.js').PartLines, keep?: ReaderKeep}} PartHooks
  * onMarkdown は Markdown の描画が終わった（失敗の表示を含む）後に呼ぶ。描画はサーバで行うので、
  * 見出しや選択の印はこの後でないと付けられない。onBlockComment を渡した図と抜粋にだけコメントのボタンを置く。
- * lines はそのパーツの保存した行（抜粋の行と、図の要素の参照の行）。
+ * lines はそのパーツの保存した行（抜粋の行と、図の要素の参照の行）。keep は会話パネルで描き直しても残す読み手の状態。
  */
 
 /**
@@ -50,7 +57,7 @@ export function partView(value, hooks = {}) {
     frame.append(pre, copyCodeButton(body));
     host.append(frame);
   } else if (value.type === "excerpt") {
-    host.append(excerptView(value, hooks.lines?.excerpt ?? [], hooks.onBlockComment));
+    host.append(excerptView(value, hooks.lines?.excerpt ?? [], hooks.onBlockComment, hooks.keep));
   } else if (value.type === "sequence" || value.type === "flow") {
     host.append(diagramViewport(value, false, { comment: hooks.onBlockComment, links: elementLinks(value, hooks) }));
   } else if (value.type === "diagram") {

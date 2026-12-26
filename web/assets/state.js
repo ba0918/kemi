@@ -114,6 +114,7 @@ function rememberedTheme() {
  *     key: string | null,
  *   },
  *   replyDrafts: Map<string, string>,
+ *   readerStates: import("./conversation-model.js").ReaderStates,
  *   live: { page: string, width: number } | null,
  *   liveSaving: boolean,
  *   entries: Entry[],
@@ -224,6 +225,8 @@ export const state = {
     key: null,
   },
   replyDrafts: new Map(),
+  // 会話パネルを描き直しても残す読み手の状態。ページを開いている間だけ持ち、消えた書き込みの分は描くたびに捨てる。
+  readerStates: new Map(),
   // `--live` のページの見方で見ているページと表示幅。ページの見方でなければ null。
   live: null,
   // `--live` のページへのコメントを保存している間。ページも表示幅も変えられない（live.md の R-PAGE-COMMENT）。

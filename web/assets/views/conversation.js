@@ -36,7 +36,10 @@ import {
   firstLine,
   followsNewest,
   handLineState,
+  keepReaderState,
   otherThreadNews,
+  pruneReaderStates,
+  readerState,
   threadChip,
 } from "../conversation-model.js";
 
@@ -60,6 +63,7 @@ export function renderConversation(options = {}) {
   if (!shown) {
     return;
   }
+  pruneReaderStates(state.readerStates, postIds());
   const comment = openThreadComment();
   dom.cvList.hidden = comment !== null;
   dom.cvThread.hidden = comment === null;
@@ -76,6 +80,31 @@ export function renderConversation(options = {}) {
   } else {
     renderList(options);
   }
+}
+
+/** いまある書き込み（コメント・返信・発言）の id。 */
+function postIds() {
+  const ids = new Set(state.messages.map((/** @type {any} */ message) => message.id));
+  for (const comment of state.allComments) {
+    ids.add(comment.id);
+    for (const reply of comment.replies || []) {
+      ids.add(reply.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * 書き込みの中の 1 つのパーツの、描き直しても残す読み手の状態の読み書き。
+ * @param {string} id 書き込みの id
+ * @param {string} key 書き込みの id とパーツの位置
+ * @returns {import('./parts.js').ReaderKeep}
+ */
+function keeper(id, key) {
+  return {
+    read: (sign) => readerState(state.readerStates, key, sign),
+    write: (sign, value) => keepReaderState(state.readerStates, key, id, sign, value),
+  };
 }
 
 /** 開いているスレッドのコメント。消えていれば null（一覧を出す）。 */
@@ -189,7 +218,10 @@ function post(author, body, className, id) {
   const item = el("div", `cv-post ${className}`);
   item.dataset.author = author;
   item.dataset.id = id;
-  item.append(textEl("span", "cv-who", authorLabel(author)), contentView(body));
+  item.append(
+    textEl("span", "cv-who", authorLabel(author)),
+    contentView(body, (index) => keeper(id, `${id}|${index}`)),
+  );
   return item;
 }
 
@@ -457,7 +489,12 @@ function threadBody(comment, info) {
       selected.setAttribute('aria-label', 'Selected text');
       context.append(selected);
     }
-    context.append(partView(quote.block.part, { lines: comment.quote_lines ?? undefined }));
+    context.append(
+      partView(quote.block.part, {
+        lines: comment.quote_lines ?? undefined,
+        keep: keeper(comment.id, `${comment.id}|quote`),
+      }),
+    );
     if (quote.block.references.length) {
       context.append(
         textEl('p', '', 'Saved references. Open the original explanation to navigate using your current display version.'),
