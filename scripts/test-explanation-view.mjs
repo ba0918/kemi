@@ -799,7 +799,7 @@ if (runs('--code-links')) {
   // --live のレビュー。返信と発言の抜粋が出て、同じ手順で Outdated が付いて消える。
   root=await temporaryDirectory('kemi-explanation-code-live-');
   state=await temporaryDirectory('kemi-explanation-code-live-state-');
-  const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
+  const dev=createServer((_,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
   try {
     await mkdir(join(root,'src'));await write(source);
@@ -1395,7 +1395,7 @@ if (runs('--code-panel')) {
   // --live のレビューのページの見方でも、発言の中の図の要素から面を開き、Conversation のタブで戻る。
   root=await temporaryDirectory('kemi-explanation-panel-live-');
   state=await temporaryDirectory('kemi-explanation-panel-live-state-');
-  const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
+  const dev=createServer((_,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
   try {
     await mkdir(join(root,'src'));await write(source);
