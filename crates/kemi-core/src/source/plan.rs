@@ -14,8 +14,9 @@ pub(crate) enum SideRef {
     Absent,
     Inline(Vec<u8>),
     Disk(PathBuf),
-    /// 作業ツリーのエントリ（git の入力の新側）。symlink は辿らず、通常のファイルのときだけ
-    /// 中身を読む。リンクの先（リポジトリの外のファイルや FIFO）を読まないため。
+    /// 作業ツリーのエントリ（git の入力の新側）。symlink は辿らずリンクの文字列を読み、
+    /// それ以外は通常のファイルのときだけ中身を読む。リンクの先（リポジトリの外のファイルや
+    /// FIFO）を読まないため。
     WorkTree(PathBuf),
     /// `spec` は `HEAD:src/a.rs` のような git 引数。非 UTF-8 のパスを
     /// そのまま運ぶため OsString で持つ。
@@ -71,6 +72,15 @@ fn read_work_tree_entry(path: &Path) -> Result<Option<Vec<u8>>, SourceError> {
         path: path.to_path_buf(),
         source,
     })?;
+    if metadata.is_symlink() {
+        // git と同じく、リンクの文字列を内容にする。
+        return std::fs::read_link(path)
+            .map(|target| Some(crate::source::git::path_bytes(&target)))
+            .map_err(|source| SourceError::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+    }
     if !metadata.is_file() {
         return Ok(None);
     }

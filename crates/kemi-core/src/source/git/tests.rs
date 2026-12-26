@@ -817,7 +817,7 @@ fn worktree_untracked_symlink_to_outside_is_listed_without_reading_its_target() 
     assert!(entry.content_skipped);
     assert!(entry.binary);
     assert_eq!((entry.add, entry.del), (0, 0));
-    assert_eq!(entry.new_size, 0);
+    assert_eq!(entry.new_size, target.as_os_str().len() as u64);
     let content = source.content(&entry.id).unwrap();
     assert!(
         !content
@@ -877,4 +877,46 @@ fn worktree_starts_with_an_untracked_nested_repository() {
         .find(|file| file.path.trim_end_matches('/') == "sub")
         .expect("the nested repository is listed");
     assert!(entry.content_skipped);
+}
+
+// ---- 追跡している symlink（git と同じくリンクの文字列を差分にする） ----
+
+#[cfg(unix)]
+#[test]
+fn worktree_changed_tracked_symlink_shows_the_link_text_on_both_sides() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "A-CONTENT\n");
+    repo.write("b.txt", "B-CONTENT\n");
+    std::os::unix::fs::symlink("a.txt", repo.path.join("link")).unwrap();
+    repo.add_and_commit("base");
+    std::fs::remove_file(repo.path.join("link")).unwrap();
+    std::os::unix::fs::symlink("b.txt", repo.path.join("link")).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+    let entry = find_file(&review, "link");
+
+    assert_eq!(entry.status, Status::Modify);
+    let content = source.content(&entry.id).unwrap();
+    assert_eq!(content.old.as_deref(), Some(&b"a.txt"[..]));
+    assert_eq!(content.new.as_deref(), Some(&b"b.txt"[..]));
+}
+
+#[cfg(unix)]
+#[test]
+fn worktree_tracked_symlink_that_now_dangles_is_modified_not_deleted() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "A-CONTENT\n");
+    std::os::unix::fs::symlink("a.txt", repo.path.join("link")).unwrap();
+    repo.add_and_commit("base");
+    std::fs::remove_file(repo.path.join("link")).unwrap();
+    std::os::unix::fs::symlink("missing.txt", repo.path.join("link")).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+    let entry = find_file(&review, "link");
+
+    assert_eq!(entry.status, Status::Modify);
+    let content = source.content(&entry.id).unwrap();
+    assert_eq!(content.new.as_deref(), Some(&b"missing.txt"[..]));
 }

@@ -26,7 +26,8 @@ pub(super) fn diff_entries(repo: &Path) -> Result<Vec<DiffEntry>, SourceError> {
                 Status::Rename
             } else if !head_paths.contains(&stat.new_path) {
                 Status::Add
-            } else if !repo.join(&stat.new_path).exists() {
+            } else if std::fs::symlink_metadata(repo.join(&stat.new_path)).is_err() {
+                // symlink は辿らない。壊れたリンクも、リンクとしては残っている。
                 Status::Delete
             } else {
                 Status::Modify

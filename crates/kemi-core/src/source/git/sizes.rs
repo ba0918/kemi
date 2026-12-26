@@ -84,7 +84,7 @@ pub(super) fn side_size(side: &SideRef) -> u64 {
         SideRef::Disk(path) => std::fs::metadata(path).map_or(0, |meta| meta.len()),
         SideRef::WorkTree(path) => std::fs::symlink_metadata(path)
             .ok()
-            .filter(std::fs::Metadata::is_file)
+            .filter(|meta| meta.is_file() || meta.is_symlink())
             .map_or(0, |meta| meta.len()),
         SideRef::Git { repo, spec } => object_size(repo, spec).ok().flatten().unwrap_or(0),
     }
