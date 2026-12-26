@@ -727,8 +727,10 @@ if (runs('--code-links')) {
     assert.equal(await evaluate(`${block('short')}.querySelector('.line-reference-path').textContent`),'src/a.rs:2–5 (new)');
     // 20 行の抜粋は最初の 8 行と最後の 4 行、間に Show 8 more lines。押すと全部の行が出る。
     assert.equal(await evaluate(`${rowsOf(block('long'))}.length`),12);
-    await evaluate(`Array.from(${block('long')}.querySelectorAll('button')).find(e=>e.textContent.includes('Show 8 more lines')).click();true`);
+    await evaluate(`(()=>{const more=Array.from(${block('long')}.querySelectorAll('button')).find(e=>e.textContent.includes('Show 8 more lines'));more.focus();more.click();return true;})()`);
     assert.equal(await evaluate(`${rowsOf(block('long'))}.length`),20);
+    // 押したボタンは消えるので、フォーカスは body に落とさず、出した最初の行（9 行目）へ移す。
+    assert.equal(await evaluate(`(()=>{const a=document.activeElement;return a!==document.body&&${block('long')}.contains(a)&&a.textContent.endsWith(${rowsOf(block('long'))}[8]);})()`),true,`focus moves to the first revealed row: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
     assert.equal(await evaluate(`${outdatedIn(block('short'))} || ${outdatedIn(block('long'))}`),false);
     console.log('PASS: excerpts show the saved diff rows with the deleted lines first, and 20 rows fold to 12 with Show 8 more lines');
     // 抜粋の行は選べるが、選んでもコメントのボタンは出さない。コメントは見出しの行のボタンから、ブロック全体に付ける。

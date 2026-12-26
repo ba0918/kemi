@@ -78,9 +78,16 @@ export function savedLinesView(lines, fold, path) {
     dots.setAttribute("aria-hidden", "true");
     more.append(dots, textEl("span", "", `Show ${hidden} more lines`));
     more.addEventListener("click", () => {
+      const focused = document.activeElement === more;
       host.replaceChildren();
       appendRows(host, lines);
       showSavedLineColors(host, savedColors.get(host) ?? null);
+      // 押したボタンは消えるので、フォーカスを body に落とさず、出した最初の行へ移す。
+      const first = host.children[head.length];
+      if (focused && first instanceof HTMLElement) {
+        first.tabIndex = -1;
+        first.focus();
+      }
     });
     host.append(more);
   }
