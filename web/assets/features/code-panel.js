@@ -189,11 +189,45 @@ export function closeCodePanel() {
     return;
   }
   const element = currentOrigin();
+  const part = panel.part;
+  const id = panel.element;
   origin = null;
   keepPosition(element, () => shut());
   if (element instanceof SVGElement && element.isConnected) {
     element.focus({ preventScroll: true });
+  } else if (part && id !== null) {
+    focusRedrawnLink(part, id);
   }
+}
+
+/** 閉じた後に描き直した図を待つ、アニメーションのフレームの数の上限。 */
+const REDRAW_FRAMES = 30;
+
+/**
+ * 閉じると会話パネルのスレッドを描き直し、返信・発言の図はその後のフレームで描かれるので、押した要素はもう無い。
+ * 描き直した図の同じ要素が出たらそこへ、出なければ Conversation のタブへフォーカスを移す（body に落とさない）。
+ * 待つ間に読者がほかの操作へフォーカスを移していれば、奪わない。
+ * @param {ContentPart} part
+ * @param {string} id
+ */
+function focusRedrawnLink(part, id) {
+  /** @param {number} left */
+  const step = (left) => {
+    const active = document.activeElement;
+    // 閉じた面の中にあったフォーカスは、隠れた要素に残ったままのことがある。それは読者が選んだ操作ではない。
+    if (active && active !== document.body && active.isConnected && active.getClientRects().length > 0) {
+      return;
+    }
+    const link = findElementLink(part, id);
+    if (link instanceof SVGElement) {
+      link.focus({ preventScroll: true });
+    } else if (left > 0) {
+      requestAnimationFrame(() => step(left - 1));
+    } else if (dom.cvRail.getClientRects().length > 0) {
+      dom.cvRail.focus({ preventScroll: true });
+    }
+  };
+  requestAnimationFrame(() => step(REDRAW_FRAMES));
 }
 
 /** 右の列の Code のタブ。会話パネルから、面に出していた要素へ戻る。 */

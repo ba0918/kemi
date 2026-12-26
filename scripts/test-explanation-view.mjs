@@ -1366,6 +1366,15 @@ if (runs('--code-panel')) {
       assert.ok(await evaluate(`document.querySelector('#cv-thread').checkVisibility()`),view);
     };
     await replyThread('explanation');
+    // 返信の図の要素から開いた面を Esc で閉じると、スレッドを描き直しても、フォーカスは押した要素（描き直した図の同じ要素）へ戻る。
+    await pressAt(replyLink('ask'));
+    await wait(panelShown);
+    await browser('press','Escape');
+    await wait(conversationShown);
+    const focusedAsk=`(()=>{const a=document.activeElement;return a.isConnected&&document.querySelector('#cv-thread-body').contains(a)&&a.getAttribute('role')==='button'&&a.dataset.elementId==='ask';})()`;
+    await wait(focusedAsk,5000).catch(()=>{});
+    assert.equal(await evaluate(focusedAsk),true,`closing returns focus to the pressed element in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
+    console.log('PASS: closing the panel opened from a reply diagram returns focus to the pressed element in the redrawn thread');
     // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
     await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],labels:['Ask ‹›','Plain','Retry','Done ‹›'],
       first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},rows:['fn line_24() {}','fn line_25() {}']},
