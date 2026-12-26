@@ -794,3 +794,87 @@ fn staged_reads_non_utf8_path() {
     assert_eq!(content.old, None);
     assert_eq!(content.new.unwrap(), b"x\ny\n");
 }
+
+// ---- 通常のファイルでない未追跡のエントリ（R-INPUT-3, R-SERVE） ----
+
+#[cfg(unix)]
+#[test]
+fn worktree_untracked_symlink_to_outside_is_listed_without_reading_its_target() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.add_and_commit("base");
+    let outside = crate::testutil::Scratch::new("outside-target");
+    std::fs::create_dir_all(&outside.0).unwrap();
+    let target = outside.0.join("secret.txt");
+    std::fs::write(&target, "OUTSIDE-MARKER\n").unwrap();
+    std::os::unix::fs::symlink(&target, repo.path.join("link.txt")).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+    let entry = find_file(&review, "link.txt");
+
+    assert_eq!(entry.status, Status::Add);
+    assert!(entry.content_skipped);
+    assert!(entry.binary);
+    assert_eq!((entry.add, entry.del), (0, 0));
+    assert_eq!(entry.new_size, 0);
+    let content = source.content(&entry.id).unwrap();
+    assert!(
+        !content
+            .new
+            .unwrap_or_default()
+            .windows(14)
+            .any(|window| window == b"OUTSIDE-MARKER")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn worktree_starts_with_an_untracked_dangling_symlink() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.add_and_commit("base");
+    std::os::unix::fs::symlink("missing-target", repo.path.join("dangling")).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+
+    assert!(find_file(&review, "dangling").content_skipped);
+}
+
+#[cfg(unix)]
+#[test]
+fn worktree_starts_with_an_untracked_symlink_to_a_directory() {
+    let repo = TempRepo::new();
+    repo.write("dir/a.txt", "a\n");
+    repo.add_and_commit("base");
+    std::os::unix::fs::symlink("dir", repo.path.join("dir-link")).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+
+    assert!(find_file(&review, "dir-link").content_skipped);
+}
+
+#[test]
+fn worktree_starts_with_an_untracked_nested_repository() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "a\n");
+    repo.add_and_commit("base");
+    let nested = TempRepo::new();
+    nested.write("inner.txt", "inner\n");
+    nested.add_and_commit("inner");
+    std::fs::rename(&nested.path, repo.path.join("sub")).unwrap();
+    std::fs::create_dir_all(&nested.path).unwrap();
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+
+    let entry = review
+        .groups
+        .iter()
+        .flat_map(|group| group.files.iter())
+        .find(|file| file.path.trim_end_matches('/') == "sub")
+        .expect("the nested repository is listed");
+    assert!(entry.content_skipped);
+}

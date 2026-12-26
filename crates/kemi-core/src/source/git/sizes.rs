@@ -16,7 +16,7 @@ pub(super) fn side_sizes(sides: &[&SideRef]) -> Vec<u64> {
             SideRef::Git { repo, spec } => {
                 repositories.entry(repo).or_default().push((index, spec));
             }
-            SideRef::Absent | SideRef::Inline(_) | SideRef::Disk(_) => {
+            SideRef::Absent | SideRef::Inline(_) | SideRef::Disk(_) | SideRef::WorkTree(_) => {
                 sizes[index] = side_size(side)
             }
         }
@@ -82,6 +82,10 @@ pub(super) fn side_size(side: &SideRef) -> u64 {
         SideRef::Absent => 0,
         SideRef::Inline(bytes) => bytes.len() as u64,
         SideRef::Disk(path) => std::fs::metadata(path).map_or(0, |meta| meta.len()),
+        SideRef::WorkTree(path) => std::fs::symlink_metadata(path)
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .map_or(0, |meta| meta.len()),
         SideRef::Git { repo, spec } => object_size(repo, spec).ok().flatten().unwrap_or(0),
     }
 }

@@ -175,15 +175,30 @@ impl GitSource {
         )?;
         for path in split_z(&untracked) {
             let full = self.repo.join(path_from_bytes(path));
-            let size = std::fs::metadata(&full).map_or(0, |meta| meta.len());
-            let content_skipped = size > UNTRACKED_LIMIT;
+            // symlink は辿らない。通常のファイルでないもの（symlink、入れ子のリポジトリ、FIFO）は
+            // 巨大なファイルと同じく内容を読まない。一覧の後に消えたものは並べない。
+            let Ok(metadata) = std::fs::symlink_metadata(&full) else {
+                continue;
+            };
+            let size = if metadata.is_file() {
+                metadata.len()
+            } else {
+                0
+            };
+            let content_skipped = !metadata.is_file() || size > UNTRACKED_LIMIT;
             let (add, binary, new_lines) = if content_skipped {
                 (0, true, None)
             } else {
-                let bytes = std::fs::read(&full).map_err(|source| SourceError::Io {
-                    path: full.clone(),
-                    source,
-                })?;
+                let bytes = match std::fs::read(&full) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(source) => {
+                        return Err(SourceError::Io {
+                            path: full.clone(),
+                            source,
+                        });
+                    }
+                };
                 if content::is_binary(&bytes) {
                     (0, true, None)
                 } else {
@@ -211,7 +226,7 @@ impl GitSource {
                     repo: self.repo.clone(),
                     spec: git_spec("HEAD:", path),
                 },
-                |path| SideRef::Disk(self.repo.join(path)),
+                |path| SideRef::WorkTree(self.repo.join(path)),
             )
         });
 
@@ -671,7 +686,9 @@ impl ReviewSource for GitSource {
             Side::New => planned.new,
         };
         match reference {
-            SideRef::Disk(_) => read_worktree_file(&self.repo, Path::new(path), limit),
+            SideRef::Disk(_) | SideRef::WorkTree(_) => {
+                read_worktree_file(&self.repo, Path::new(path), limit)
+            }
             SideRef::Git { spec, .. } => {
                 let spec = spec.to_string_lossy();
                 let Some((revision, _)) = spec.split_once(':') else {

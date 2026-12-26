@@ -14,6 +14,9 @@ pub(crate) enum SideRef {
     Absent,
     Inline(Vec<u8>),
     Disk(PathBuf),
+    /// 作業ツリーのエントリ（git の入力の新側）。symlink は辿らず、通常のファイルのときだけ
+    /// 中身を読む。リンクの先（リポジトリの外のファイルや FIFO）を読まないため。
+    WorkTree(PathBuf),
     /// `spec` は `HEAD:src/a.rs` のような git 引数。非 UTF-8 のパスを
     /// そのまま運ぶため OsString で持つ。
     Git {
@@ -41,6 +44,7 @@ pub(crate) fn read_side(side: &SideRef) -> Result<Option<Vec<u8>>, SourceError> 
         SideRef::Absent => Ok(None),
         SideRef::Inline(bytes) => Ok(Some(bytes.clone())),
         SideRef::Disk(path) => read_file(path).map(Some),
+        SideRef::WorkTree(path) => read_work_tree_entry(path),
         SideRef::Git { repo, spec } => crate::source::git::show(repo, spec).map(Some),
     }
 }
@@ -49,7 +53,9 @@ pub(crate) fn read_side(side: &SideRef) -> Result<Option<Vec<u8>>, SourceError> 
 fn read_owned_side(side: SideRef) -> Result<Option<Vec<u8>>, SourceError> {
     match side {
         SideRef::Inline(bytes) => Ok(Some(bytes)),
-        SideRef::Absent | SideRef::Disk(_) | SideRef::Git { .. } => read_side(&side),
+        SideRef::Absent | SideRef::Disk(_) | SideRef::WorkTree(_) | SideRef::Git { .. } => {
+            read_side(&side)
+        }
     }
 }
 
@@ -58,6 +64,17 @@ fn read_file(path: &Path) -> Result<Vec<u8>, SourceError> {
         path: path.to_path_buf(),
         source,
     })
+}
+
+fn read_work_tree_entry(path: &Path) -> Result<Option<Vec<u8>>, SourceError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|source| SourceError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if !metadata.is_file() {
+        return Ok(None);
+    }
+    read_file(path).map(Some)
 }
 
 /// 1 単位の計画と、ファイル id から引く索引。表示のたびに全ファイルを探さないため。
@@ -170,7 +187,7 @@ impl PlanStore {
             .values()
             .flat_map(|plan| plan.files.iter())
             .filter_map(|file| match &file.new {
-                SideRef::Disk(path) => Some(path.clone()),
+                SideRef::Disk(path) | SideRef::WorkTree(path) => Some(path.clone()),
                 SideRef::Absent | SideRef::Inline(_) | SideRef::Git { .. } => None,
             })
             .collect()
