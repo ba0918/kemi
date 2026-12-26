@@ -39,6 +39,7 @@
  *   checkSavedLines: (reference: import("./content-types.js").LineReference, saved: import("./content-types.js").SavedLine[]) => Promise<import("./content-types.js").LineStatus>,
  *   openElementCode: (part: import("./content-types.js").ContentPart, lines: import("./content-types.js").PartLines | null, id: string, origin: Element) => void,
  *   viewShown: (view: 'explanation'|'code'|'page', returning: boolean) => void,
+ *   shownPartsReplaced: () => void,
  *   closeThread: () => void,
  *   loadCommitGroups: () => void,
  *   reloadThreadLines: () => void,

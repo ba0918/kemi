@@ -1522,4 +1522,49 @@ if (runs('--code-panel')) {
     if (running) await stopKemi(running);
     dev.close();
   }
+  // 面を開いたまま同じ見方で説明の新しい版を開くと、面はその版の図の同じ要素を出し、その要素に面の印が付く。
+  // 新しい版でその要素が参照を持たなければ、面を閉じる（開き直さない規則と同じ）。
+  root=await temporaryDirectory('kemi-explanation-panel-revision-');
+  state=await temporaryDirectory('kemi-explanation-panel-revision-state-');
+  try {
+    await mkdir(join(root,'src'));await write(source);
+    await run('git',['init','-q',root]);await run('git',['-C',root,'add','src/a.rs']);
+    await run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+    await write(changed);
+    await writeFile(join(root,'explanation.json'),JSON.stringify({sections}));
+    running=await start(['--worktree','--explanation',join(root,'explanation.json')]);
+    await browser('set','viewport','1280','900');await browser('open',running.url);
+    await wait(`!!${link('seq','ask')}`);
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(state)});
+    const publish=async (revision,sequence)=>{
+      const current=JSON.parse(await cli('explain',id,'--context'));
+      const next=[{...sections[0],blocks:sections[0].blocks.map(b=>b.id==='seq'?{...b,part:sequence}:b)}];
+      await writeFile(join(root,'update.json'),JSON.stringify({expected_revision:current.explanation_revision,base_display_version:current.diff_display_version,sections:next}));
+      await cli('explain',id,'--file',join(root,'update.json'));
+      await wait(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent.includes('Open explanation revision ${revision}'))`);
+      await browser('find','role','button','click','--name',`Open explanation revision ${revision}`);
+    };
+    await pressAt(link('seq','ask'));
+    await wait(panelShown);
+    // 版 2 は Retry の参照を外し、Ask のラベルを変える。
+    const {retry,...kept}=panelSequence.element_references;
+    const renamed=JSON.parse(JSON.stringify(panelSequence).replace('"label":"Ask"','"label":"Ask again"'));
+    await publish(2,{...renamed,element_references:kept});
+    await wait(`!!${link('seq','ask')} && Array.from(${block('seq')}.querySelectorAll('text[data-message-label]')).some(e=>e.textContent.startsWith('Ask again'))`);
+    await frames();
+    assert.deepEqual(await evaluate(`({panel:${panelShown},name:document.querySelector('#cp-name').textContent,pos:document.querySelector('#cp-pos').textContent})`),{panel:true,name:'Reader → Server: Ask again',pos:'1 / 2'},'the panel shows the element of the opened revision');
+    assert.equal(await evaluate(`${link('seq','ask')}.classList.contains('current')`),true,'the element of the opened revision carries the current mark');
+    console.log('PASS: opening a new explanation revision with the panel open shows that revision\'s element in the panel and marks it as current');
+    // 版 3 は Ask の参照を外す。
+    const {ask,...withoutAsk}=kept;
+    await publish(3,{...renamed,element_references:withoutAsk});
+    await wait(`!${link('seq','ask')}`);
+    await frames();
+    assert.equal(await evaluate(panelGone),true,'the panel closes when the opened revision has no references on the element');
+    console.log('PASS: opening a revision where the element lost its references closes the panel');
+  } finally {
+    await close();
+    if (running) await stopKemi(running);
+  }
 }

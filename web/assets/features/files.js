@@ -65,6 +65,7 @@ export function applyReview(review, fresh) {
     if (review.agent) {
       state.agent = review.agent;
     }
+    actions.shownPartsReplaced();
   }
   const unit = currentUnit();
   if (unit) {

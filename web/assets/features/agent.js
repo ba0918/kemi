@@ -144,6 +144,7 @@ async function resyncAgent() {
     if (review.agent) {
       state.agent = review.agent;
     }
+    actions.shownPartsReplaced();
     renderConversation();
   } catch {
     // 読み直せなければ、次の通知か再読み込みで揃う。

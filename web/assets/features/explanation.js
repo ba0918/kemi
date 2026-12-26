@@ -269,6 +269,7 @@ export async function openLatestExplanation() {
     state.explanation.notification = null;
     state.explanation.returnTo = false;
     renderExplanationDocument();
+    actions.shownPartsReplaced();
     state.explanation.scrollTop = 0;
     state.view = "explanation";
     showView();
@@ -492,6 +493,7 @@ export async function showExplanationComment(comment) {
     closeExplanationEditor();
     state.explanation.reading = version;
     renderExplanationDocument();
+    actions.shownPartsReplaced();
     state.view = "explanation";
     showView();
     document

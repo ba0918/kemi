@@ -8,6 +8,7 @@ import { colorSavedLines, renderPartMarkdown } from './features/parts.js';
 import { checkSavedLines } from './features/code-lines.js';
 import {
   closeCodePanel,
+  followShownParts,
   followView,
   onCodePanelResizerKey,
   openElementCode,
@@ -404,6 +405,7 @@ bindActions({
   checkSavedLines,
   openElementCode,
   viewShown: followView,
+  shownPartsReplaced: followShownParts,
   addComment,
   closeThread,
   loadCommitGroups: () => void loadCommitGroups(),

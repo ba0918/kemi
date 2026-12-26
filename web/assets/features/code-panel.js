@@ -256,6 +256,31 @@ export function followView(view, returning) {
   layoutChanged();
 }
 
+/**
+ * 読んでいる説明の版か、コメント・発言の一覧を入れ替えた。開いている面の図を、入れ替えた後に出しうるパーツから
+ * 同じ場所で探し直して替える（面の印と Prev / Next が、描き直した図と同じパーツを指すように）。その要素が消えたか
+ * 参照を持たなくなっていれば、見方を戻したときに開き直さないのと同じく、面を閉じる。
+ */
+export function followShownParts() {
+  const panel = state.codePanel;
+  if (!panel.open || !panel.part || panel.element === null) {
+    return;
+  }
+  const found = findShownPart(candidates(), { part: panel.part, key: panel.key, element: panel.element });
+  if (!found) {
+    closeCodePanel();
+    return;
+  }
+  if (found.part === panel.part && found.lines === panel.lines) {
+    return;
+  }
+  panel.part = found.part;
+  panel.lines = found.lines;
+  panel.key = found.key;
+  origin = findElementLink(found.part, panel.element);
+  renderCodePanel();
+}
+
 /** いま出している面の幅。右の列の左の縁からタブの列まで（幅を覚える値と同じ測り方）。 */
 function shownWidth() {
   const tabs = dom.railCode.parentElement;
