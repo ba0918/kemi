@@ -721,3 +721,68 @@ async fn a_read_failure_other_than_a_vanished_file_still_ends_the_review() {
         .unwrap();
     assert!(outcome.is_err());
 }
+
+// ---- 一覧で内容を読まないと決めたエントリの画像（R-SERVE, R-RENDER） ----
+
+/// 上限を超える untracked の画像 big.png を並べた作業ツリーのレビューと、その id。
+async fn worktree_review_with_an_unread_image() -> (TempRepo, TestServer, String) {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit("base");
+    // 1 MB 超 5 MB 未満。画像の 5 MB の規則の中だが、一覧で内容を読まないと決めている。
+    let mut big = vec![0u8; UNTRACKED_LIMIT as usize + 1];
+    big[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    std::fs::write(repo.path.join("big.png"), &big).unwrap();
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = TestServer::start_source(source).await;
+    let review = server.get_json("api/review").await;
+    let id = file_in(&review, 0, "big.png")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (repo, server, id)
+}
+
+#[tokio::test]
+async fn the_review_image_of_an_entry_whose_content_was_not_read_is_not_served() {
+    let (_repo, server, id) = worktree_review_with_an_unread_image().await;
+
+    let response = server.get(&format!("api/image/review/{id}/new")).await;
+
+    assert_eq!(response.status(), 404);
+    server.stop();
+}
+
+#[tokio::test]
+async fn the_rendered_view_of_an_image_whose_content_was_not_read_is_refused() {
+    let (_repo, server, id) = worktree_review_with_an_unread_image().await;
+
+    let response = server.get(&format!("api/render/{id}")).await;
+
+    assert_eq!(response.status(), 422);
+    server.stop();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_untracked_symlink_named_like_an_image_is_not_served_as_an_image() {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit("base");
+    let outside = TempRepo::new();
+    let target = outside.path.join("real.png");
+    std::fs::write(&target, b"\x89PNG\r\n\x1a\nOUTSIDE-IMAGE").unwrap();
+    std::os::unix::fs::symlink(&target, repo.path.join("x.png")).unwrap();
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = TestServer::start_source(source).await;
+    let review = server.get_json("api/review").await;
+    let id = file_in(&review, 0, "x.png")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let response = server.get(&format!("api/image/review/{id}/new")).await;
+
+    assert_eq!(response.status(), 404);
+    server.stop();
+}

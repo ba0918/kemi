@@ -11,7 +11,7 @@ use kemi_core::source::FileContent;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, find_file, prepare_content, side_lines};
+use super::{ApiError, content_not_read, find_file, prepare_content, side_lines};
 use crate::AppState;
 
 #[derive(Deserialize)]
@@ -29,7 +29,7 @@ pub(super) async fn current_lines(
 ) -> Result<Json<Value>, ApiError> {
     let (file, _) = find_file(&state, &id)?;
     if file.binary || file.content_skipped {
-        return Err(ApiError::unprocessable("referenced content cannot be read"));
+        return Err(content_not_read());
     }
     prepare_content(state, id, move |state, _, content| {
         let present = match query.side {

@@ -710,6 +710,12 @@ fn file_not_found() -> ApiError {
     ApiError::not_found("file not found")
 }
 
+/// 一覧で内容を読まないと決めたエントリ（上限を超える untracked、通常のファイルでない
+/// untracked。R-INPUT-3）の内容を求められたとき。
+fn content_not_read() -> ApiError {
+    ApiError::unprocessable("referenced content cannot be read")
+}
+
 fn side_lines(bytes: &Option<Vec<u8>>) -> Vec<String> {
     bytes
         .as_deref()

@@ -18,8 +18,8 @@ use kemi_core::source::ReviewSource;
 use serde_json::{Value, json};
 
 use super::{
-    ApiError, ExpandQuery, content_unavailable, file_not_found, find_file, parse_side,
-    runtime_error, side_lines, source_content,
+    ApiError, ExpandQuery, content_not_read, content_unavailable, file_not_found, find_file,
+    parse_side, runtime_error, side_lines, source_content,
 };
 use crate::AppState;
 use crate::highlight::Highlighter;
@@ -36,6 +36,10 @@ async fn render_image_file(
 ) -> Result<Json<Value>, ApiError> {
     if render::image_kind(file).is_none() {
         return Err(ApiError::bad_request("this file is not an image"));
+    }
+    // 一覧で内容を読まないと決めたエントリ（R-INPUT-3）は、ここでも読まない。
+    if file.content_skipped {
+        return Err(content_not_read());
     }
     let content = source_content(state, id)
         .await?
@@ -75,6 +79,10 @@ pub(super) async fn review_image(
         return Err(file_not_found());
     }
     let side = parse_side(&side).map_err(|_| file_not_found())?;
+    // 一覧で内容を読まないと決めたエントリ（R-INPUT-3）は、ここでも読まない。
+    if file.content_skipped {
+        return Err(file_not_found());
+    }
     let content = source_content(&state, &id)
         .await?
         .ok_or_else(file_not_found)?;
