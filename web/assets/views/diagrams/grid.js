@@ -103,12 +103,13 @@ export function gridView(part, options = {}) {
           linkGridNode(/** @type {SVGGElement} */ (group), id, node.label, options.links);
           svg.setAttribute('role', 'group');
         } else if (whole.length > cut.length) {
-          group.prepend(svgElement('title', {}, node.label));
+          const tip = svgElement('title', {}, node.label);
+          group.prepend(tip);
           group.setAttribute('tabindex', '0'); group.setAttribute('role', 'button'); group.setAttribute('aria-label', node.label); group.setAttribute('aria-expanded', 'false');
           let showing = false;
           const toggle = () => {
             showing = !showing; group.setAttribute('aria-expanded', String(showing)); const grown = showing ? Math.max(44, whole.length * 15 + 20) : height;
-            rect.setAttribute('y', String(c.y - grown / 2)); rect.setAttribute('height', String(grown)); group.replaceChildren(rect, label(showing ? whole : cut, c.x, c.y)); frame();
+            rect.setAttribute('y', String(c.y - grown / 2)); rect.setAttribute('height', String(grown)); group.replaceChildren(tip, rect, label(showing ? whole : cut, c.x, c.y)); frame();
           };
           group.addEventListener('click', toggle); group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
         }

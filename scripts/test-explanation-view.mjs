@@ -141,8 +141,16 @@ if (runs('--parts-only')) try {
   console.log('PASS: the sequence diagram is drawn');
   await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Grid example')`);
   assert.equal(await evaluate(`(()=>{const svg=Array.from(document.querySelectorAll('svg[role="img"]')).find(e=>e.getAttribute('aria-label')==='Grid example');const label=Array.from(svg.querySelectorAll('text')).find(e=>e.textContent==='next').getBBox();const y=Number(svg.querySelector('line').getAttribute('y1'));return label.y>y||label.y+label.height<y})()`), true, 'a left-to-right grid edge label stays off its line');
-  await browser('find', 'role', 'button', 'click', '--name', '長いラベル'.repeat(30));
-  assert.equal(await evaluate(`document.body.textContent.includes(${JSON.stringify('長いラベル'.repeat(30))})`), true);
+  // 省略した長いラベルは、開いても閉じても、ポインタを乗せれば全文が出る（title）。
+  const longGridLabel = '長いラベル'.repeat(30);
+  const gridLabelTip = `Array.from(document.querySelectorAll('.part-grid [role="button"]')).filter(e=>e.getAttribute('aria-label')===${JSON.stringify(longGridLabel)}).map(e=>e.getAttribute('aria-expanded')+':'+(e.querySelector(':scope > title')?.textContent===${JSON.stringify(longGridLabel)}))`;
+  assert.deepEqual(await evaluate(gridLabelTip), ['false:true'], 'the shortened grid label has its full text as a tooltip');
+  await browser('find', 'role', 'button', 'click', '--name', longGridLabel);
+  assert.equal(await evaluate(`document.body.textContent.includes(${JSON.stringify(longGridLabel)})`), true);
+  assert.deepEqual(await evaluate(gridLabelTip), ['true:true'], 'the expanded grid label keeps its tooltip');
+  await evaluate(`Array.from(document.querySelectorAll('.part-grid [role="button"]')).find(e=>e.getAttribute('aria-label')===${JSON.stringify(longGridLabel)}).focus();true`);
+  await browser('press', 'Enter');
+  assert.deepEqual(await evaluate(gridLabelTip), ['false:true'], 'the grid label collapsed again keeps its tooltip');
   assert.equal(await evaluate(`document.body.textContent.includes('Comment stays')`), true);
   const failures = await evaluate(`Array.from(document.querySelectorAll('pre')).map(e=>{try{return JSON.parse(e.textContent).title}catch{return null}}).filter(Boolean)`);
   assert.deepEqual(failures.sort(), ['Label collision','Outside canvas','Route intrusion'].sort());
