@@ -1,11 +1,11 @@
 // `--live` のブラウザ検査の場面: 変化の一覧と印（scripts/test-live.mjs から走らせる）。
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { visible } from '../lib/browser.mjs';
+import { temporaryDirectory } from '../lib/fixture.mjs';
 import { postJson } from '../lib/kemi.mjs';
 import { comparePixels, countPixels } from '../lib/png.mjs';
 import {
@@ -60,7 +60,7 @@ const isPurple = ([r, g, b]) => r > 150 && r < 210 && g > 140 && g < 190 && b > 
 
 /** 見る対象だけの見比べ方でも、変化の一覧と見る対象の側の印が出る（R-PAGE-VIEW、R-PAGE-REF）。 */
 export async function changesShowWithThePageAlone(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'changing.html' }, async ({ kemi, dev }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -101,7 +101,7 @@ const backgroundsIn = (row) => `Array.from(${row}.querySelectorAll('*')).map((el
  * 兄弟の途中に要素を足しても `html` と `body` はずれただけに出ず、`body` の背景色を変えると `body` が主な変化に出る。
  */
 export async function changeRowsAreElementsThatLeadToThePage(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const frame = `${livePane} .lv-frame`;
   const wheel = (y) => wheelOn(`${livePane} .lv-capture`, { y, at: 100 });
   await withLiveReview({ repository, page: 'changing.html' }, async ({ kemi, dev }) => {
@@ -178,7 +178,7 @@ const changingWithEnd = () => changingPage().replace('<div class="tail"></div>',
  * 位置がそろったまま。
  */
 export async function removedRowsLeadToTheSnapshot(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const refView = `${refPane} .lv-viewport`;
   const endRow = `(Array.from(${changeList}?.querySelectorAll('.lv-change-main .lv-change') ?? []).find((item) => item.textContent.includes('End element')) ?? null)`;
   // 枠の上の方（ページの先頭にある青いボタンが写る所）を除いた範囲。ボタンの青は光の色に近い。
@@ -545,7 +545,7 @@ function changingRegions(inserted) {
 export async function marksFollowTheChanges(repository) {
   await mkdir(join(repository, 'mocks'), { recursive: true });
   await writeFile(join(repository, 'mocks', 'diff-mock.html'), '<!doctype html><html><body><p>mock</p></body></html>\n');
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const liveFrame = `${livePane} .lv-frame`;
   const refFrame = `${refPane} .lv-frame:not([hidden])`;
   await withLiveReview({ repository, page: 'changing.html' }, async ({ kemi, dev }) => {
@@ -659,7 +659,7 @@ export async function marksFollowTheChanges(repository) {
 
 /** 変化の印を隠すアイコン（R-PAGE-VIEW）。隠すのは印だけで、一覧と行を押したときの光は残る。 */
 export async function marksCanBeHidden(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const liveFrame = `${livePane} .lv-frame`;
   const refFrame = `${refPane} .lv-frame:not([hidden])`;
   const marksButton = `document.querySelector('.lv-marks')`;
@@ -706,7 +706,7 @@ export async function marksCanBeHidden(repository) {
  * R-PAGE-PROXY は script-src のほかの CSP を変えない）。
  */
 export async function marksAreDrawnUnderAStrictStylePolicy(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'changing.html?csp=1' }, async ({ kemi, dev }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -752,7 +752,7 @@ export async function snapshotsAreTakenUnderTrustedTypes(repository) {
  * （R-PAGE-VIEW の変わったところに印）。スクリプトが tbody を挟まずに組んだ表の後ろの兄弟を消す。
  */
 export async function removedMarksSurviveReparsing(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const { row, item } = TABLE_GEOMETRY;
   await withLiveReview({ repository, page: 'table.html' }, async ({ kemi, dev }) => {
     await browser('set', 'viewport', '1280', '900');
@@ -774,7 +774,7 @@ export async function removedMarksSurviveReparsing(repository) {
  * 比べる相手は、画面に固定した要素も動いているページと同じ場所に出る。
  */
 export async function scrollingMakesNoChangeAndMarksStay(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   // 別のオリジンの枠の中は、ページ内の目印へ移して（同じ文書のままスクロールさせて）動かす。
   const moveTo = (anchor) => evaluate(`(() => { const frame = document.querySelector('${livePane} .lv-frame'); frame.src = frame.src.split('#')[0] + '#${anchor}'; return true; })()`);
   const { box, row, scrollMargin, badge } = SCROLLING_GEOMETRY;

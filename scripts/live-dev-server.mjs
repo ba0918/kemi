@@ -5,7 +5,7 @@
 //   node scripts/live-dev-server.mjs [--port <n>] [--dir <dir>]
 //
 // 起動すると stdout に `dev: http://127.0.0.1:<port>/` の 1 行を出す。`--dir` を省くと一時
-// ディレクトリにページを書き出す。ほかのスクリプトからは `startDevServer` を import して使う。
+// ディレクトリにページを書き出し、止めるときに消す。ほかのスクリプトからは `startDevServer` を import して使う。
 //
 // ページ:
 //   /             style.css を読み、HMR の知らせで CSS を差し替える
@@ -44,7 +44,7 @@
 // startDevServer の返す `loads(path)` は、そのパスの HTML を返した回数（ページを読み込み直したかの確かめ）。
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { watch } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
@@ -516,9 +516,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const index = process.argv.indexOf(name);
     return index >= 0 ? process.argv[index + 1] : undefined;
   };
-  const dev = await startDevServer({ port: Number(option('--port') ?? 0), dir: option('--dir') });
+  const dir = option('--dir');
+  const dev = await startDevServer({ port: Number(option('--port') ?? 0), dir });
   console.log(`dev: ${dev.url}`);
-  const stop = () => dev.close().then(() => process.exit(0));
+  // 渡されたディレクトリは消さない。自分で作った一時ディレクトリだけを消す。
+  const stop = () => dev.close()
+    .then(() => (dir === undefined ? rm(dev.dir, { recursive: true, force: true }) : undefined))
+    .then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }

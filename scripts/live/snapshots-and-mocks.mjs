@@ -1,7 +1,7 @@
 // `--live` のブラウザ検査の場面: スナップショット・モック・比べる相手（scripts/test-live.mjs から走らせる）。
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -74,7 +74,7 @@ const isYellow = ([r, g, b]) => r > 200 && g > 200 && b < 80;
  * 渡すと表示中のページのスナップショットを取り、それが既定の比べる相手になる。
  */
 export async function snapshotsAreTakenShownAndChosen(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi, state }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -106,7 +106,10 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     if (compared.different === 0) {
       console.log(`PASS shadow DOM・canvas・SVG・入力欄を持つページのスナップショットが、動いているページと画素まで同じに出る（${compared.total} 画素）`);
     } else {
-      console.log(`CHECK スナップショットと動いているページの画素が ${compared.different} / ${compared.total}（${(compared.ratio * 100).toFixed(3)}%）違う。差の画像: ${join(shots, 'diff.png')}（人が確かめる）`);
+      // 人が確かめる差の画像は、検査が通っても消さない場所に写す（shots は検査が通ったら消す）。
+      const kept = join(await mkdtemp(join(tmpdir(), 'kemi-live-diff-')), 'diff.png');
+      await copyFile(join(shots, 'diff.png'), kept);
+      console.log(`CHECK スナップショットと動いているページの画素が ${compared.different} / ${compared.total}（${(compared.ratio * 100).toFixed(3)}%）違う。差の画像: ${kept}（人が確かめる）`);
     }
 
     await chooseTool('interact');
@@ -149,7 +152,7 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
  * ページと同じ色に出る。
  */
 export async function snapshotsCarryTheirResources(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'resources.html' }, async ({ kemi }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -193,7 +196,7 @@ export async function mocksAreAssignedShownAndKeptApart(repository) {
   const outside = join(dirname(repository), `outside-${basename(repository)}.html`);
   await writeFile(outside, '<p>outside</p>\n');
 
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: '' }, async ({ kemi, dev, state }) => {
     const token = new URL(kemi.url).pathname.split('/')[2];
     await writeFile(join(repository, 'mocks', 'script.html'), `<!doctype html><html><head></head><body style="margin:0"><p id="drawn"></p><script>
@@ -311,7 +314,7 @@ export async function snapshotsSendNoTokenToExternalImages(repository) {
  * （並べる間にスクロールしてから切り替えても）、透かし具合で見え方が変わる。幅 390px では重ねずに 1 枚ずつ切り替える。
  */
 export async function overlayFollowsTheScrollAndTheOpacity(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const opacity = setOpacityAndWait;
   await withLiveReview({ repository, page: 'tall.html', viewportAfter: ['1280', '800'] }, async ({ kemi, dev }) => {
     await browser('set', 'viewport', '1280', '900');
@@ -391,7 +394,7 @@ export async function overlayFollowsTheScrollAndTheOpacity(repository) {
  * 縮む。読み込み直す操作で見る対象が読み込み直される。
  */
 export async function compareModesScaleAndReload(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'tall.html' }, async ({ kemi, dev }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);

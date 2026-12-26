@@ -84,7 +84,7 @@ async function eventually(code, message) {
  * 要素の道具のまま等倍にしても、横にも下端までもスクロールできる。
  */
 export async function toolsAndTheHintStartTheFirstComment(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const compose = '#live-compose';
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi }) => {
     await browser('set', 'viewport', '1280', '900');
@@ -256,7 +256,7 @@ async function askImage(rect, places) {
  * 理由が返るかを確かめる。
  */
 export async function commentImagesLookLikeThePage(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-images-'));
+  const shots = await temporaryDirectory('kemi-live-images-');
   const pages = [
     {
       page: 'rich.html',
@@ -377,7 +377,7 @@ async function unembeddedResourceMakesNoImage(repository, resource) {
  * 動いているページと同じ表示幅と画面の高さで並べた写しを描く（幅で変わる CSS と vh が範囲の大きさで変わらない）。
  */
 export async function commentImagesKeepTheLayoutOfTheViewport(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-images-'));
+  const shots = await temporaryDirectory('kemi-live-images-');
   await withLiveReview({ repository, page: 'responsive.html' }, async ({ kemi }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -427,7 +427,7 @@ const isPlaceInk = ([r, g, b]) => r > 95 && r < 160 && g > 50 && g < 120 && b > 
  * `#n` が入る。保存した後も画面は例外を出さない。
  */
 export async function pageCommentPlacesArePutAndSaved(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi, state }) => {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
@@ -561,7 +561,7 @@ export async function penGlowAndImageStayAroundTheDrawnArea(repository) {
     main { flex:1; }
     button { display:block; width:180px; height:40px; margin:0 0 20px; }
   </style></head><body><header>Header</header><div id="layout"><nav><button>First</button><button>Second</button></nav><main>Content</main></div></body></html>`);
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const frame = `${livePane} .lv-frame`;
   await withLiveReview({ repository, page: 'rich.html', prepare }, async ({ kemi }) => {
     await browser('set', 'viewport', '1280', '900');
@@ -665,7 +665,7 @@ function arcPoints({ x, y, r }, from, to, n) {
  * 間引く前の点の外接矩形とは重なり、間引いた後の外接矩形とは重ならない要素は、ペンの場所の要素に入る。
  */
 export async function strokePointsAreRoundedAndThinned(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   // 試験用の開発サーバは決まった名前のページだけを配るので、rich.html を書き換える。
   const prepare = (dev) => writeFile(join(dev.dir, 'rich.html'), STROKES_PAGE);
   await withLiveReview({ repository, page: 'rich.html', prepare }, async ({ kemi, state }) => {
@@ -863,7 +863,7 @@ export async function placesOnTheBackgroundAreAreasOnly(repository) {
  * オリジンの枠なので要素は読めない）。
  */
 export async function savedCommentsAreQuietMarks(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   // ボタン（左上 (0, 200) の 300×100）の左上の番号の札の辺りと、2 段目の入力欄（左上 (12, 96) 付近）の辺り。
   const buttonCorner = [0, 185, 40, 230];
   const fieldCorner = [0, 80, 60, 125];
@@ -1236,7 +1236,7 @@ export async function placesMakeNoChange(repository) {
 export async function savedPageCommentsAreListedShownAndSwitched(repository) {
   const dev = await startDevServer();
   const state = await temporaryDirectory('kemi-live-state-');
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   let kemi = await startKemi(repository, state, ['--live', `${dev.url}rich.html`]);
   try {
     const other = await addPageComment(kemi, '/other.html', 390, 'only a comment here');
@@ -1311,7 +1311,7 @@ async function pointAt(selector) {
  * 下の方のそのコメントの場所までスクロールして光る。別の表示幅で付けたコメントでも、幅が切り替わってから同じになる。
  */
 export async function placesGlowFromTheListAndTheThread(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   const frame = `${livePane} .lv-frame`;
   const wheel = (y) => wheelOn(`${livePane} .lv-capture`, { y, at: 100 });
   // 下の方（文書の y 2500 付近、帯 9 の中）を指す、帯の文字から離れた矢印。保存したコメントの場所に使う。

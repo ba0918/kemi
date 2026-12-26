@@ -1,9 +1,8 @@
 // `--live` のブラウザ検査の場面: 中継とページの見方（scripts/test-live.mjs から走らせる）。
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { visible } from '../lib/browser.mjs';
@@ -377,7 +376,7 @@ export async function otherReviewsLoadNoPageFiles(repository) {
 
 /** 選んだ表示幅の外（R-PAGE-VIEW）: ページの外はレビュー画面の背景になり、ページ自身の白い背景は変わらない。 */
 export async function pageSurroundingsMatchTheReviewWithoutRepaintingThePage(repository) {
-  const shots = await mkdtemp(join(tmpdir(), 'kemi-live-shots-'));
+  const shots = await temporaryDirectory('kemi-live-shots-');
   await withLiveReview({ repository, page: 'rich.html' }, async ({ kemi }) => {
     await browser('set', 'viewport', '1920', '1000');
     await browser('open', kemi.url);
