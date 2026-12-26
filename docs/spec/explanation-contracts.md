@@ -60,6 +60,11 @@
   拒否ではstdout空、理由はstderr、終了コード2。成功/contextは終了コード0。
   更新失敗で説明、版番号、コメント、未配達イベントの既存状態を変更しない。
 - 同時更新は直列に比較・保存し、同じexpected_revisionの二要求は片方だけ受理する。
+- 抜粋か要素の参照を持つ更新、または基点が現在の表示版である更新は、参照を確認してから保存するまでの間に
+  利用者が差分の更新を取り込む（表示版が進む）と、保存せずに拒否する（HTTP 409）。stderrは
+  `kemi: display version changed during reference validation; retrieve context and retry`、終了コード2。
+  再送できる拒否であり、エージェントはcontextを取り直し、その `diff_display_version` を基点、
+  `explanation_revision` をexpected_revisionにして、参照を確認して送り直す。
   submitと説明更新も直列化し、submitが先なら説明を拒否、説明が先なら確定結果に新版を含める。
 - 保存先とagent endpointを持てないレビューには途中explainを提供しない。
   初期--explanationを明示したときも説明を永続保存できなければ開始を拒否する。

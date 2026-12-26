@@ -52,6 +52,13 @@ explanation was added. `--file` and `--context` are mutually exclusive. Invalid 
 keys, references, limits, revision conflicts, or save failures print no success JSON and exit
 `2` with a reason on stderr, leaving the old state intact. Reread context after a revision
 conflict rather than blindly overwriting; only one same-revision concurrent update succeeds.
+An update is also refused, with exit `2` and
+`kemi: display version changed during reference validation; retrieve context and retry` on
+stderr, when the person takes in an update of the diff (the update badge) after kemi checked
+the references and before it saved; this happens when the update has excerpts or element
+references, or its base is the current display version. Nothing is saved. Run
+`kemi explain <id> --context` again, use its `diff_display_version` as the base and its
+`explanation_revision` as `expected_revision`, check the references, and send the update again.
 After submit claims the review, updates are refused. The first argument `explain` selects the
 subcommand; a manifest of that name is `./explain`.
 

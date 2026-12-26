@@ -173,6 +173,14 @@ Either every write is stored or none is. A write to a comment that does not exis
 or JSON of the wrong shape exits `2` with the reason on stderr and writes nothing. You cannot
 open a comment or resolve one; only the person does that.
 
+A batch with an `excerpt` part or `element_references` can also be refused because the person
+took in an update of the diff (the update badge) after kemi checked the references and before
+it stored the writes. `kemi reply` then exits `2`, writes nothing, and prints
+`kemi: display version changed during reference validation; retrieve context and retry` on
+stderr. This is a retryable refusal, not a fault in your writes: read the current metadata
+with `kemi explain <id> --context`, check that the lines you point at still exist, and send
+the batch again.
+
 ## The loop
 
 1. Start the review and read the `kemi: review <id>` line.

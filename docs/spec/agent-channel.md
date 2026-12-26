@@ -263,6 +263,12 @@ bodyかpartsの互換入力と新上限は [R-CONTENT-INPUT](content-parts.md#r-
 - 上限の数字は暴走したエージェントがページとセッションを潰さないための目安で、測って
   決めたものではない。
 - 成功したときの stdout の契約: `{ "ids": ["r3", "m1"] }`（`writes` と同じ順）。
+- `excerpt` のパーツか `element_references` を持つ書き込みは、kemi が参照を確かめてから書くまでの
+  間に利用者が差分の更新を取り込む（表示の版が進む）と、1 件も書かずに断る（HTTP 409）。`kemi reply` は
+  stderr に `kemi: display version changed during reference validation; retrieve context and retry`
+  を出して終了コード 2 で終わる。書き込みの誤りではないので、エージェントは
+  `kemi explain <id> --context` で今のメタデータを読み直し、指す行がまだあることを確認して、
+  同じ書き込みを送り直す。
 - `writes` が空の `kemi reply` は断らない。何も書かず、終了コード 0 で `{ "ids": [] }` を出す。
   エージェントの状態も、応答なしまでの 10 分も変えない
   （[R-AGENT-STATE](#r-agent-state-エージェントの状態) の「書き込みが届く」に当たらない）。
