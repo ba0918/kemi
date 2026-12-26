@@ -61,6 +61,8 @@ const outside = { ...flow, title:'Outside canvas', canvas:{width:64,height:64} }
 const collision = { ...flow, title:'Label collision', edges:[{from:'a',to:'b',label:{text:'one',position:{x:300,y:180}}},{from:'a',to:'b',label:{text:'two',position:{x:300,y:180}}}] };
 const intrusion = { ...flow, title:'Route intrusion', nodes:[...flow.nodes,{id:'c',kind:'process',label:'Middle',position:{x:160,y:180}}], edges:[{from:'a',to:'b',via:[]}] };
 const framed = {...sequence,title:'Alt and loop',events:[{type:'alt',branches:[{condition:'yes',messages:[sequence.events[0]]},{condition:'no',messages:[sequence.events[1]]}]},{type:'loop',condition:'repeat',messages:[sequence.events[0]]}]};
+const selfLabel = '指されたファイルを読んで行を切り出す';
+const selfCall = {...sequence,title:'Self call label',events:[{type:'message',from:'a',to:'a',label:selfLabel,kind:'call'},{type:'loop',condition:'Again',messages:[{type:'message',from:'b',to:'b',label:selfLabel,kind:'call'}]}]};
 const decision = {type:'flow',title:'Decision and return',role:'confirmed',nodes:[{id:'a',kind:'start',label:'Begin',position:{x:160,y:100}},{id:'b',kind:'decision',label:'Ready?',position:{x:160,y:300}},{id:'c',kind:'end',label:'End',position:{x:160,y:520}}],edges:[{from:'a',to:'b'},{from:'b',to:'c',label:{text:'yes'}},{from:'b',to:'a',from_port:'east',to_port:'east',via:[{x:400,y:300},{x:400,y:100}],label:{text:'retry',position:{x:440,y:200}}}]};
 const longEnd = {type:'flow',title:'Long end label',role:'example',nodes:[{id:'a',kind:'start',label:'Begin',position:{x:160,y:100}},{id:'b',kind:'end',label:'終わりのラベル'.repeat(6),position:{x:160,y:400}}],edges:[{from:'a',to:'b'}]};
 const tallStart = {type:'flow',title:'Tall font start',role:'example',nodes:[{id:'a',kind:'start',label:'n'.repeat(40)}],edges:[]};
@@ -79,7 +81,7 @@ if (runs('--parts-only')) try {
   await post('api/message', { body: '**old plain stays**' });
   // parts の返信と発言はエージェントが kemi reply で書く（人間の発言と返信は body だけ）。保留して、復元した会話を読む。
   const id = (await readdir(join(root, 'kemi', 'sessions'))).find(name => name.endsWith('.endpoint')).slice(0, -9);
-  const writes = [{ type: 'reply', comment_id: comment.id, parts }, { type: 'message', parts: [...parts, sequence, grid, flow, outside, collision, intrusion, framed, decision, touching, longEnd, tallStart] }];
+  const writes = [{ type: 'reply', comment_id: comment.id, parts }, { type: 'message', parts: [...parts, sequence, grid, flow, outside, collision, intrusion, framed, selfCall, decision, touching, longEnd, tallStart] }];
   await kemiOutput(binary, ['reply', id], { cwd: root, env: isolatedEnvironment(root), input: JSON.stringify({ writes }) });
   const paused = await stopKemi(running);
   assert.equal(paused.code, 130, paused.stderr);
@@ -129,6 +131,16 @@ if (runs('--parts-only')) try {
   assert.equal(await evaluate(`document.body.textContent.includes('Comment stays')`), true);
   const failures = await evaluate(`Array.from(document.querySelectorAll('pre')).map(e=>{try{return JSON.parse(e.textContent).title}catch{return null}}).filter(Boolean)`);
   assert.deepEqual(failures.sort(), ['Label collision','Outside canvas','Route intrusion'].sort());
+  // 自己呼出しのラベルは次の登場人物へのメッセージと同じくらいの幅で折り返し、自分のライフラインの右から始まる。
+  await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Self call label')`);
+  const selfLabels = await evaluate(`(()=>{const svg=Array.from(document.querySelectorAll('svg[role="img"]')).find(e=>e.getAttribute('aria-label')==='Self call label');const lifelines=Array.from(svg.querySelectorAll('.explanation-lifeline')).map(l=>Number(l.getAttribute('x1'))).sort((a,b)=>a-b);const frame=svg.querySelector('[data-frame="loop"]').getBBox();return {width:Number(svg.getAttribute('width')),frameRight:frame.x+frame.width,labels:Array.from(svg.querySelectorAll('[data-message-label]')).map((t,i)=>{const b=t.getBBox();return {lines:t.querySelectorAll('tspan').length,x:b.x,width:b.width,height:b.height,lifeline:lifelines[i]}})}})()`);
+  assert.equal(selfLabels.labels.length, 2);
+  for (const label of selfLabels.labels) {
+    assert.ok(label.lines <= 2 && label.width > label.height, `a long self call label is drawn in at most 2 lines, wider than tall (${JSON.stringify(label)})`);
+    assert.ok(label.x >= label.lifeline && label.x + label.width <= selfLabels.width, `a self call label starts right of its own lifeline and stays in the drawing (${JSON.stringify(selfLabels)})`);
+  }
+  assert.ok(selfLabels.labels[1].x + selfLabels.labels[1].width <= selfLabels.frameRight, `a self call label in a loop stays inside the frame (${JSON.stringify(selfLabels)})`);
+  console.log(`PASS: self call labels get the room of a message and stay right of their lifeline (${JSON.stringify(selfLabels)})`);
   // 描けなかった図の理由と元の JSON は、写せるようにドラッグで選べる。
   const original = `Array.from(document.querySelectorAll('pre')).find(e=>{try{return JSON.parse(e.textContent).title==='Label collision'}catch{return false}})`;
   const span = await evaluate(`(()=>{const pre=${original};pre.scrollIntoView({block:'start'});const r=document.createRange();r.setStart(pre.firstChild,0);r.setEnd(pre.firstChild,12);const b=r.getClientRects()[0];return {x:Math.round(b.left+1),y:Math.round(b.top+b.height/2),end:Math.round(b.right-1)}})()`);
@@ -161,7 +173,7 @@ if (runs('--parts-only')) try {
   await browser('mouse', 'move', '4', '4'); await browser('mouse', 'down'); await browser('mouse', 'up');
   await wait(`!document.querySelector('dialog')`);
   assert.equal(await evaluate(`document.activeElement===window.diagramSource`), true, 'closing from the backdrop returns the focus to the diagram');
-  await evaluate(`const style=document.createElement('style');style.id='font-change';style.textContent='.explanation-diagram {font-size:180px!important;font-family:serif!important}';document.head.append(style);true`);
+  await evaluate(`const style=document.createElement('style');style.id='font-change';style.textContent='.explanation-diagram {font-size:400px!important;font-family:serif!important}';document.head.append(style);true`);
   await wait(`Array.from(document.querySelectorAll('pre')).some(e=>{try{return JSON.parse(e.textContent).title==='Sequence operations'}catch{return false}})`);
   assert.equal(await evaluate(`document.body.textContent.includes('C survives') && document.body.textContent.includes('Comment stays')`), true);
   await evaluate(`document.querySelector('#font-change').remove();document.body.style.zoom='1.25';true`);
@@ -433,7 +445,7 @@ if (runs('--navigation')) try {
   assert.equal(await evaluate(`${shownCode(d1)} && Array.from(document.querySelectorAll('p')).some(e=>e.textContent.includes('Explanation for a different display version'))`),true);
   await evaluate(`document.body.style.zoom='1';true`);
   await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Sequence operations')`);
-  await evaluate(`const style=document.createElement('style');style.id='explanation-font-probe';style.textContent='.explanation-diagram {font-size:180px!important;font-family:serif!important}';document.head.append(style);true`);
+  await evaluate(`const style=document.createElement('style');style.id='explanation-font-probe';style.textContent='.explanation-diagram {font-size:400px!important;font-family:serif!important}';document.head.append(style);true`);
   await wait(`Array.from(document.querySelectorAll('pre')).some(e=>{try{return JSON.parse(e.textContent).title==='Sequence operations'}catch{return false}})`);
   assert.equal(await evaluate(`${shownCode(d1)} && ${reading(4)} && Array.from(document.querySelectorAll('p')).some(e=>e.textContent.includes('Explanation for a different display version'))`),true);
   await evaluate(`document.querySelector('#explanation-font-probe').remove();true`);

@@ -1,4 +1,4 @@
-// shoryo 46c6f764c1d373365a8902ffcc682245079363e6。MIT: ./LICENSE
+// shoryo 46c6f764c1d373365a8902ffcc682245079363e6。自己呼出しのラベルを次の登場人物へのメッセージと同じ幅で折り返す直しは shoryo 1ffa84eca6f05567060664f7be20b51b205646f2 に合わせた。MIT: ./LICENSE
 // @ts-check
 import { svgElement } from './explanation-svg.js';
 /** @param {import('./types.js').Sequence} part @param {import('./types.js').Drawing} draw */
@@ -19,10 +19,10 @@ export function sequenceDrawing(part, draw) {
     const from = byId.get(event.from), to = byId.get(event.to);
     if (!from || !to) throw new Error('Unknown participant');
     const self = from.id === to.id;
-    const wrapWidth = self ? Math.max(1, layout.self_loop_width - 16) : Math.max(1, Math.min(280, Math.abs(to.x - from.x) - 24));
-    const block = m.wrap(event.label, wrapWidth);
-    const x = self ? from.x + layout.self_loop_width / 2 : (from.x + to.x) / 2;
-    draw.text(block, x - block.width / 2, top, { 'data-message-label': true });
+    const span = self ? Math.max(layout.self_loop_width - 16, layout.participant_gap - 24) : Math.abs(to.x - from.x) - 24;
+    const block = m.wrap(event.label, Math.max(1, Math.min(280, span)));
+    const left = self ? from.x + 8 : (from.x + to.x) / 2 - block.width / 2;
+    draw.text(block, left, top, { 'data-message-label': true });
     const arrowY = top + block.height + 12 * s;
     const points = self ? [{ x: from.x, y: arrowY }, { x: from.x + layout.self_loop_width, y: arrowY }, { x: from.x + layout.self_loop_width, y: arrowY + 32 }, { x: from.x, y: arrowY + 32 }] : [{ x: from.x, y: arrowY }, { x: to.x, y: arrowY }];
     draw.arrow(points, { 'data-message': true, ...(event.kind === 'return' ? { 'stroke-dasharray': '6 4' } : {}) });
