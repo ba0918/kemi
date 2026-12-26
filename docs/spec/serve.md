@@ -60,6 +60,8 @@
   - `POST /s/<token>/api/comment`: コメントの追加・編集・削除・返信・解決（`R-COMMENT`）。
   - `POST /s/<token>/api/submit`: submit（`R-SUBMIT`）。
   - `GET /s/<token>/api/events`: `R-LIVE` の通知と、エージェントの返信・発言・状態の通知（SSE）。
+    ページは `?screen=<画面の識別子>` を添える。識別子は説明の版の保持を要求するときと同じもので、
+    秘密ではない。空か 128 バイトを超える識別子は 400 で断る。添えない接続も受け付ける。
   - エージェント用の API（`kemi wait` / `kemi reply` が使う）。受理の条件は
     [agent-channel.md](agent-channel.md#r-agent-link-つなぎ先と安全)、URL の形は DA1。
   - `--live` では中継のための 2 つ目のポートを持つ（[live.md](live.md#r-page-proxy-中継と安全)）。

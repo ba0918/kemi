@@ -288,13 +288,15 @@ export function getSnapshot(id) {
 }
 
 /**
+ * @param {string} screen この画面の識別子（説明の版の保持を要求するときと同じもの）。つなぎ直しも
+ *   同じ URL を使う
  * @param {() => void} onUpdate 新側の供給元が変わった（更新バッジ）
  * @param {() => void} onUnit もう片方のグループ単位の作成の状態が変わった
  * @param {AgentHandlers} agent 返信・発言・エージェントの状態の通知と、届かなかった通知の取り直し
  * @returns {Promise<void>} 最初につながった（サーバが通知を送り始めた）とき、またはつながらなかったときに解決する
  */
-export function subscribeEvents(onUpdate, onUnit, agent) {
-  const events = new EventSource("api/events");
+export function subscribeEvents(screen, onUpdate, onUnit, agent) {
+  const events = new EventSource(`api/events?${new URLSearchParams({ screen })}`);
   serverEvents = events;
   events.addEventListener("update", onUpdate);
   events.addEventListener("unit", onUnit);

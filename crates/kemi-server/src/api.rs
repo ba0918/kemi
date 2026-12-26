@@ -657,10 +657,21 @@ async fn state_api(
     Ok(Json(value))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventsQuery {
+    /// 画面の識別子。説明の版の保持を要求するときと同じもの。
+    screen: Option<String>,
+}
+
 async fn events(
     State(state): State<Arc<AppState>>,
     Path(_token): Path<String>,
+    Query(query): Query<EventsQuery>,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
+    if let Some(screen) = &query.screen {
+        explanation::validate_screen(screen)?;
+    }
     let receiver = state.events.subscribe();
     let mut shutdown = state.stopping.shutdown.subscribe();
     // submit 後の graceful shutdown は接続が閉じるまで待つので、SSE は停止通知で終端する。

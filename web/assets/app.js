@@ -244,6 +244,7 @@ async function boot() {
     }
   };
   await api.subscribeEvents(
+    state.explanation.screen,
     afterBoot(() => {
       state.updateAvailable = true;
       renderUpdateBadge();

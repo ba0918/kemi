@@ -418,6 +418,22 @@ pub(super) async fn get_version(
     Ok(Json(value))
 }
 
+/// 通知の流れに添える画面の識別子の上限。ページが作る識別子は 32 文字。
+const MAX_SCREEN_BYTES: usize = 128;
+
+/// 通知の流れに添えた画面の識別子を検査する。空と上限を超えるものは断る。
+pub(super) fn validate_screen(screen: &str) -> Result<(), ApiError> {
+    if screen.is_empty() {
+        return Err(ApiError::bad_request("screen identity is required"));
+    }
+    if screen.len() > MAX_SCREEN_BYTES {
+        return Err(ApiError::bad_request(format!(
+            "screen identity must be at most {MAX_SCREEN_BYTES} bytes"
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum HoldRequest {

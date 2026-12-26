@@ -37,12 +37,18 @@ function subscribe() {
   const calls = { update: 0, unit: 0, missed: 0 };
   const noop = () => {};
   const ready = subscribeEvents(
+    'screen 1/&',
     () => { calls.update += 1; },
     () => { calls.unit += 1; },
     { onThread: noop, onMessage: noop, onAgent: noop, onExplanation: noop, onMissed: () => { calls.missed += 1; } },
   );
   return { calls, ready, events: /** @type {FakeEventSource} */ (FakeEventSource.opened.at(-1)) };
 }
+
+test('the event stream carries the screen identity in its URL', () => {
+  const { events } = subscribe();
+  assert.equal(events.url, 'api/events?screen=screen+1%2F%26');
+});
 
 test('the first connection does not count as a missed update', async () => {
   const { calls, ready, events } = subscribe();

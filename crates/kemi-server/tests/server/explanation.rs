@@ -465,6 +465,28 @@ async fn explanation_comments_keep_the_original_block_and_old_versions_can_be_he
 }
 
 #[tokio::test]
+async fn the_event_stream_accepts_a_screen_identity_and_refuses_an_empty_or_overlong_one() {
+    let server = TestServer::start().await;
+    assert_eq!(server.get("api/events").await.status(), 200);
+    assert_eq!(server.get("api/events?screen=reader").await.status(), 200);
+    assert_eq!(
+        server
+            .get(&format!("api/events?screen={}", "a".repeat(128)))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(server.get("api/events?screen=").await.status(), 400);
+    assert_eq!(
+        server
+            .get(&format!("api/events?screen={}", "a".repeat(129)))
+            .await
+            .status(),
+        400
+    );
+}
+
+#[tokio::test]
 async fn pages_cannot_be_registered_outside_a_live_review() {
     let server = TestServer::start().await;
 
