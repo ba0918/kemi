@@ -1,21 +1,37 @@
 use super::*;
 
+#[cfg(target_os = "linux")]
+#[path = "../support/inotify.rs"]
+mod inotify;
+
 // ---- 見張りの通知（R-LIVE） ----
 
 /// `api/events` の SSE を読み、`update` を数える。
 struct Updates {
+    #[cfg(target_os = "linux")]
+    _slot: tokio::sync::SemaphorePermit<'static>,
+    #[cfg(target_os = "linux")]
+    pid: u32,
     response: reqwest::Response,
     buffer: String,
 }
 
 impl Updates {
-    async fn open(kemi: &Kemi) -> Self {
+    async fn start(dir: &TempDir) -> (Kemi, Self) {
+        #[cfg(target_os = "linux")]
+        let slot = inotify::acquire().await;
+        let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
         let response = open_events(&kemi.url).await;
         assert_eq!(response.status(), 200);
-        Updates {
+        let updates = Updates {
+            #[cfg(target_os = "linux")]
+            _slot: slot,
+            #[cfg(target_os = "linux")]
+            pid: kemi.child.id(),
             response,
             buffer: String::new(),
-        }
+        };
+        (kemi, updates)
     }
 
     /// `within` のあいだに届いた `update` の数。
@@ -55,6 +71,8 @@ impl Updates {
                 return true;
             }
         }
+        #[cfg(target_os = "linux")]
+        inotify::report_timeout(self.pid);
         false
     }
 
@@ -82,8 +100,7 @@ impl Updates {
 /// 出た行をすべて返す。
 #[cfg(target_os = "linux")]
 async fn stderr_of_a_review_that_sees_an_update(dir: &TempDir) -> Vec<String> {
-    let mut kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (mut kemi, mut updates) = Updates::start(dir).await;
 
     let updated = updates
         .after_repeating(|attempt| dir.write("a.txt", &format!("a3 {attempt}\n")))
@@ -108,8 +125,7 @@ async fn stderr_of_a_review_that_sees_an_update(dir: &TempDir) -> Vec<String> {
 async fn worktree_change_to_a_file_outside_the_startup_diff_sends_update() {
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
 
     let updated = updates
         .after_repeating(|attempt| dir.write("b.txt", &format!("b2 {attempt}\n")))
@@ -127,8 +143,7 @@ async fn worktree_change_to_a_file_outside_the_startup_diff_sends_update() {
 async fn worktree_new_file_sends_update() {
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
 
     let updated = updates
         .after_repeating(|attempt| dir.write("new.txt", &format!("new {attempt}\n")))
@@ -143,8 +158,7 @@ async fn worktree_new_file_sends_update() {
 async fn worktree_change_in_a_directory_created_while_watching_sends_update() {
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     assert!(
         updates
             .after_repeating(|attempt| dir.write("b.txt", &format!("b2 {attempt}\n")))
@@ -167,8 +181,7 @@ async fn worktree_change_under_a_directory_renamed_away_and_back_sends_update() 
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
     std::fs::create_dir_all(dir.path.join("moved/inner")).unwrap();
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     assert!(
         updates
             .after_repeating(|attempt| dir.write("b.txt", &format!("b2 {attempt}\n")))
@@ -194,8 +207,7 @@ async fn worktree_change_under_a_directory_renamed_away_and_back_sends_update() 
 async fn worktree_change_in_a_directory_no_longer_ignored_by_gitignore_sends_update() {
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     assert!(
         updates
             .after_repeating(|attempt| dir.write("b.txt", &format!("b2 {attempt}\n")))
@@ -222,8 +234,7 @@ async fn worktree_change_in_a_directory_no_longer_ignored_by_info_exclude_sends_
     worktree_with_an_unchanged_file(&dir);
     dir.write(".git/info/exclude", "scratch/\n");
     dir.write("scratch/old.txt", "o\n");
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     assert!(
         updates
             .after_repeating(|attempt| dir.write("b.txt", &format!("b2 {attempt}\n")))
@@ -248,8 +259,7 @@ async fn worktree_change_in_a_directory_no_longer_ignored_by_info_exclude_sends_
 async fn worktree_writes_to_ignored_paths_and_dot_git_send_no_update() {
     let dir = TempDir::new();
     worktree_with_an_unchanged_file(&dir);
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     // 見張りが登録し終わったことを、見張る側への変更で確かめてから書く。
     assert!(
         updates
@@ -282,8 +292,7 @@ async fn worktree_watch_lets_a_directory_in_the_work_tree_be_renamed_and_removed
     git(&dir.path, &["add", "sub"]);
     git(&dir.path, &["commit", "-q", "-m", "sub"]);
     dir.write("sub/inner/changed.txt", "c2\n");
-    let kemi = Kemi::spawn(&dir.path, &["--worktree", "--no-open", "--port", "0"]);
-    let mut updates = Updates::open(&kemi).await;
+    let (kemi, mut updates) = Updates::start(&dir).await;
     // 見張りが登録し終わったことを、そのディレクトリの中への変更で確かめてから動かす。
     assert!(
         updates

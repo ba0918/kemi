@@ -1,14 +1,24 @@
 use super::*;
 
+#[cfg(target_os = "linux")]
+#[path = "../../../../tests/support/inotify.rs"]
+mod inotify;
+
 struct SseStream {
+    #[cfg(target_os = "linux")]
+    _slot: tokio::sync::SemaphorePermit<'static>,
     stream: tokio::net::TcpStream,
     buffer: String,
 }
 
 impl SseStream {
-    async fn connect(port: u16) -> Self {
+    async fn start(source: Arc<dyn ReviewSource>) -> (TestServer, Self) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+        #[cfg(target_os = "linux")]
+        let slot = inotify::acquire().await;
+        let server = TestServer::start_source(source).await;
+        let port = server.port;
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .unwrap();
@@ -17,6 +27,8 @@ impl SseStream {
         );
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut sse = SseStream {
+            #[cfg(target_os = "linux")]
+            _slot: slot,
             stream,
             buffer: String::new(),
         };
@@ -27,7 +39,7 @@ impl SseStream {
             .unwrap();
         sse.buffer
             .push_str(&String::from_utf8_lossy(&chunk[..read]));
-        sse
+        (server, sse)
     }
 
     async fn next_update(&mut self, timeout: Duration) -> bool {
@@ -90,10 +102,11 @@ impl SseStream {
                 }
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "no update event within {WAIT_LIMIT:?}"
-            );
+            if Instant::now() >= deadline {
+                #[cfg(target_os = "linux")]
+                inotify::report_timeout(std::process::id());
+                panic!("no update event within {WAIT_LIMIT:?}");
+            }
         }
     }
 
@@ -115,9 +128,7 @@ async fn live_worktree_change_sends_update() {
     repo.commit("base");
     repo.write("a.txt", "initial change\n");
     let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
-    let server = TestServer::start_source(source).await;
-
-    let mut sse = SseStream::connect(server.port).await;
+    let (server, mut sse) = SseStream::start(source).await;
     sse.until_watched(|round| repo.write("a.txt", &format!("two {round}\n")))
         .await;
 
@@ -132,9 +143,7 @@ async fn live_manifest_path_change_sends_update() {
     let json =
         r#"{"groups":[{"diffs":[{"path":"a.txt","old_path":"old.txt","new_path":"new.txt"}]}]}"#;
     let source = Arc::new(ManifestSource::from_json(json, &dir.path).unwrap());
-    let server = TestServer::start_source(source).await;
-
-    let mut sse = SseStream::connect(server.port).await;
+    let (server, mut sse) = SseStream::start(source).await;
     sse.until_watched(|round| dir.write("new.txt", &format!("two {round}\n")))
         .await;
 
@@ -154,9 +163,7 @@ async fn live_ref_change_sends_update_and_other_git_writes_are_ignored() {
             group_by: GroupBy::Commit,
         },
     ));
-    let server = TestServer::start_source(source).await;
-
-    let mut sse = SseStream::connect(server.port).await;
+    let (server, mut sse) = SseStream::start(source).await;
     // 対象の ref を進めて、見張りが効いてから確かめる（効く前なら何も確かめずに通る）。
     sse.until_watched(|round| {
         repo.write("probe.txt", &format!("{round}\n"));
@@ -198,9 +205,7 @@ async fn live_worktree_read_does_not_send_update() {
     repo.commit("base");
     repo.write("a.txt", "initial change\n");
     let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
-    let server = TestServer::start_source(source).await;
-
-    let mut sse = SseStream::connect(server.port).await;
+    let (server, mut sse) = SseStream::start(source).await;
     // 見張りが効いてから確かめる（効く前なら何も確かめずに通る）。
     sse.until_watched(|round| repo.write("a.txt", &format!("change {round}\n")))
         .await;
