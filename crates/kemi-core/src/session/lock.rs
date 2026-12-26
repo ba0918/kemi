@@ -66,17 +66,72 @@ pub(super) fn with_free_lock(dir: &Path, id: &str, action: impl FnOnce()) {
     }
 }
 
+/// 開き直して取る回数の上限。開いてから取るまでの間に名前が差し替わったときだけ開き直す。
+/// 差し替わるのは持ち主が手放すときだけなので、続けて起きることはほとんど無い。
+const REOPEN_ATTEMPTS: usize = 8;
+
 fn try_lock_file(dir: &Path, id: &str) -> Result<Option<(std::fs::File, PathBuf)>, SessionError> {
     let path = dir.join(format!("{id}.lock"));
-    let file = open_lock_file(&path).map_err(|source| SessionError::Io {
-        path: path.clone(),
-        source,
-    })?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some((file, path))),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(std::fs::TryLockError::Error(source)) => Err(SessionError::Io { path, source }),
+    for _ in 0..REOPEN_ATTEMPTS {
+        let file = open_lock_file(&path).map_err(|source| SessionError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        match lock_opened(file, &path)? {
+            Opened::Taken(file) => return Ok(Some((file, path))),
+            Opened::Held => return Ok(None),
+            Opened::Replaced => {}
+        }
     }
+    Ok(None)
+}
+
+/// 開いておいたロックのファイルを取りに行った結果。
+enum Opened {
+    Taken(std::fs::File),
+    /// ほかが持っている。
+    Held,
+    /// 取れたが、`path` はもう別のファイルを指している（または無い）。持ち主が手放すときに
+    /// 名前を外したので、このファイルのロックは誰も見ない。開き直す。
+    Replaced,
+}
+
+/// 開いておいた `path` のロックのファイルを取りに行く。
+fn lock_opened(file: std::fs::File, path: &Path) -> Result<Opened, SessionError> {
+    let io = |source| SessionError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            if is_at_path(&file, path).map_err(io)? {
+                Ok(Opened::Taken(file))
+            } else {
+                Ok(Opened::Replaced)
+            }
+        }
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Opened::Held),
+        Err(std::fs::TryLockError::Error(source)) => Err(io(source)),
+    }
+}
+
+/// `file` が今も `path` の指すファイルか。unix では手放すときに名前を外すので、開いてから
+/// 取るまでの間に外されていれば違うファイルになる。
+#[cfg(unix)]
+fn is_at_path(file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let opened = file.metadata()?;
+    match std::fs::metadata(path) {
+        Ok(current) => Ok(opened.dev() == current.dev() && opened.ino() == current.ino()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Windows では、ファイルの同一性を安定版の標準ライブラリで比べられないので確かめない。
+#[cfg(not(unix))]
+fn is_at_path(_file: &std::fs::File, _path: &Path) -> std::io::Result<bool> {
+    Ok(true)
 }
 
 impl Drop for SessionLock {
@@ -104,5 +159,32 @@ pub(super) fn is_locked(dir: &Path, id: &str) -> bool {
         Ok(()) => false,
         Err(std::fs::TryLockError::WouldBlock) => true,
         Err(std::fs::TryLockError::Error(_)) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Scratch;
+
+    /// 開いてからロックを取るまでの間に持ち主が手放し、別の誰かが同じパスで取り直しても、
+    /// 名前の外れた古いファイルのロックは取れたことにしない。取れたことにすると、同じ
+    /// セッションの持ち主が 2 つになる（R-SESSION: 1 つのセッションを動かすのは 1 プロセス）。
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_unlinked_after_it_was_opened_is_not_taken() {
+        let scratch = Scratch::new("session-lock");
+        let dir = scratch.0.join("sessions");
+        let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+        let first = SessionLock::acquire(&dir, id).unwrap();
+        let path = dir.join(format!("{id}.lock"));
+        let opened_before_release = open_lock_file(&path).unwrap();
+
+        drop(first);
+        let current = SessionLock::acquire(&dir, id).unwrap();
+        let stale = lock_opened(opened_before_release, &path).unwrap();
+
+        assert!(!matches!(stale, Opened::Taken(_)));
+        drop(current);
     }
 }
