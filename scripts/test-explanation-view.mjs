@@ -1398,6 +1398,17 @@ if (runs('--code-panel')) {
     await wait(focusedAsk,5000).catch(()=>{});
     assert.equal(await evaluate(focusedAsk),true,`after a press in the separate view of a redrawn diagram, closing the panel returns focus to the element in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0,120)`)}`);
     console.log('PASS: a press in the separate view after the thread was redrawn opens the panel from the redrawn diagram');
+    // 面が会話パネルを覆っている間に届いた返信は新着のまま。Close code で会話パネルが出ると、出たスレッドの返信は読んだことになる。
+    const unreadShown=`({rail:!document.querySelector('#cv-unread').hidden,head:!document.querySelector('#cv-head-unread').hidden})`;
+    assert.deepEqual(await evaluate(unreadShown),{rail:false,head:false},'nothing is new before the panel covers the conversation');
+    await pressAt(replyLink('ask'));
+    await wait(panelShown);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'reply',comment_id:question.id,body:'While covered.'}]})});
+    await wait(`!document.querySelector('#cv-unread').hidden`);
+    await browser('find','role','button','click','--name','Close code','--exact');
+    await wait(`${conversationShown} && document.querySelector('#cv-thread-body').textContent.includes('While covered.')`);
+    assert.deepEqual(await evaluate(unreadShown),{rail:false,head:false},'the reply shown when the conversation comes back is read');
+    console.log('PASS: a reply that arrived while the panel covered the thread is read once Close code shows the thread');
     // 返信の図の別表示で押しても、その返信の保存した行で同じ面を開く（面は会話パネルと交代するので、押した要素は隠れる）。
     await pressInSeparateView(`${replyLink('ask')}.closest('.part-diagram')`,replyLink,{ids:['ask','done'],labels:['Ask ‹›','Plain','Retry','Done ‹›'],
       first:{id:'ask',state:{from:'SEQUENCE · Reply sequence',name:'Reader → Server: Ask',pos:'1 / 2',prev:true,next:false,paths:['src/a.rs:24–25 (new)']},rows:['fn line_24() {}','fn line_25() {}']},

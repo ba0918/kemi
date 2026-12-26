@@ -82,6 +82,23 @@ function afterThreadShown(comment) {
   void loadThreadLines(comment);
 }
 
+/**
+ * コードの面を閉じるか、Conversation のタブで面を開き直して、会話パネルが画面に出た。出ている発言と、開いている
+ * スレッドに届いていた返信を読んだことにする（R-VIEW）。面が覆っている間に届いたものは新着のまま残っている。
+ * 会話パネルは呼ぶ側が描き直す。
+ */
+export function conversationRevealed() {
+  if (!conversationShown()) {
+    return;
+  }
+  markMessagesRead();
+  const comment = openedThread();
+  if (comment) {
+    markThreadRead(comment);
+    afterThreadShown(comment);
+  }
+}
+
 export function openConversation() {
   markMessagesRead();
   // 前に開いていたスレッドのまま開けば、そのスレッドを見せることになる。

@@ -12,6 +12,7 @@ import { renderConversation } from "../views/conversation.js";
 import { renderCodePanel, renderColumn } from "../views/code-panel.js";
 import { findElementLink } from "../views/diagrams/elements.js";
 import { onResize } from "./display.js";
+import { conversationRevealed } from "./conversation.js";
 
 /** @typedef {import("../content-types.js").ContentPart} ContentPart */
 /** @typedef {import("../content-types.js").PartLines} PartLines */
@@ -177,6 +178,7 @@ function shut() {
     state.conversation.panelOpen = conversation;
     saveConversationOpen(conversation);
   }
+  conversationRevealed();
   renderConversation();
   renderCodePanel();
   layoutChanged();
@@ -285,6 +287,7 @@ export function followView(view, returning) {
     }
   }
   origin = findElementLink(found.part, reopen.element);
+  conversationRevealed();
   renderConversation();
   renderCodePanel();
   layoutChanged();
