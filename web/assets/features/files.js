@@ -79,6 +79,24 @@ export function applyReview(review, fresh) {
 }
 
 /**
+ * コメント・発言・エージェントの状態を置き換える（applyReview の fresh）ために、レビューを読む。読んでいる間に
+ * 通知か書いた応答を取り込んでいたら、読んだものはそれより古いことがあり、置き換えると届いた返信や発言が消えるので、
+ * 読み直す（agent.js の resyncAgent と同じ）。読み直しは refresh なしで読む（読み直しの走査は最初の 1 回で済んでいる）。
+ * @param {boolean} refresh
+ * @param {string | null} unit
+ */
+export async function readReview(refresh, unit) {
+  const comments = state.allComments;
+  const messages = state.messages;
+  const agent = state.agent;
+  const review = await api.getReview(refresh, unit);
+  if (state.allComments !== comments || state.messages !== messages || state.agent !== agent) {
+    return readReview(false, unit);
+  }
+  return review;
+}
+
+/**
  * @param {string} [keepId]
  */
 function rebuildVisible(keepId) {
@@ -114,7 +132,7 @@ export async function refresh() {
   state.renderCache.clear();
   // 取得中の古い単位の応答が、新しいレビューの控えに入らないよう入れ物ごと替える。
   state.reviews = new Map();
-  applyReview(await api.getReview(true, currentUnit()), true);
+  applyReview(await readReview(true, currentUnit()), true);
   // 取得待ちのスクロールで、古い内容の幅計測に消費されないよう到着後に破棄する。
   invalidateHorizontalWidth();
   const current = currentEntry();

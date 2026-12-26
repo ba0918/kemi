@@ -875,3 +875,33 @@ try {
   await stopKemi(sendKemi, 'SIGTERM');
   await close();
 }
+
+// (19) 更新バッジで読み直している間（読み直しの応答をページに渡すのを止める）に届いた発言は、止めていた応答を
+// 取り込んだ後も消えない（応答はその発言より前に作られている）。
+const lateFixture = await makeFixture();
+const lateState = await temporaryDirectory('kemi-agent-late-state-');
+const lateKemi = await startKemi(lateFixture, lateState);
+try {
+  await browser('set', 'viewport', '1280', '800');
+  await browser('open', lateKemi.url);
+  await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
+  await browser('click', '#cv-rail');
+  await waitFor(panelOpen);
+  // 読み直し（refresh=1）の api/review は、サーバが返した後、release するまでページに渡さない。
+  await evaluate(`window.unwrappedFetch ??= window.fetch; window.fetch = async (input, init) => { const response = await window.unwrappedFetch(input, init); if (String(input).includes('api/review') && String(input).includes('refresh=1')) { window.refreshAnswered = true; await new Promise((release) => { window.releaseRefresh = release; }); } return response; }; true`);
+  await writeFile(join(lateFixture, 'b.txt'), ['changed again\n', ...LINES(5).slice(1)].join(''));
+  await waitFor(visible('#update-badge'));
+  await browser('click', '#update-badge');
+  await waitFor(`window.refreshAnswered === true && typeof window.releaseRefresh === 'function'`);
+  const said = await agentCommand(lateFixture, lateState, ['reply', lateKemi.id], JSON.stringify({ writes: [{ type: 'message', body: 'Arrived while refreshing.' }] }));
+  assert.equal(said.code, 0, said.stderr);
+  await waitFor(agentMessage('Arrived while refreshing.'));
+  await evaluate(`window.fetch = window.unwrappedFetch; window.releaseRefresh(); true`);
+  await waitFor(`!${visible('#update-badge')}`);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(await evaluate(agentMessage('Arrived while refreshing.')), true, 'the message that arrived while refreshing stays');
+  console.log('PASS 更新バッジで読み直している間に届いた発言は、読み直しの応答を取り込んだ後も残る');
+} finally {
+  await stopKemi(lateKemi, 'SIGTERM');
+  await close();
+}

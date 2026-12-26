@@ -6,7 +6,7 @@ import { actions } from "../actions.js";
 import { currentEntry, currentUnit, flatten, state } from "../state.js";
 import { unitLabel, unitSwitchTarget } from "../model.js";
 import { renderDiff } from "./display.js";
-import { applyReview, jumpToEntry } from "./files.js";
+import { applyReview, jumpToEntry, readReview } from "./files.js";
 import { renderConversation } from "../views/conversation.js";
 import { renderFileHeader, renderGroupHeader, renderNotice } from "../views/file-header.js";
 import { renderHeader, renderUnitSwitch } from "../views/header.js";
@@ -47,7 +47,7 @@ export async function switchUnit(unit, jump) {
   const fresh = !review;
   if (!review) {
     try {
-      review = await api.getReview(false, unit);
+      review = await readReview(false, unit);
       if (review.diff_display_version !== state.codeToken) {
         showToast('This unit belongs to a different display version. Refresh Code explicitly first.');
         return;
