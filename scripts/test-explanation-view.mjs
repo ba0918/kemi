@@ -659,6 +659,16 @@ if (runs('--live-navigation')) {
     running=await start(['--live',url,'--explanation',join(root,'badge-explanation.json')]);
     await browser('set','viewport','1280','900');await browser('open',running.url);
     await wait(`document.body.dataset.reviewView==='explanation' && document.body.textContent.includes('Read while the code changes')`);
+    // 起動直後のページ側の見方は Page だが、Explanation の上部バーは Code の見方を経た後と同じくレビューの題を出す。
+    const topbarText=`Array.from(document.querySelectorAll('header.topbar *')).filter(e=>e.children.length===0&&e.checkVisibility()&&e.textContent.trim()).map(e=>e.textContent.trim()).join(' | ')`;
+    const atStart=await evaluate(topbarText);
+    assert.ok(atStart.includes(`Live review of ${url}`) && !atStart.includes('390px'),`the Explanation top bar shows the review title: ${atStart}`);
+    await browser('find','role','button','click','--name','Code');
+    await wait(`document.body.dataset.reviewView==='code'`);
+    await browser('find','role','button','click','--name','Explanation','--exact');
+    await wait(`document.body.dataset.reviewView==='explanation'`);
+    assert.equal(await evaluate(topbarText),atStart,'the Explanation top bar is the same after the Code view');
+    console.log('PASS: in --live the Explanation top bar shows the review title whichever view was shown before');
     await writeFile(join(root,'a.txt'),'newer\n');
     await wait(`document.querySelector('#update-badge')?.checkVisibility()`);
     await browser('find','role','button','click','--name','Update available','--exact');

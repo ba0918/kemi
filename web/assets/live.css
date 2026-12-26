@@ -66,16 +66,17 @@
   font-family: var(--mono);
 }
 
-/* ページの見方の間は、コードの見方だけで使う操作と数を出さない。見たの進捗は views/header.js が隠す。 */
-body[data-live-view="page"] .desk-title,
-body[data-live-view="page"] #review-meta,
-body[data-live-view="page"] #unit-switch,
-body[data-live-view="page"] .tools .seg[aria-label="Display mode"],
-body[data-live-view="page"] #btn-wrap,
-body[data-live-view="page"] #chip-focus,
-body[data-live-view="page"] #chip-sort,
-body:not([data-live-view="page"]) .lv-topmeta,
-body:not([data-live-view="page"]) .lv-top-agent {
+/* ページの見方の間は、コードの見方だけで使う操作と数を出さない。見たの進捗は views/header.js が隠す。
+   見方は data-review-view で見る（data-live-view は Explanation の見方の間も、直前のページ側の見方のまま）。 */
+body[data-review-view="page"] .desk-title,
+body[data-review-view="page"] #review-meta,
+body[data-review-view="page"] #unit-switch,
+body[data-review-view="page"] .tools .seg[aria-label="Display mode"],
+body[data-review-view="page"] #btn-wrap,
+body[data-review-view="page"] #chip-focus,
+body[data-review-view="page"] #chip-sort,
+body:not([data-review-view="page"]) .lv-topmeta,
+body:not([data-review-view="page"]) .lv-top-agent {
   display: none;
 }
 
