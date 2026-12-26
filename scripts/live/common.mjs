@@ -292,11 +292,16 @@ export async function wheelOn(selector, { x = 0, y = 0, at } = {}) {
   await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); const r = element.getBoundingClientRect(); ${target} return target.dispatchEvent(new WheelEvent('wheel', { deltaX: ${x}, deltaY: ${y}, clientX: px, clientY: py, bubbles: true, cancelable: true })); })()`);
 }
 
-/** 枠の中の点を押す。 */
-export async function clickInPane(pane, x, y) {
+/** 枠の中の点へポインタを動かす。 */
+export async function pointInPane(pane, x, y) {
   const box = await evaluate(`(() => { const r = document.querySelector('${pane} .lv-frame').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
   const scale = await stageScale();
   await browser('mouse', 'move', String(Math.round(box.x + x * scale)), String(Math.round(box.y + y * scale)));
+}
+
+/** 枠の中の点を押す。 */
+export async function clickInPane(pane, x, y) {
+  await pointInPane(pane, x, y);
   await browser('mouse', 'down');
   await browser('mouse', 'up');
 }

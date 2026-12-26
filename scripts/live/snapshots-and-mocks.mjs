@@ -40,6 +40,7 @@ import {
   settled,
   nextPageMessage,
   clickInPane,
+  pointInPane,
   mockPanel,
   openMockPanel,
   assignMockByPath,
@@ -118,8 +119,12 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     await clickInPane(refPane, 150, 250);
     await clickInPane(livePane, 150, 250);
     const liveClicked = await shotUntil(`${livePane} .lv-frame`, shots, 'live-clicked', (image) => countPixels(image, [0, 320, 390, 400], isYellow) > 0);
-    const afterClick = await shot(`${refPane} .lv-frame`, shots, 'snapshot-clicked');
-    assert.equal((await comparePixels(before, afterClick, join(shots, 'clicked-diff.png'))).different, 0, 'the snapshot must not run onclick');
+    // ポインタが動いているページへ移っても、スナップショットのボタンはホバーの色のまま残る。ボタンから外れた余白へ
+    // ポインタを戻し、ホバーの色が消えた後の画素で、スクリプトの描いたものが無いことを見る。
+    await pointInPane(refPane, 350, 500);
+    const unchanged = async (image) => (await comparePixels(before, image, join(shots, 'clicked-diff.png'))).different === 0;
+    const afterClick = await shotUntil(`${refPane} .lv-frame`, shots, 'snapshot-clicked', unchanged);
+    assert.equal((await comparePixels(before, afterClick, join(shots, 'clicked-diff.png'))).different, 0, `the snapshot must not run onclick: ${join(shots, 'clicked-diff.png')}`);
     assert.ok((await comparePixels(now, liveClicked, join(shots, 'live-clicked-diff.png'))).different > 0, 'the running page runs onclick (control)');
     console.log('PASS onclick を持つ要素を押しても、スナップショットではスクリプトが動かない（動いているページでは動く）');
 
