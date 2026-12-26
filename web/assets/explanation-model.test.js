@@ -185,7 +185,7 @@ test('a line reference into an entry without a line count reads the current line
   assert.equal(readsLinesAtMove(line, 10), false);
   assert.equal(readsLinesAtMove(reference, null), false);
 });
-test('a move-time read refused for the range does not move and gives the range reason', () => {
+test('a move-time read refused for the range gives the range reason, and other failures give their own message', () => {
   const refused = Object.assign(new Error('line range is outside this display version'), {status:400});
   assert.equal(linesFailureReason(refused), MISSING_LINES);
   assert.equal(linesFailureReason(new Error('Failed to fetch')), 'Failed to fetch');
