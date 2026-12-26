@@ -25,6 +25,8 @@ const chosenSections = sectionFlags.filter(flag => process.argv.includes(flag));
 const runs = flag => chosenSections.length === 0 || chosenSections.includes(flag);
 const binary = resolve(process.argv[2]);
 let root = await temporaryDirectory('kemi-parts-');
+/** kemi の状態（セッションと結果）の置き場所。レビューするリポジトリの外に置き、節ごとに作り直す。 */
+let state = await temporaryDirectory('kemi-parts-state-');
 const session = `kemi-parts-${process.pid}`;
 const { browser, evaluate: evaluateCode, waitFor: wait, close } = browserSession(session);
 const evaluate = async code => {
@@ -40,7 +42,7 @@ async function selectText(node, start, end) {
   await frames();
 }
 function start(args) {
-  return launchKemi(binary, { cwd: root, state: root, args });
+  return launchKemi(binary, { cwd: root, state, args });
 }
 const bodyA = '**A begins**\n\n![external](https://example.invalid/a.png) ![relative](a.png) ![data](data:image/png;base64,AA) ![reference][r]\n\n[r]: https://example.invalid/ref.png\n\n<img src="html.png">\n\nA ends\n';
 const codeB = { type: 'code', body: '<script>literal B</script>\n', language: 'pseudocode', role: 'example', title: 'Code B' };
@@ -80,9 +82,9 @@ if (runs('--parts-only')) try {
   const comment = await post('api/comment', {op:'add',file_id:review.groups[0].files[0].id,side:'new',body:'Comment stays'});
   await post('api/message', { body: '**old plain stays**' });
   // parts の返信と発言はエージェントが kemi reply で書く（人間の発言と返信は body だけ）。保留して、復元した会話を読む。
-  const id = (await readdir(join(root, 'kemi', 'sessions'))).find(name => name.endsWith('.endpoint')).slice(0, -9);
+  const id = (await readdir(join(state, 'kemi', 'sessions'))).find(name => name.endsWith('.endpoint')).slice(0, -9);
   const writes = [{ type: 'reply', comment_id: comment.id, parts }, { type: 'message', parts: [...parts, sequence, grid, flow, outside, collision, intrusion, framed, selfCall, decision, touching, longEnd, tallStart] }];
-  await kemiOutput(binary, ['reply', id], { cwd: root, env: isolatedEnvironment(root), input: JSON.stringify({ writes }) });
+  await kemiOutput(binary, ['reply', id], { cwd: root, env: isolatedEnvironment(state), input: JSON.stringify({ writes }) });
   const paused = await stopKemi(running);
   assert.equal(paused.code, 130, paused.stderr);
   running = await start(['--resume', id]);
@@ -107,7 +109,7 @@ if (runs('--parts-only')) try {
   console.log('PASS: restored plain/Markdown/code order and no image requests');
   // 失敗を仕込んでから、エージェントが新しい発言を書く。届いた発言は通常のパーツの描画の経路で描く。
   await evaluate(failRendering([lateA]));
-  const reply = writes => kemiOutput(binary, ['reply', id], { cwd: root, env: isolatedEnvironment(root), input: JSON.stringify({ writes }) });
+  const reply = writes => kemiOutput(binary, ['reply', id], { cwd: root, env: isolatedEnvironment(state), input: JSON.stringify({ writes }) });
   await reply([{ type: 'message', parts: [{ type: 'text', body: lateA }, codeB, { type: 'text', body: '**C survives**' }] }]);
   await wait(`${failedPart(lateA)} !== undefined`);
   // 隣のパーツは同じ発言の中で描ける。
@@ -222,6 +224,7 @@ if (runs('--parts-only')) try {
 
 if (runs('--navigation')) try {
   root = await temporaryDirectory('kemi-explanation-');
+  state = await temporaryDirectory('kemi-explanation-state-');
   await writeFile(join(root, 'a.txt'), 'old\n');
   await run('git', ['init', '-q', root]);
   await run('git', ['-C', root, 'add', 'a.txt']);
@@ -354,8 +357,8 @@ if (runs('--navigation')) try {
   await wait(`document.querySelector('#modal').hidden`);
   console.log('PASS: 1280/390 light/dark sections without collapse or frame, numbered underlined headings, contents navigation, indented Markdown headings and the current item');
   const review = await getJson(running.url, 'api/review');
-  const id = (await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
-  const cli = (...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(root)});
+  const id = (await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+  const cli = (...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(state)});
   const context=async()=>JSON.parse(await cli('explain',id,'--context'));
   const update=async(sections,base=review.diff_display_version)=>{
     const current=await context();
@@ -522,6 +525,7 @@ if (runs('--navigation')) try {
 
 if (runs('--live-navigation')) {
   root=await temporaryDirectory('kemi-explanation-live-');
+  state=await temporaryDirectory('kemi-explanation-live-state-');
   const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end(`<html><body><h1>${req.url}</h1><a href="/other?one=1">Other page</a></body></html>`)});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
   const url=`http://127.0.0.1:${dev.address().port}/`;
@@ -534,8 +538,8 @@ if (runs('--live-navigation')) {
     await browser('set','viewport','1280','900');await browser('open',running.url);
     await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Explanation').disabled`),true);
-    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
-    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(root)});
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(state)});
     const context=async()=>JSON.parse(await cli('explain',id,'--context'));
     const initial=await context();
     // 通常のPage操作で辿ったページを登録し、Code世代は変えない。
@@ -591,7 +595,7 @@ if (runs('--live-navigation')) {
     await browser('find','label','Comment on Handoff explanation','fill','A question to hand from Explanation');
     await browser('find','role','button','click','--name','Add comment');
     await wait(`document.body.textContent.includes('A question to hand from Explanation')`);
-    const handId=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint') && name.slice(0,-9)!==id).slice(0,-9);
+    const handId=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint') && name.slice(0,-9)!==id).slice(0,-9);
     const waiting=cli('wait',handId,'--timeout','30');
     await browser('click','#btn-comments');
     await wait(`${visibleHand}.some(e=>!e.disabled)`);
@@ -610,6 +614,7 @@ if (runs('--live-navigation')) {
 
 if (runs('--range-navigation')) {
   root=await temporaryDirectory('kemi-explanation-range-');
+  state=await temporaryDirectory('kemi-explanation-range-state-');
   await writeFile(join(root,'a.txt'),'old\n');await run('git',['init','-q',root]);await run('git',['-C',root,'add','a.txt']);
   const commit=()=>run('git',['-C',root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qam','fixture']);
   await commit();const base=(await run('git',['-C',root,'rev-parse','HEAD'])).stdout.trim();
@@ -652,6 +657,7 @@ if (runs('--range-navigation')) {
 if (runs('--code-links')) {
   // 作業ツリーのレビュー。説明の抜粋と、返信・発言の抜粋は、受け取った時点の行（保存した行）を出す。
   root=await temporaryDirectory('kemi-explanation-code-');
+  state=await temporaryDirectory('kemi-explanation-code-state-');
   const source=Array.from({length:40},(_,i)=>`fn line_${i+1}() {}`);
   const changed=source.map((line,i)=>i===2||i===3?`fn changed_${i+1}() {}`:line);
   const write=lines=>writeFile(join(root,'src','a.rs'),`${lines.join('\n')}\n`);
@@ -703,12 +709,12 @@ if (runs('--code-links')) {
     await browser('find','role','button','click','--name','Add comment','--exact');
     await wait(`${block('short')}.querySelector(':scope > .explanation-cards')?.textContent.includes('Why these lines?')`);
     console.log('PASS: excerpt lines can be selected without a selection comment button, and the heading button comments on the whole block quoting its title');
-    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
-    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(root)});
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const cli=(...args)=>kemiOutput(binary,args,{cwd:root,env:isolatedEnvironment(state)});
     const comment=(await getJson(running.url,'api/review')).comments.find(c=>c.body==='Why these lines?');
     const replyExcerpt={type:'excerpt',title:'Reply excerpt',reference:lineRef(3,4)};
     const messageExcerpt={type:'excerpt',title:'Message excerpt',reference:lineRef(6,7)};
-    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[
       {type:'reply',comment_id:comment.id,parts:[{type:'text',body:'Because of this.'},replyExcerpt]},
       {type:'message',parts:[messageExcerpt]},
     ]})});
@@ -792,6 +798,7 @@ if (runs('--code-links')) {
   }
   // --live のレビュー。返信と発言の抜粋が出て、同じ手順で Outdated が付いて消える。
   root=await temporaryDirectory('kemi-explanation-code-live-');
+  state=await temporaryDirectory('kemi-explanation-code-live-state-');
   const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
   try {
@@ -802,10 +809,10 @@ if (runs('--code-links')) {
     running=await start(['--live',`http://127.0.0.1:${dev.address().port}/`]);
     await browser('set','viewport','1280','900');await browser('open',running.url);
     await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
-    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
     const file=(await getJson(running.url,'api/review')).groups[0].files[0];
     const question=await postJson(running.url,'api/comment',{op:'add',file_id:file.id,side:'new',body:'Live question'});
-    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[
       {type:'message',parts:[{type:'text',body:'Live excerpt'},{type:'excerpt',title:'Live excerpt',reference:lineRef(2,5)}]},
       {type:'reply',comment_id:question.id,parts:[{type:'text',body:'Live answer'},{type:'excerpt',title:'Live reply excerpt',reference:lineRef(6,7)}]},
     ]})});
@@ -857,6 +864,7 @@ if (runs('--code-links')) {
 if (runs('--code-panel')) {
   // 図の要素の参照。参照を持つ要素に ‹› が付き、押すと説明の横の列にコードの面が開く。
   root=await temporaryDirectory('kemi-explanation-panel-');
+  state=await temporaryDirectory('kemi-explanation-panel-state-');
   const source=Array.from({length:40},(_,i)=>`fn line_${i+1}() {}`);
   const changed=source.map((line,i)=>i===2||i===3?`fn changed_${i+1}() {}`:line);
   const write=lines=>writeFile(join(root,'src','a.rs'),`${lines.join('\n')}\n`);
@@ -1256,10 +1264,10 @@ if (runs('--code-panel')) {
     await browser('set','viewport','1280','900');
     await browser('find','role','button','click','--name','Close code','--exact');
     await wait(`!${panelShown}`);
-    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
     const question=await postJson(running.url,'api/comment',{op:'add_explanation',explanation_revision:1,block_id:'intro',body:'Where is this handled?'});
     const replySequence={...panelSequence,title:'Reply sequence',element_references:{ask:[lineRef(24,25)],done:[lineRef(26,27)]}};
-    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[
       {type:'reply',comment_id:question.id,parts:[{type:'text',body:'Here.'},replySequence]},
     ]})});
     const replyLink=item=>`document.querySelector('#cv-thread-body [data-element-id="${item}"]')`;
@@ -1386,6 +1394,7 @@ if (runs('--code-panel')) {
   }
   // --live のレビューのページの見方でも、発言の中の図の要素から面を開き、Conversation のタブで戻る。
   root=await temporaryDirectory('kemi-explanation-panel-live-');
+  state=await temporaryDirectory('kemi-explanation-panel-live-state-');
   const dev=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<html><body><h1>Live page</h1></body></html>')});
   await new Promise(resolve=>dev.listen(0,'127.0.0.1',resolve));
   try {
@@ -1396,8 +1405,8 @@ if (runs('--code-panel')) {
     running=await start(['--live',`http://127.0.0.1:${dev.address().port}/`]);
     await browser('set','viewport','1280','900');await browser('open',running.url);
     await wait(`document.querySelector('#live-stage')?.checkVisibility()`);
-    const id=(await readdir(join(root,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
-    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(root),input:JSON.stringify({writes:[
+    const id=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint')).slice(0,-9);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[
       {type:'message',parts:[{type:'text',body:'Live diagram'},panelFlow]},
     ]})});
     await browser('reload');
