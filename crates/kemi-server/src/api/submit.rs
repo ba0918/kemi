@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::json::{comment_json, message_json};
 use super::{ApiError, find_file, side_lines};
-use crate::session::{delete_stored, to_completion};
+use crate::session::{blocking, delete_stored, to_completion};
 use crate::{AppState, Notice, Stop, SubmitState};
 
 #[derive(Debug, Deserialize)]
@@ -41,32 +41,47 @@ pub(super) async fn submit_api(
 /// submit を受理し、結果の JSON を組み立てて確定する。確定したら結果の JSON と、結果ファイルの
 /// 保存の結果を返す。
 async fn submit(state: Arc<AppState>, verdict: Verdict) -> Result<(Value, Value), ApiError> {
-    {
-        let _gate = state.persist.lock().expect("persist poisoned");
-        let mut submit_state = state.stopping.submit_state.lock().expect("submit poisoned");
+    // 保存の門は保存の書き込みの間ずっと持たれるので、門を待つ処理は blocking pool で走らせる。
+    let claiming = state.clone();
+    blocking(move || {
+        let _gate = claiming.persist.lock().expect("persist poisoned");
+        let mut submit_state = claiming
+            .stopping
+            .submit_state
+            .lock()
+            .expect("submit poisoned");
         match *submit_state {
-            SubmitState::Open => *submit_state = SubmitState::Claimed,
-            SubmitState::Claimed => return Err(ApiError::conflict("already submitted")),
+            SubmitState::Open => {
+                *submit_state = SubmitState::Claimed;
+                Ok(())
+            }
+            SubmitState::Claimed => Err(ApiError::conflict("already submitted")),
         }
-    }
+    })
+    .await
+    .map_err(ApiError::internal)??;
 
     match build_submit_document(&state, verdict).await {
         Ok(document) => {
-            let saved = {
+            // 結果ファイルの書き込みとセッションの削除も、門ごと blocking pool で走らせる。
+            let finishing = state.clone();
+            let (document, saved) = blocking(move || {
                 // suspend が確定済みの submit を返す前に、結果の保存とセッションの削除を終える。
-                let _gate = state.persist.lock().expect("persist poisoned");
+                let _gate = finishing.persist.lock().expect("persist poisoned");
                 {
-                    let mut stop = state.stopping.stop.lock().expect("stop poisoned");
+                    let mut stop = finishing.stopping.stop.lock().expect("stop poisoned");
                     if matches!(*stop, Some(Stop::Failed(_) | Stop::Suspended)) {
                         return Err(ApiError::conflict("the review is already stopping"));
                     }
                     *stop = Some(Stop::Submitted(document.clone()));
                 }
-                let saved = save_result(&state, &document);
+                let saved = save_result(&finishing, &document);
                 // 結果を書いた後にセッションを消し、その後に停止する（R-SESSION）。
-                delete_stored(&state);
-                saved
-            };
+                delete_stored(&finishing);
+                Ok((document, saved))
+            })
+            .await
+            .map_err(ApiError::internal)??;
             let _ = state.stopping.shutdown.send(true);
             Ok((document, saved))
         }
