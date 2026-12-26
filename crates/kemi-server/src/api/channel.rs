@@ -37,17 +37,19 @@ async fn post_message(
 ) -> Result<Json<Value>, ApiError> {
     kemi_core::parts::validate_plain_body(&request.body)
         .map_err(|error| ApiError::too_large(error.to_string()))?;
-    let gate = super::mutation_gate(&state)?;
-    let value = {
+    let value = super::under_mutation_gate(&state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let session_state = &mut session.state;
         let index = session_state.add_message(Author::Reviewer, request.body.into());
         session_state
             .channel
             .note_message(&session_state.messages[index].id);
-        page_message_json(&session_state.messages[index], &session_state.saved_lines)
-    };
-    drop(gate);
+        Ok(page_message_json(
+            &session_state.messages[index],
+            &session_state.saved_lines,
+        ))
+    })
+    .await?;
     persist(&state).await;
     let _ = state.events.send(Event::Message(value.clone()));
     notify_agent_state(&state);
@@ -64,8 +66,7 @@ pub(super) async fn hand_api(
 }
 
 async fn hand(state: Arc<AppState>) -> Result<Json<Value>, ApiError> {
-    let gate = super::mutation_gate(&state)?;
-    let handed = {
+    let handed = super::under_mutation_gate(&state, |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let session = &mut *session;
         let mut candidate = session.snapshot();
@@ -86,9 +87,9 @@ async fn hand(state: Arc<AppState>) -> Result<Json<Value>, ApiError> {
                 .expect("agent poisoned")
                 .handed(event);
         }
-        handed
-    };
-    drop(gate);
+        Ok(handed)
+    })
+    .await?;
     // 渡すものが無くても、書いて消したコメントの記録は片付いているので保存する。
     persist(&state).await;
     if handed {

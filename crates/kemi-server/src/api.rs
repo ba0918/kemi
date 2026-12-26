@@ -63,6 +63,21 @@ fn mutation_gate(
     Ok(gate)
 }
 
+/// 保存の門を取ってから状態を書き換える処理を、門ごと blocking pool で走らせる。門は保存の
+/// 書き込みの間ずっと持たれるので、ワーカーの上で待つと、保存の要らない要求までふさぐ。
+async fn under_mutation_gate<T: Send + 'static>(
+    state: &Arc<AppState>,
+    work: impl FnOnce(&AppState) -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    let state = Arc::clone(state);
+    crate::session::blocking(move || {
+        let _gate = mutation_gate(&state)?;
+        work(&state)
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/s/{token}/", get(index))

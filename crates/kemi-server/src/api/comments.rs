@@ -197,10 +197,10 @@ async fn edit_comment(
     body: String,
     suggestion: Option<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let value = {
-        let _gate = super::mutation_gate(state)?;
+    let id = id.to_owned();
+    let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
-        let index = comment_index(&session.state.comments, id)?;
+        let index = comment_index(&session.state.comments, &id)?;
         match session.state.comments[index].file() {
             Some(file) => {
                 let range = file
@@ -225,21 +225,21 @@ async fn edit_comment(
         }
         comment.body = body;
         let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-        session.state.channel.note_comment(id);
+        session.state.channel.note_comment(&id);
         if let Err(error) = kemi_core::session::validate_additional(&session.state) {
             *session = previous;
             return Err(ApiError::too_large(error.to_string()));
         }
-        value
-    };
+        Ok(value)
+    })
+    .await?;
     persist(state).await;
     notify_agent_state(state);
     Ok(Json(value))
 }
 
 async fn delete_comment(state: &Arc<AppState>, id: String) -> Result<Json<Value>, ApiError> {
-    {
-        let _gate = super::mutation_gate(state)?;
+    let id = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let index = comment_index(&session.state.comments, &id)?;
         // id は再利用しない。採番は last_comment が進むだけで、削除では戻さない。
@@ -261,7 +261,9 @@ async fn delete_comment(state: &Arc<AppState>, id: String) -> Result<Json<Value>
                 state.now(),
                 &session.state.comments,
             );
-    };
+        Ok(id)
+    })
+    .await?;
     persist(state).await;
     notify_agent_state(state);
     Ok(Json(json!({ "id": id, "deleted": true })))
@@ -272,21 +274,22 @@ async fn reply_to_comment(
     id: &str,
     body: String,
 ) -> Result<Json<Value>, ApiError> {
-    let value = {
-        let _gate = super::mutation_gate(state)?;
+    let id = id.to_owned();
+    let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
-        let index = comment_index(&session.state.comments, id)?;
+        let index = comment_index(&session.state.comments, &id)?;
         // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
         let previous = session.clone();
-        let reply_id = session.state.add_reply(id, Author::Reviewer, body.into());
-        session.state.channel.note_reply(id, &reply_id);
+        let reply_id = session.state.add_reply(&id, Author::Reviewer, body.into());
+        session.state.channel.note_reply(&id, &reply_id);
         let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
         if let Err(error) = kemi_core::session::validate_additional(&session.state) {
             *session = previous;
             return Err(ApiError::too_large(error.to_string()));
         }
-        value
-    };
+        Ok(value)
+    })
+    .await?;
     persist(state).await;
     let _ = state.events.send(Event::Thread(value.clone()));
     notify_agent_state(state);
@@ -298,10 +301,10 @@ async fn resolve_comment(
     id: &str,
     resolved: bool,
 ) -> Result<Json<Value>, ApiError> {
-    let value = {
-        let _gate = super::mutation_gate(state)?;
+    let id = id.to_owned();
+    let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
-        let index = comment_index(&session.state.comments, id)?;
+        let index = comment_index(&session.state.comments, &id)?;
         // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
         let previous = session.clone();
         let comment = &mut session.state.comments[index];
@@ -311,8 +314,9 @@ async fn resolve_comment(
             *session = previous;
             return Err(ApiError::too_large(error.to_string()));
         }
-        value
-    };
+        Ok(value)
+    })
+    .await?;
     persist(state).await;
     Ok(Json(value))
 }
@@ -363,8 +367,7 @@ async fn add_comment(
         })
         .await?;
 
-    let comment = {
-        let _gate = super::mutation_gate(state)?;
+    let comment = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let (id, seq) = session.state.issue_comment_id();
         let comment = Comment {
@@ -389,8 +392,9 @@ async fn add_comment(
         };
         session.state.channel.note_comment(&comment.id);
         session.state.comments.push(comment.clone());
-        comment
-    };
+        Ok(comment)
+    })
+    .await?;
     persist(state).await;
     notify_agent_state(state);
 
@@ -424,8 +428,8 @@ async fn add_page_comment(
     let places = comment::validate_places(places)
         .map_err(|error| ApiError::bad_request(place_error_message(error)))?;
 
-    let (comment, image_unsaved) = {
-        let _saving = super::mutation_gate(state)?;
+    // 画像の書き込みも門の中で行うので、門ごと blocking pool で走らせる。
+    let (comment, image_unsaved) = super::under_mutation_gate(state, move |state| {
         let (id, seq) = state
             .session
             .lock()
@@ -467,8 +471,9 @@ async fn add_page_comment(
             .comments
             .partition_point(|other| other.seq < comment.seq);
         session.state.comments.insert(at, comment.clone());
-        (comment, image_unsaved)
-    };
+        Ok((comment, image_unsaved))
+    })
+    .await?;
     persist(state).await;
     notify_agent_state(state);
     if let CommentTarget::Page(page) = &comment.target {
@@ -500,8 +505,8 @@ async fn add_explanation_comment(
         ));
     }
     let selection = parse_selection(selection).map_err(ApiError::bad_request)?;
-    let value = {
-        let _gate = super::mutation_gate(state)?;
+    let block_id = block_id.to_owned();
+    let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let version = session
             .state
@@ -512,7 +517,7 @@ async fn add_explanation_comment(
         let document = kemi_core::domain::explanation::ExplanationDocument {
             sections: version.sections.clone(),
         };
-        let quote = kemi_core::domain::explanation::quote_block(&document, block_id)
+        let quote = kemi_core::domain::explanation::quote_block(&document, &block_id)
             .map_err(|error| ApiError::not_found(error.to_string()))?;
         if let Some(selection) = &selection {
             validate_selection(&quote.block.part, selection)
@@ -531,7 +536,7 @@ async fn add_explanation_comment(
             outdated: false,
             target: CommentTarget::Explanation(kemi_core::domain::review::ExplanationTarget {
                 revision,
-                block_id: block_id.into(),
+                block_id,
                 quote,
                 selection,
             }),
@@ -549,8 +554,9 @@ async fn add_explanation_comment(
         session.state.last_seq = candidate.last_seq;
         session.state.comments = candidate.comments;
         session.state.channel = candidate.channel;
-        value
-    };
+        Ok(value)
+    })
+    .await?;
     persist(state).await;
     notify_agent_state(state);
     Ok(Json(value))
