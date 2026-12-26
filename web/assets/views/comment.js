@@ -68,6 +68,10 @@ function renderChip(comment) {
   return element;
 }
 
+/** 入力欄ごとの、いま描いてある送るボタン。送っている間に描き直されても、送り終えたら押せるように戻す。 */
+/** @type {WeakMap<Editor, HTMLButtonElement>} */
+const sendButtons = new WeakMap();
+
 /**
  * @param {Editor} editor
  * @returns {HTMLFormElement}
@@ -135,18 +139,39 @@ export function renderEditor(editor) {
   const submit = /** @type {HTMLButtonElement} */ (el("button", "btn primary"));
   submit.type = "submit";
   submit.textContent = editor.editId ? "Save" : "Comment";
+  // 送っている間は送れない（二重に送らない）。送っている間に描き直しても同じ。
+  submit.disabled = Boolean(editor.sending);
+  sendButtons.set(editor, submit);
   buttons.append(cancel, submit);
   form.append(buttons);
 
+  /** @param {Promise<void>} sent */
+  const whileSending = async (sent) => {
+    editor.sending = true;
+    submit.disabled = true;
+    try {
+      await sent;
+    } finally {
+      editor.sending = false;
+      const shown = sendButtons.get(editor);
+      if (shown) {
+        shown.disabled = false;
+      }
+    }
+  };
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (editor.sending) {
+      return;
+    }
     if (editor.editId) {
-      actions.editComment({
+      void whileSending(actions.editComment({
         op: "edit",
         id: editor.editId,
         body: body.value,
         suggestion: suggestion && suggestion.checkbox.checked ? suggestion.textarea.value : null,
-      });
+      }));
       return;
     }
     const payload = /** @type {any} */ ({
@@ -165,7 +190,7 @@ export function renderEditor(editor) {
     if (suggestion && suggestion.checkbox.checked) {
       payload.suggestion = suggestion.textarea.value;
     }
-    actions.addComment(payload);
+    void whileSending(actions.addComment(payload));
   });
 
   if (editor.needsFocus) {

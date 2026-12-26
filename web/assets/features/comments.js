@@ -247,6 +247,7 @@ export function updateComments(change) {
  * @param {any} payload
  */
 export async function addComment(payload) {
+  const sending = state.editor;
   try {
     const comment = await api.postComment(payload);
     const before = state.allComments;
@@ -257,8 +258,11 @@ export async function addComment(payload) {
     // 応答までに別のファイルへ切り替わっていても、コメントは送信先のファイルに付く（グループと
     // パスで引く）。差分の描き直しは、送信先を表示中のときだけ。
     if (isShowingFile(payload.file_id)) {
-      state.editor = null;
-      state.selection = null;
+      // 送っている間に書き足していれば、入力欄は閉じずに書き足した文字を残す。
+      if (state.editor === sending && sending?.body === payload.body) {
+        state.editor = null;
+        state.selection = null;
+      }
       recomputeThreads();
       renderDiff();
       renderFloating();
@@ -272,7 +276,10 @@ export async function addComment(payload) {
           end: payload.end_line,
         }
       : null;
-    clearDraft(draftKey(payload.file_id, selection));
+    const key = draftKey(payload.file_id, selection);
+    if (loadDraft(key) === payload.body) {
+      clearDraft(key);
+    }
   } catch (error) {
     showOverlay("could not add the comment", String(error));
   }
@@ -282,9 +289,12 @@ export async function addComment(payload) {
  * @param {any} payload
  */
 export async function editComment(payload) {
+  const sending = state.editor;
   try {
     const updated = await api.postComment(payload);
-    state.editor = null;
+    if (state.editor === sending && sending?.body === payload.body) {
+      state.editor = null;
+    }
     updateComments((comments) => replaceComment(comments, updated));
   } catch (error) {
     showOverlay("could not edit the comment", String(error));

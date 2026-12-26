@@ -170,6 +170,31 @@ try {
   stop = await stopState();
   assert.equal(stop.count, 1, `one stop after moving with j: ${JSON.stringify(stop)}`);
   console.log('PASS the file tree is one tab stop, arrows move and fold inside it, and focus survives a rebuild');
+
+  // 行コメントを送っている間（POST の応答を止める）にもう一度送っても、送るのは 1 回だけ。送っている間に書き足した
+  // 文字は、応答の後も入力欄に残る（説明へのコメントの入力欄と同じ）。
+  await evaluate(`window.unwrappedFetch ??= window.fetch; window.heldComments = []; window.fetch = (input, init) => { const body = (() => { try { return JSON.parse(init?.body); } catch { return null; } })(); if (String(input).includes('api/comment') && (body?.op === 'add' || body?.op === 'edit')) { return new Promise((release) => window.heldComments.push(release)).then(() => window.unwrappedFetch(input, init)); } return window.unwrappedFetch(input, init); }; true`);
+  await evaluate(`Array.from(document.querySelectorAll('#tree button.file')).find(b => b.textContent.includes('sample.ts')).click(); true`);
+  const row10 = `Array.from(document.querySelectorAll('#diff-content .row')).find(r => r.textContent.includes('value10 '))`;
+  await wait(`!!${row10}`);
+  await evaluate(`${row10}.querySelector('.line-add-btn').click(); true`);
+  const editorBody = `document.querySelector('#diff-content .editor textarea[data-editor-field="body"]')`;
+  await wait(`!!${editorBody}`);
+  const typeInto = (text) => evaluate(`(() => { const t = ${editorBody}; t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); return true; })()`);
+  await typeInto('sent once');
+  await evaluate(`${editorBody}.form.requestSubmit(); true`);
+  await evaluate(`${editorBody}.form.requestSubmit(); true`);
+  await typeInto('sent once and more');
+  await new Promise((done) => setTimeout(done, 200));
+  const held = await evaluate(`window.heldComments.length`);
+  await evaluate(`window.heldComments.forEach((release) => release()); window.heldComments = []; true`);
+  await wait(`!!Array.from(document.querySelectorAll('#diff-content .cchip')).find(c => c.textContent.includes('sent once'))`);
+  await new Promise((done) => setTimeout(done, 200));
+  const added = (await getJson(url, 'api/review')).comments.filter((comment) => comment.body === 'sent once').length;
+  assert.deepEqual({held, added, field: await evaluate(`${editorBody}?.value ?? null`)}, {held: 1, added: 1, field: 'sent once and more'}, 'one comment is sent and the text typed while sending stays');
+  evaluate(`window.fetch = window.unwrappedFetch; true`);
+  await evaluate(`Array.from(document.querySelectorAll('#diff-content .editor button')).find(b => b.textContent === 'Cancel').click(); true`);
+  console.log('PASS a line comment submitted twice while sending is sent once, and text typed while sending stays in the field');
 } finally {
   await close();
   await stopKemi(kemi, 'SIGTERM');

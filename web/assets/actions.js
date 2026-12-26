@@ -25,7 +25,7 @@
 
 /**
  * @typedef {{
- *   addComment: (payload: any) => void,
+ *   addComment: (payload: any) => Promise<void>,
  *   selectView: (view: 'explanation'|'code'|'page') => void,
  *   syncReviewView: (view: 'code'|'page') => void,
  *   explanationChanged: () => void,
@@ -57,7 +57,7 @@
  *   expandAll: () => void,
  *   expandSkip: (index: number) => Promise<void>,
  *   extendSelection: (side: string, number: number) => void,
- *   editComment: (payload: any) => void,
+ *   editComment: (payload: any) => Promise<void>,
  *   goToComment: (comment: any, unit: string | null) => void,
  *   openEditorAt: (side: string, number: number) => void,
  *   openFileWideEditor: () => void,
