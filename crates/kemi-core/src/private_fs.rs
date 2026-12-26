@@ -31,7 +31,7 @@ pub(crate) enum Existing {
     Truncate,
 }
 
-/// 所有者だけが読み書きできるファイル（0600）に `bytes` を書く。
+/// 所有者だけが読み書きできるファイル（0600）に `bytes` を書き、ディスクまで書き出す。
 pub(crate) fn write_private_file(
     path: &Path,
     bytes: &[u8],
@@ -49,11 +49,14 @@ pub(crate) fn write_private_file(
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    file.write_all(bytes)
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// `bytes` を `temporary` に書き終えてから `path` に名前を変える。書き込みの途中で失敗した
-/// ファイルが `path` として読まれないように。失敗したら一時ファイルを消す。
+/// ファイルが `path` として読まれないように。失敗したら一時ファイルを消す。中身は名前を変える前に
+/// ディスクへ書き出し、unix では名前の変更もディレクトリを書き出して残す。OS が落ちた後に、
+/// 空や途中までのファイル、または名前を変える前の状態が残らないように。
 pub(crate) fn write_via_temporary(
     temporary: &Path,
     path: &Path,
@@ -65,5 +68,23 @@ pub(crate) fn write_via_temporary(
     if written.is_err() {
         let _ = std::fs::remove_file(temporary);
     }
-    written
+    written?;
+    sync_parent(path)
+}
+
+/// `path` を置いたディレクトリを書き出す。Windows ではディレクトリを開いて書き出せないので何もしない。
+fn sync_parent(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(parent)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
