@@ -2,7 +2,7 @@
 //! 行を指されたエントリだけを読む。ブロックの参照は指された側だけ、抜粋と図の要素の参照は
 //! 保存した行を作るので両側を読む。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kemi_core::domain::explanation::{
     CodeReferenceEntry, ExplanationReference, ReferenceSide, ReferenceUnit,
@@ -31,6 +31,8 @@ type Key = (Option<ReferenceUnit>, String, String);
 #[derive(Default)]
 pub(crate) struct Targets {
     targets: Vec<Target>,
+    /// 単位・グループ・パスから `targets` の添字。同じ組が 2 つ以上あれば None。
+    index: HashMap<Key, Option<usize>>,
     pub unready: Option<ReferenceUnit>,
 }
 
@@ -45,6 +47,10 @@ impl Targets {
         for group in &meta.groups {
             for file in &group.files {
                 let known = entry_reference_metadata(file, source);
+                self.index
+                    .entry((unit, group.id.clone(), file.path.clone()))
+                    .and_modify(|found| *found = None)
+                    .or_insert(Some(self.targets.len()));
                 self.targets.push(Target {
                     entry: CodeReferenceEntry {
                         unit,
@@ -74,11 +80,15 @@ impl Targets {
         else {
             return None;
         };
-        let mut matching = self.targets.iter().filter(|t| {
-            t.entry.unit == *unit && t.entry.group_id == *group_id && t.entry.path == *path
-        });
-        let target = matching.next()?;
-        matching.next().is_none().then_some((target, *side))
+        let found = (*self.index.get(&(*unit, group_id.clone(), path.clone()))?)?;
+        Some((&self.targets[found], *side))
+    }
+}
+
+fn other(side: Side) -> Side {
+    match side {
+        Side::Old => Side::New,
+        Side::New => Side::Old,
     }
 }
 
@@ -130,10 +140,14 @@ pub(crate) fn confirm(
     links: &[&ExplanationReference],
     saved: &[&ExplanationReference],
 ) -> Confirmed {
-    let mut wanted: Vec<(String, Side)> = Vec::new();
+    // 読むファイルは、最初に欲しくなった順に読む（保存した行の上限に入る範囲がこの順で決まる）。
+    let mut files: Vec<String> = Vec::new();
+    let mut wanted: HashSet<(String, Side)> = HashSet::new();
     let mut want = |file_id: &str, side: Side| {
-        if !wanted.iter().any(|(f, s)| f == file_id && *s == side) {
-            wanted.push((file_id.to_string(), side));
+        if wanted.insert((file_id.to_string(), side))
+            && !wanted.contains(&(file_id.to_string(), other(side)))
+        {
+            files.push(file_id.to_string());
         }
     };
     for reference in links.iter().filter(|r| has_lines(r)) {
@@ -165,22 +179,26 @@ pub(crate) fn confirm(
     let mut counts: HashMap<(String, Side), Result<Option<u32>, ()>> = HashMap::new();
     let mut lines: HashMap<SliceKey, Option<SlicedLines>> = HashMap::new();
     let mut keeper = SliceKeeper::default();
-    let mut files: Vec<&str> = Vec::new();
-    for (file_id, _) in &wanted {
-        if !files.contains(&file_id.as_str()) {
-            files.push(file_id);
+    let mut pointing_at: HashMap<&str, Vec<(ReferenceSide, u32, u32)>> = HashMap::new();
+    for reference in saved {
+        if let Some((target, pointed)) = targets.unique(reference)
+            && let Some((start, end)) = line_range(reference)
+            && target.loadable
+        {
+            pointing_at
+                .entry(target.file_id.as_str())
+                .or_default()
+                .push((pointed, start, end));
         }
     }
-    for file_id in files {
+    for file_id in &files {
+        let file_id = file_id.as_str();
         let read = |side: Side| {
-            wanted
-                .iter()
-                .any(|(f, s)| f == file_id && *s == side)
-                .then(|| {
-                    source
-                        .content_side(file_id, side)
-                        .map_err(|_: SourceError| ())
-                })
+            wanted.contains(&(file_id.to_string(), side)).then(|| {
+                source
+                    .content_side(file_id, side)
+                    .map_err(|_: SourceError| ())
+            })
         };
         let (old, new) = (read(Side::Old), read(Side::New));
         for (side, read) in [(Side::Old, &old), (Side::New, &new)] {
@@ -192,17 +210,9 @@ pub(crate) fn confirm(
                 counts.insert((file_id.to_string(), side), count);
             }
         }
-        let pointing: Vec<_> = saved
-            .iter()
-            .filter_map(|reference| {
-                let (target, pointed) = targets.unique(reference)?;
-                let (start, end) = line_range(reference)?;
-                (target.loadable && target.file_id == file_id).then_some((pointed, start, end))
-            })
-            .collect();
-        if pointing.is_empty() {
+        let Some(pointing) = pointing_at.remove(file_id) else {
             continue;
-        }
+        };
         let side_lines = |read: Option<Result<Option<Vec<u8>>, ()>>| match read {
             Some(Ok(Some(bytes))) if kemi_core::domain::content::is_binary(&bytes) => None,
             Some(Ok(bytes)) => Some(text_lines(bytes.as_deref())),
