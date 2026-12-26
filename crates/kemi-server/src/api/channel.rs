@@ -26,6 +26,15 @@ pub(super) async fn message_api(
     Path(_token): Path<String>,
     Json(request): Json<MessageRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    crate::session::to_completion(post_message(state, request))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+async fn post_message(
+    state: Arc<AppState>,
+    request: MessageRequest,
+) -> Result<Json<Value>, ApiError> {
     kemi_core::parts::validate_plain_body(&request.body)
         .map_err(|error| ApiError::too_large(error.to_string()))?;
     let gate = super::mutation_gate(&state)?;
@@ -39,7 +48,7 @@ pub(super) async fn message_api(
         page_message_json(&session_state.messages[index], &session_state.saved_lines)
     };
     drop(gate);
-    persist(&state);
+    persist(&state).await;
     let _ = state.events.send(Event::Message(value.clone()));
     notify_agent_state(&state);
     Ok(Json(value))
@@ -49,6 +58,12 @@ pub(super) async fn hand_api(
     State(state): State<Arc<AppState>>,
     Path(_token): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    crate::session::to_completion(hand(state))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+async fn hand(state: Arc<AppState>) -> Result<Json<Value>, ApiError> {
     let gate = super::mutation_gate(&state)?;
     let handed = {
         let mut session = state.session.lock().expect("session poisoned");
@@ -75,7 +90,7 @@ pub(super) async fn hand_api(
     };
     drop(gate);
     // 渡すものが無くても、書いて消したコメントの記録は片付いているので保存する。
-    persist(&state);
+    persist(&state).await;
     if handed {
         state.agent.wake.notify_waiters();
     }

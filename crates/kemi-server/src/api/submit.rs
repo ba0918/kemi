@@ -26,7 +26,7 @@ pub(super) async fn submit_api(
     Path(_token): Path<String>,
     Json(request): Json<SubmitRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    super::ensure_display_persisted(&state)?;
+    super::ensure_display_persisted(&state).await?;
     let verdict = Verdict::parse(&request.verdict)
         .ok_or_else(|| ApiError::bad_request("verdict must be approved or changes_requested"))?;
     {

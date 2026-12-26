@@ -106,7 +106,7 @@ pub(super) async fn assign_mock(
             .state
             .mocks
             .remove(&request.page);
-        persist(&state);
+        persist(&state).await;
         return Ok(Json(json!({ "page": request.page, "path": null })));
     };
     let path = mock_path(live, input.trim()).map_err(ApiError::unprocessable)?;
@@ -118,7 +118,7 @@ pub(super) async fn assign_mock(
         .mocks
         .insert(request.page.clone(), path.clone());
     // 割り当ては保存するが、会話にはならない。会話の無いセッションは残らない（R-PAGE-SESSION）。
-    persist(&state);
+    persist(&state).await;
     Ok(Json(mock_json(live, &request.page, &path)))
 }
 

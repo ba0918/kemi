@@ -397,7 +397,7 @@ async fn review(
     Query(query): Query<ReviewQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let unit = query.unit.as_deref().map(parse_unit).transpose()?;
-    ensure_display_persisted(&state)?;
+    ensure_display_persisted(&state).await?;
     if query.refresh.as_deref() == Some("1") {
         units::refresh(&state).await.map_err(ApiError::internal)?;
     }
@@ -445,13 +445,21 @@ async fn review(
     Ok(Json(body))
 }
 
-pub(super) fn ensure_display_persisted(state: &AppState) -> Result<(), ApiError> {
+pub(super) async fn ensure_display_persisted(state: &Arc<AppState>) -> Result<(), ApiError> {
     if state
         .display_ready
         .load(std::sync::atomic::Ordering::SeqCst)
     {
         return Ok(());
     }
+    let state = Arc::clone(state);
+    crate::session::blocking(move || save_issued_display(&state))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+/// 発行した表示の版を保存する。門を待つ間に別の要求が保存し終えていれば、書かずに返す。
+fn save_issued_display(state: &AppState) -> Result<(), ApiError> {
     let _gate = state.persist.lock().expect("persist poisoned");
     if state
         .display_ready
@@ -609,31 +617,32 @@ async fn state_api(
     Json(request): Json<StateRequest>,
 ) -> Result<Json<Value>, ApiError> {
     find_file(&state, &request.file_id)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    if let Some(seen) = request.seen {
-        if seen {
-            session.state.seen.insert(request.file_id.clone());
-        } else {
-            session.state.seen.remove(&request.file_id);
+    let value = {
+        let mut session = state.session.lock().expect("session poisoned");
+        if let Some(seen) = request.seen {
+            if seen {
+                session.state.seen.insert(request.file_id.clone());
+            } else {
+                session.state.seen.remove(&request.file_id);
+            }
         }
-    }
-    if let Some(collapsed) = request.collapsed {
-        session
-            .state
-            .collapsed
-            .insert(request.file_id.clone(), collapsed);
-    }
-    let value = json!({
-        "id": request.file_id,
-        "seen": session.state.seen.contains(&request.file_id),
-        "collapsed": session.state
-            .collapsed
-            .get(&request.file_id)
-            .copied()
-            .unwrap_or(false),
-    });
-    drop(session);
-    persist(&state);
+        if let Some(collapsed) = request.collapsed {
+            session
+                .state
+                .collapsed
+                .insert(request.file_id.clone(), collapsed);
+        }
+        json!({
+            "id": request.file_id,
+            "seen": session.state.seen.contains(&request.file_id),
+            "collapsed": session.state
+                .collapsed
+                .get(&request.file_id)
+                .copied()
+                .unwrap_or(false),
+        })
+    };
+    persist(&state).await;
     Ok(Json(value))
 }
 

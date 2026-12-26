@@ -246,48 +246,56 @@ pub(crate) async fn refresh(state: &Arc<AppState>) -> Result<(), crate::ServerEr
     } else {
         None
     };
-    let start_build = {
-        let _gate = state.persist.lock().expect("persist poisoned");
-        if state.stopping.is_closing() {
-            return Err(crate::ServerError::Stopped("the review is stopping".into()));
+    // 版の保存と、公開・単位の状態の書き換えは門とロックを持ったまま続けて行う。保存は書き込みを
+    // 含むので、ロックごと blocking pool で走らせる。もう片方の単位の作り直しと知らせも同じ処理の
+    // 中で行い、要求が途中で切られても、状態を変えたのに作り直しが始まらないことが無いようにする。
+    let state = state.clone();
+    crate::session::blocking(move || {
+        let start_build = {
+            let _gate = state.persist.lock().expect("persist poisoned");
+            if state.stopping.is_closing() {
+                return Err(crate::ServerError::Stopped("the review is stopping".into()));
+            }
+            let mut review = state.review.write().expect("review lock poisoned");
+            let mut session = state.session.lock().expect("session poisoned");
+            let display = session
+                .state
+                .display
+                .as_ref()
+                .expect("initial display assigned")
+                .next(&state.display_id)
+                .map_err(|e| crate::ServerError::Stopped(e.to_string()))?;
+            let generation = display.issued;
+            let mut snapshot = session.snapshot();
+            snapshot.display = Some(display.clone());
+            if let Some(sink) = &state.session_sink {
+                sink.save_issued_state(snapshot)
+                    .map_err(crate::ServerError::Session)?;
+            }
+            state.sources.publish(source.clone());
+            review.startup = Arc::new(startup);
+            review.code_error = None;
+            let mut start = false;
+            if let Some(current) = review.other.as_mut() {
+                current.generation = generation;
+                current.state = if let Some(meta) = other_meta {
+                    BuildState::Ready(meta)
+                } else {
+                    start = true;
+                    BuildState::Building
+                };
+            }
+            session.state.display = Some(display);
+            start.then_some(generation)
+        };
+        if let Some(generation) = start_build {
+            spawn_build(state.clone(), source, generation);
         }
-        let mut review = state.review.write().expect("review lock poisoned");
-        let mut session = state.session.lock().expect("session poisoned");
-        let display = session
-            .state
-            .display
-            .as_ref()
-            .expect("initial display assigned")
-            .next(&state.display_id)
-            .map_err(|e| crate::ServerError::Stopped(e.to_string()))?;
-        let generation = display.issued;
-        let mut snapshot = session.snapshot();
-        snapshot.display = Some(display.clone());
-        if let Some(sink) = &state.session_sink {
-            sink.save_issued_state(snapshot)
-                .map_err(crate::ServerError::Session)?;
-        }
-        state.sources.publish(source.clone());
-        review.startup = Arc::new(startup);
-        review.code_error = None;
-        let mut start = false;
-        if let Some(current) = review.other.as_mut() {
-            current.generation = generation;
-            current.state = if let Some(meta) = other_meta {
-                BuildState::Ready(meta)
-            } else {
-                start = true;
-                BuildState::Building
-            };
-        }
-        session.state.display = Some(display);
-        start.then_some(generation)
-    };
-    if let Some(generation) = start_build {
-        spawn_build(state.clone(), source, generation);
-    }
-    let _ = state.events.send(Event::Unit);
-    Ok(())
+        let _ = state.events.send(Event::Unit);
+        Ok(())
+    })
+    .await
+    .map_err(|e| crate::ServerError::Stopped(e.to_string()))?
 }
 
 /// 凍結の入力がまだ同じ世代の単位を待っていれば、その単位の状態を変える。

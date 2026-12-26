@@ -58,7 +58,7 @@ async fn freeze(state: Arc<AppState>, input: FreezeInput) {
                 return;
             }
             if let Some(sink) = &state.session_sink {
-                save_frozen_copy(&state, sink.as_ref(), copy, &input.token, &shutdown).await;
+                save_frozen_copy(&state, sink.clone(), copy, &input.token, &shutdown).await;
             }
             return;
         }
@@ -138,8 +138,8 @@ async fn read_copy(
 
 /// 読んだ写しを保存し、保存できたら表示版に凍結した印を付ける。
 async fn save_frozen_copy(
-    state: &AppState,
-    sink: &dyn crate::SessionSink,
+    state: &Arc<AppState>,
+    sink: Arc<dyn crate::SessionSink>,
     copy: SessionCopy,
     token: &str,
     shutdown: &tokio::sync::watch::Receiver<bool>,
@@ -160,29 +160,36 @@ async fn save_frozen_copy(
                 return;
             }
         };
-    let _gate = state.persist.lock().expect("persist poisoned");
-    if *shutdown.borrow() {
-        return;
-    }
-    let mut session = state.session.lock().expect("session poisoned");
-    let mut snapshot = session.snapshot();
-    snapshot
-        .display
-        .as_mut()
-        .expect("initial display assigned")
-        .frozen = Some(token.to_owned());
-    match sink.save_frozen_copy(prepared, snapshot) {
-        Ok(true) => {
-            session
-                .state
-                .display
-                .as_mut()
-                .expect("initial display assigned")
-                .frozen = Some(token.to_owned())
+    // 写しの保存は大きな書き込みなので、門とセッションのロックごと blocking pool で走らせる。
+    let state = Arc::clone(state);
+    let token = token.to_owned();
+    let shutdown = shutdown.clone();
+    let _ = crate::session::blocking(move || {
+        let _gate = state.persist.lock().expect("persist poisoned");
+        if *shutdown.borrow() {
+            return;
         }
-        Ok(false) => {}
-        Err(error) => state.notices.notify(Notice::SessionNotSaved(error)),
-    }
+        let mut session = state.session.lock().expect("session poisoned");
+        let mut snapshot = session.snapshot();
+        snapshot
+            .display
+            .as_mut()
+            .expect("initial display assigned")
+            .frozen = Some(token.to_owned());
+        match sink.save_frozen_copy(prepared, snapshot) {
+            Ok(true) => {
+                session
+                    .state
+                    .display
+                    .as_mut()
+                    .expect("initial display assigned")
+                    .frozen = Some(token.to_owned())
+            }
+            Ok(false) => {}
+            Err(error) => state.notices.notify(Notice::SessionNotSaved(error)),
+        }
+    })
+    .await;
 }
 
 async fn read_contents(

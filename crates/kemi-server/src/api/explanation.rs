@@ -107,7 +107,7 @@ pub(crate) async fn context(
     // 本文が後から届いても接続がリセットされず、応答を受け取れるようにする。
     _body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    ensure_display_persisted(&state)?;
+    ensure_display_persisted(&state).await?;
     let gate = state.persist.lock().expect("persist poisoned");
     let code = current_map(&state)?;
     let pages = pages(&state, &gate);
@@ -248,7 +248,7 @@ pub(crate) async fn explain(
 ) -> Result<Json<Value>, ApiError> {
     let update: Update =
         serde_json::from_slice(&body).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    ensure_display_persisted(&state)?;
+    ensure_display_persisted(&state).await?;
     let document = ExplanationDocument {
         sections: update.sections,
     };
@@ -322,66 +322,73 @@ pub(crate) async fn explain(
     .map_err(ApiError::internal)?
     .map_err(ApiError::internal)?;
     confirmed.code.extend(selected);
-    let gate = super::mutation_gate(&state)?;
-    let sink = state
-        .session_sink
-        .as_ref()
-        .filter(|_| state.agent.token.is_some())
-        .ok_or_else(|| {
-            ApiError::conflict("explanation requires a persistent session and agent endpoint")
-        })?;
-    let (code_available, range) = {
-        let review = state.review.read().expect("review poisoned");
-        (review.code_error.is_none(), review.startup_unit.is_some())
-    };
-    let mut session = state.session.lock().expect("session poisoned");
-    let display = session.state.display.as_ref().expect("display assigned");
-    let current_token = code_available.then_some(display.current.as_str());
-    if (Some(update.base_display_version.as_str()) == current_token || saves)
-        && captured_token.as_deref() != current_token
-    {
-        return Err(ApiError::conflict(
-            "display version changed during reference validation; retrieve context and retry",
-        ));
-    }
-    let pages = pages(&state, &gate);
-    let revision = validate_update(
-        &document,
-        update.expected_revision,
-        session
-            .state
-            .explanation
+    // 検査、保存、状態への反映は保存の門とセッションのロックを持ったまま続けて行う。保存は書き込みを
+    // 含むので、ロックごと blocking pool で走らせる。
+    crate::session::blocking(move || {
+        let gate = super::mutation_gate(&state)?;
+        let sink = state
+            .session_sink
             .as_ref()
-            .map_or(0, |h| h.current_revision),
-        &update.base_display_version,
-        &ReferenceContext {
-            review_id: &state.display_id,
-            current_token,
-            range,
-            issued_generation: display.issued,
-            code: &confirmed.code,
-            pages: &pages,
-            unready: confirmed.unready(),
-            unreadable: &confirmed.unreadable,
-        },
-    )
-    .map_err(update_error)?;
-    let incoming = ExplanationVersion {
-        revision,
-        base_display_version: update.base_display_version,
-        sections: document.sections.clone(),
-    };
-    validate_version(&incoming).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let lines = lines.map_err(lines_error)?;
-    let candidate = explanation_candidate(&gate, &session, &incoming, revision, lines)?;
-    sink.save_explanation_state(candidate.clone())
-        .map_err(ApiError::internal)?;
-    session.state.explanation = candidate.explanation;
-    session.state.comments = candidate.comments;
-    session.state.saved_lines = candidate.saved_lines;
-    let result = json!({"revision":revision,"base_display_version":incoming.base_display_version});
-    let _ = state.events.send(Event::Explanation(result.clone()));
-    Ok(Json(result))
+            .filter(|_| state.agent.token.is_some())
+            .ok_or_else(|| {
+                ApiError::conflict("explanation requires a persistent session and agent endpoint")
+            })?;
+        let (code_available, range) = {
+            let review = state.review.read().expect("review poisoned");
+            (review.code_error.is_none(), review.startup_unit.is_some())
+        };
+        let mut session = state.session.lock().expect("session poisoned");
+        let display = session.state.display.as_ref().expect("display assigned");
+        let current_token = code_available.then_some(display.current.as_str());
+        if (Some(update.base_display_version.as_str()) == current_token || saves)
+            && captured_token.as_deref() != current_token
+        {
+            return Err(ApiError::conflict(
+                "display version changed during reference validation; retrieve context and retry",
+            ));
+        }
+        let pages = pages(&state, &gate);
+        let revision = validate_update(
+            &document,
+            update.expected_revision,
+            session
+                .state
+                .explanation
+                .as_ref()
+                .map_or(0, |h| h.current_revision),
+            &update.base_display_version,
+            &ReferenceContext {
+                review_id: &state.display_id,
+                current_token,
+                range,
+                issued_generation: display.issued,
+                code: &confirmed.code,
+                pages: &pages,
+                unready: confirmed.unready(),
+                unreadable: &confirmed.unreadable,
+            },
+        )
+        .map_err(update_error)?;
+        let incoming = ExplanationVersion {
+            revision,
+            base_display_version: update.base_display_version,
+            sections: document.sections.clone(),
+        };
+        validate_version(&incoming).map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let lines = lines.map_err(lines_error)?;
+        let candidate = explanation_candidate(&gate, &session, &incoming, revision, lines)?;
+        sink.save_explanation_state(candidate.clone())
+            .map_err(ApiError::internal)?;
+        session.state.explanation = candidate.explanation;
+        session.state.comments = candidate.comments;
+        session.state.saved_lines = candidate.saved_lines;
+        let result =
+            json!({"revision":revision,"base_display_version":incoming.base_display_version});
+        let _ = state.events.send(Event::Explanation(result.clone()));
+        Ok(Json(result))
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 #[derive(Deserialize)]

@@ -136,8 +136,14 @@ async fn wait_api(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         state: state.clone(),
         returned: None,
     };
-    mark_called(&state);
-    notify_agent_state(&state);
+    // 待ちが途中で切られても、呼ばれたことの保存と状態の知らせは最後まで行う（切られたときの
+    // 状態は WaitGuard が戻す）。
+    let called = state.clone();
+    let _ = crate::session::to_completion(async move {
+        mark_called(&called).await;
+        notify_agent_state(&called);
+    })
+    .await;
 
     let deadline = request
         .timeout_ms
@@ -212,13 +218,13 @@ impl Drop for WaitGuard {
 
 /// `kemi wait` が一度でも呼ばれたことをセッション状態に残す。画面の「エージェントに渡す」は
 /// これで出る（R-AGENT-STATE）。
-fn mark_called(state: &AppState) {
+async fn mark_called(state: &Arc<AppState>) {
     let changed = {
         let mut session = state.session.lock().expect("session poisoned");
         !std::mem::replace(&mut session.state.channel.called, true)
     };
     if changed {
-        persist(state);
+        persist(state).await;
     }
 }
 
@@ -310,7 +316,7 @@ async fn received_api(State(state): State<Arc<AppState>>, body: Bytes) -> Respon
         removed
     };
     if removed > 0 {
-        persist(&state);
+        persist(&state).await;
     }
     Json(json!({})).into_response()
 }
@@ -343,6 +349,12 @@ async fn reply_api(
     State(state): State<Arc<AppState>>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    crate::session::to_completion(write_replies(state, body))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+async fn write_replies(state: Arc<AppState>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let request: ReplyRequest = serde_json::from_slice(&body)
         .map_err(|error| ApiError::bad_request(format!("invalid writes: {error}")))?;
     let writes = request
@@ -462,7 +474,7 @@ async fn reply_api(
             );
         (ids, threads, quotes, messages)
     };
-    persist(&state);
+    persist(&state).await;
     for (mut thread, place) in threads {
         if let Some(place) = place {
             thread["quote_lines"] = quotes.get(&place).cloned().unwrap_or(Value::Null);

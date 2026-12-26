@@ -124,6 +124,15 @@ pub(super) async fn comment_api(
     Path(_token): Path<String>,
     Json(request): Json<CommentRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    crate::session::to_completion(comment_request(state, request))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+async fn comment_request(
+    state: Arc<AppState>,
+    request: CommentRequest,
+) -> Result<Json<Value>, ApiError> {
     match &request {
         CommentRequest::AddExplanation { body, .. }
         | CommentRequest::Add { body, .. }
@@ -142,14 +151,17 @@ pub(super) async fn comment_api(
             body,
             suggestion,
             selection,
-        } => add_explanation_comment(
-            &state,
-            explanation_revision,
-            &block_id,
-            body,
-            suggestion,
-            selection,
-        ),
+        } => {
+            add_explanation_comment(
+                &state,
+                explanation_revision,
+                &block_id,
+                body,
+                suggestion,
+                selection,
+            )
+            .await
+        }
         CommentRequest::Add {
             file_id,
             side,
@@ -164,133 +176,144 @@ pub(super) async fn comment_api(
             .await
         }
         CommentRequest::AddPage { page, body, image } => {
-            add_page_comment(&state, page, body, image)
+            add_page_comment(&state, page, body, image).await
         }
         CommentRequest::Edit {
             id,
             body,
             suggestion,
-        } => edit_comment(&state, &id, body, suggestion),
-        CommentRequest::Delete { id } => delete_comment(&state, id),
-        CommentRequest::Reply { id, body } => reply_to_comment(&state, &id, body),
-        CommentRequest::Resolve { id, resolved } => resolve_comment(&state, &id, resolved),
+        } => edit_comment(&state, &id, body, suggestion).await,
+        CommentRequest::Delete { id } => delete_comment(&state, id).await,
+        CommentRequest::Reply { id, body } => reply_to_comment(&state, &id, body).await,
+        CommentRequest::Resolve { id, resolved } => resolve_comment(&state, &id, resolved).await,
     }
 }
 
 /// 本文と suggestion を書き換える。行レンジ・side・quote・作成時の内容ハッシュも、ページの
 /// 場所と画像も変えない（R-COMMENT、live.md の R-PAGE-COMMENT）。
-fn edit_comment(
-    state: &AppState,
+async fn edit_comment(
+    state: &Arc<AppState>,
     id: &str,
     body: String,
     suggestion: Option<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let index = comment_index(&session.state.comments, id)?;
-    match session.state.comments[index].file() {
-        Some(file) => {
-            let range = file
-                .start_line
-                .zip(file.end_line)
-                .map(|(start, end)| LineRange { start, end });
-            comment::validate_comment(file.side, range, suggestion.as_deref())
-                .map_err(|error| ApiError::bad_request(comment_error_message(error)))?;
+    let value = {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let index = comment_index(&session.state.comments, id)?;
+        match session.state.comments[index].file() {
+            Some(file) => {
+                let range = file
+                    .start_line
+                    .zip(file.end_line)
+                    .map(|(start, end)| LineRange { start, end });
+                comment::validate_comment(file.side, range, suggestion.as_deref())
+                    .map_err(|error| ApiError::bad_request(comment_error_message(error)))?;
+            }
+            None if suggestion.is_some() => {
+                return Err(ApiError::bad_request(comment_error_message(
+                    CommentError::SuggestionRequiresNewSide,
+                )));
+            }
+            None => {}
         }
-        None if suggestion.is_some() => {
-            return Err(ApiError::bad_request(comment_error_message(
-                CommentError::SuggestionRequiresNewSide,
-            )));
+        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
+        let previous = session.clone();
+        let comment = &mut session.state.comments[index];
+        if let Some(file) = comment.file_mut() {
+            file.suggestion = suggestion.map(|replacement| Suggestion { replacement });
         }
-        None => {}
-    }
-    // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-    let previous = session.clone();
-    let comment = &mut session.state.comments[index];
-    if let Some(file) = comment.file_mut() {
-        file.suggestion = suggestion.map(|replacement| Suggestion { replacement });
-    }
-    comment.body = body;
-    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-    session.state.channel.note_comment(id);
-    if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-        *session = previous;
-        return Err(ApiError::too_large(error.to_string()));
-    }
-    drop(session);
-    drop(gate);
-    persist(state);
+        comment.body = body;
+        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
+        session.state.channel.note_comment(id);
+        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
+            *session = previous;
+            return Err(ApiError::too_large(error.to_string()));
+        }
+        value
+    };
+    persist(state).await;
     notify_agent_state(state);
     Ok(Json(value))
 }
 
-fn delete_comment(state: &AppState, id: String) -> Result<Json<Value>, ApiError> {
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let index = comment_index(&session.state.comments, &id)?;
-    // id は再利用しない。採番は last_comment が進むだけで、削除では戻さない。
-    let removed = session.state.comments.remove(index);
-    // 消したコメントの返信の保存した行も消す。残すと、保存を続け追加保存部分に数え続ける。
-    for reply in &removed.replies {
-        session.state.saved_lines.posts.remove(&reply.id);
-    }
-    session.state.channel.note_comment(&id);
-    // 返事を待っていたコメントが消えて残りの行が無くなったら、状態を移す（R-AGENT-STATE）。
-    // ロックはほかと同じくセッション → エージェントの順に取る。
-    state
-        .agent
-        .link
-        .lock()
-        .expect("agent poisoned")
-        .comment_deleted(
-            session.state.channel.called,
-            state.now(),
-            &session.state.comments,
-        );
-    drop(session);
-    drop(gate);
-    persist(state);
+async fn delete_comment(state: &Arc<AppState>, id: String) -> Result<Json<Value>, ApiError> {
+    {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let index = comment_index(&session.state.comments, &id)?;
+        // id は再利用しない。採番は last_comment が進むだけで、削除では戻さない。
+        let removed = session.state.comments.remove(index);
+        // 消したコメントの返信の保存した行も消す。残すと、保存を続け追加保存部分に数え続ける。
+        for reply in &removed.replies {
+            session.state.saved_lines.posts.remove(&reply.id);
+        }
+        session.state.channel.note_comment(&id);
+        // 返事を待っていたコメントが消えて残りの行が無くなったら、状態を移す（R-AGENT-STATE）。
+        // ロックはほかと同じくセッション → エージェントの順に取る。
+        state
+            .agent
+            .link
+            .lock()
+            .expect("agent poisoned")
+            .comment_deleted(
+                session.state.channel.called,
+                state.now(),
+                &session.state.comments,
+            );
+    };
+    persist(state).await;
     notify_agent_state(state);
     Ok(Json(json!({ "id": id, "deleted": true })))
 }
 
-fn reply_to_comment(state: &AppState, id: &str, body: String) -> Result<Json<Value>, ApiError> {
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let index = comment_index(&session.state.comments, id)?;
-    // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-    let previous = session.clone();
-    let reply_id = session.state.add_reply(id, Author::Reviewer, body.into());
-    session.state.channel.note_reply(id, &reply_id);
-    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-    if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-        *session = previous;
-        return Err(ApiError::too_large(error.to_string()));
-    }
-    drop(session);
-    drop(gate);
-    persist(state);
+async fn reply_to_comment(
+    state: &Arc<AppState>,
+    id: &str,
+    body: String,
+) -> Result<Json<Value>, ApiError> {
+    let value = {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let index = comment_index(&session.state.comments, id)?;
+        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
+        let previous = session.clone();
+        let reply_id = session.state.add_reply(id, Author::Reviewer, body.into());
+        session.state.channel.note_reply(id, &reply_id);
+        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
+        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
+            *session = previous;
+            return Err(ApiError::too_large(error.to_string()));
+        }
+        value
+    };
+    persist(state).await;
     let _ = state.events.send(Event::Thread(value.clone()));
     notify_agent_state(state);
     Ok(Json(value))
 }
 
-fn resolve_comment(state: &AppState, id: &str, resolved: bool) -> Result<Json<Value>, ApiError> {
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let index = comment_index(&session.state.comments, id)?;
-    // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-    let previous = session.clone();
-    let comment = &mut session.state.comments[index];
-    comment.resolved = resolved;
-    let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-    if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-        *session = previous;
-        return Err(ApiError::too_large(error.to_string()));
-    }
-    drop(session);
-    drop(gate);
-    persist(state);
+async fn resolve_comment(
+    state: &Arc<AppState>,
+    id: &str,
+    resolved: bool,
+) -> Result<Json<Value>, ApiError> {
+    let value = {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let index = comment_index(&session.state.comments, id)?;
+        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
+        let previous = session.clone();
+        let comment = &mut session.state.comments[index];
+        comment.resolved = resolved;
+        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
+        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
+            *session = previous;
+            return Err(ApiError::too_large(error.to_string()));
+        }
+        value
+    };
+    persist(state).await;
     Ok(Json(value))
 }
 
@@ -340,34 +363,35 @@ async fn add_comment(
         })
         .await?;
 
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let (id, seq) = session.state.issue_comment_id();
-    let comment = Comment {
-        id,
-        seq,
-        group_id: file.group_id.clone(),
-        group_title,
-        body,
-        replies: Vec::new(),
-        resolved: false,
-        outdated: false,
-        target: CommentTarget::File(FileTarget {
-            file_id,
-            path: file.path.clone(),
-            side,
-            start_line: range.map(|range| range.start),
-            end_line: range.map(|range| range.end),
-            quote,
-            content_hash,
-            suggestion: suggestion.map(|replacement| Suggestion { replacement }),
-        }),
+    let comment = {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let (id, seq) = session.state.issue_comment_id();
+        let comment = Comment {
+            id,
+            seq,
+            group_id: file.group_id.clone(),
+            group_title,
+            body,
+            replies: Vec::new(),
+            resolved: false,
+            outdated: false,
+            target: CommentTarget::File(FileTarget {
+                file_id,
+                path: file.path.clone(),
+                side,
+                start_line: range.map(|range| range.start),
+                end_line: range.map(|range| range.end),
+                quote,
+                content_hash,
+                suggestion: suggestion.map(|replacement| Suggestion { replacement }),
+            }),
+        };
+        session.state.channel.note_comment(&comment.id);
+        session.state.comments.push(comment.clone());
+        comment
     };
-    session.state.channel.note_comment(&comment.id);
-    session.state.comments.push(comment.clone());
-    drop(session);
-    drop(gate);
-    persist(state);
+    persist(state).await;
     notify_agent_state(state);
 
     if let Some(file) = comment.file() {
@@ -381,8 +405,8 @@ async fn add_comment(
     Ok(Json(page_comment_json(&comment, &Default::default())))
 }
 
-fn add_page_comment(
-    state: &AppState,
+async fn add_page_comment(
+    state: &Arc<AppState>,
     page: PageRequest,
     body: String,
     image: Option<String>,
@@ -400,51 +424,52 @@ fn add_page_comment(
     let places = comment::validate_places(places)
         .map_err(|error| ApiError::bad_request(place_error_message(error)))?;
 
-    let saving = super::mutation_gate(state)?;
-    let (id, seq) = state
-        .session
-        .lock()
-        .expect("session poisoned")
-        .state
-        .issue_comment_id();
-    // 画像はセッションのロックの外で書く。書けなくてもコメントは画像なしで残す。
-    // 書いてからコメントが入るまでは、スナップショットと別の画像の書き込みを止める。その間に
-    // 20 MB の規則が掛かると、まだ状態に無いこの画像を、削除したコメントの画像と見誤る
-    // ことがある。ロックは persist → session → snapshots の順。
-    let image = image.map(|image| save_image(state, &id, &image));
-    let image_unsaved = matches!(image, Some(ImageSaved::NoRoom));
-    let image = match image {
-        Some(ImageSaved::Saved(path)) => Some(path),
-        Some(ImageSaved::NoRoom | ImageSaved::NotSaved) | None => None,
+    let (comment, image_unsaved) = {
+        let _saving = super::mutation_gate(state)?;
+        let (id, seq) = state
+            .session
+            .lock()
+            .expect("session poisoned")
+            .state
+            .issue_comment_id();
+        // 画像はセッションのロックの外で書く。書けなくてもコメントは画像なしで残す。
+        // 書いてからコメントが入るまでは、スナップショットと別の画像の書き込みを止める。その間に
+        // 20 MB の規則が掛かると、まだ状態に無いこの画像を、削除したコメントの画像と見誤る
+        // ことがある。ロックは persist → session → snapshots の順。
+        let image = image.map(|image| save_image(state, &id, &image));
+        let image_unsaved = matches!(image, Some(ImageSaved::NoRoom));
+        let image = match image {
+            Some(ImageSaved::Saved(path)) => Some(path),
+            Some(ImageSaved::NoRoom | ImageSaved::NotSaved) | None => None,
+        };
+        let comment = Comment {
+            id,
+            seq,
+            group_id: PAGE_GROUP_ID.to_string(),
+            group_title: PAGE_GROUP_TITLE.to_string(),
+            body,
+            replies: Vec::new(),
+            resolved: false,
+            outdated: false,
+            target: CommentTarget::Page(PageTarget {
+                url: page.url,
+                width: page.width,
+                places,
+                image,
+            }),
+        };
+        let mut session = state.session.lock().expect("session poisoned");
+        session.state.channel.note_comment(&comment.id);
+        session.state.page_comment_saved = true;
+        // 画像を書く間に足されたコメントがあっても、作成順（通し番号の順）に並べる。
+        let at = session
+            .state
+            .comments
+            .partition_point(|other| other.seq < comment.seq);
+        session.state.comments.insert(at, comment.clone());
+        (comment, image_unsaved)
     };
-    let comment = Comment {
-        id,
-        seq,
-        group_id: PAGE_GROUP_ID.to_string(),
-        group_title: PAGE_GROUP_TITLE.to_string(),
-        body,
-        replies: Vec::new(),
-        resolved: false,
-        outdated: false,
-        target: CommentTarget::Page(PageTarget {
-            url: page.url,
-            width: page.width,
-            places,
-            image,
-        }),
-    };
-    let mut session = state.session.lock().expect("session poisoned");
-    session.state.channel.note_comment(&comment.id);
-    session.state.page_comment_saved = true;
-    // 画像を書く間に足されたコメントがあっても、作成順（通し番号の順）に並べる。
-    let at = session
-        .state
-        .comments
-        .partition_point(|other| other.seq < comment.seq);
-    session.state.comments.insert(at, comment.clone());
-    drop(session);
-    drop(saving);
-    persist(state);
+    persist(state).await;
     notify_agent_state(state);
     if let CommentTarget::Page(page) = &comment.target {
         state.notices.notify(Notice::PageCommentAdded {
@@ -461,8 +486,8 @@ fn add_page_comment(
     Ok(Json(answer))
 }
 
-fn add_explanation_comment(
-    state: &AppState,
+async fn add_explanation_comment(
+    state: &Arc<AppState>,
     revision: u64,
     block_id: &str,
     body: String,
@@ -475,57 +500,58 @@ fn add_explanation_comment(
         ));
     }
     let selection = parse_selection(selection).map_err(ApiError::bad_request)?;
-    let gate = super::mutation_gate(state)?;
-    let mut session = state.session.lock().expect("session poisoned");
-    let version = session
-        .state
-        .explanation
-        .as_ref()
-        .and_then(|history| history.versions.iter().find(|v| v.revision == revision))
-        .ok_or_else(|| ApiError::not_found("explanation revision is no longer available"))?;
-    let document = kemi_core::domain::explanation::ExplanationDocument {
-        sections: version.sections.clone(),
+    let value = {
+        let _gate = super::mutation_gate(state)?;
+        let mut session = state.session.lock().expect("session poisoned");
+        let version = session
+            .state
+            .explanation
+            .as_ref()
+            .and_then(|history| history.versions.iter().find(|v| v.revision == revision))
+            .ok_or_else(|| ApiError::not_found("explanation revision is no longer available"))?;
+        let document = kemi_core::domain::explanation::ExplanationDocument {
+            sections: version.sections.clone(),
+        };
+        let quote = kemi_core::domain::explanation::quote_block(&document, block_id)
+            .map_err(|error| ApiError::not_found(error.to_string()))?;
+        if let Some(selection) = &selection {
+            validate_selection(&quote.block.part, selection)
+                .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        }
+        let mut candidate = session.snapshot();
+        let (id, seq) = candidate.issue_comment_id();
+        let comment = Comment {
+            id,
+            seq,
+            group_id: String::new(),
+            group_title: String::new(),
+            body,
+            replies: vec![],
+            resolved: false,
+            outdated: false,
+            target: CommentTarget::Explanation(kemi_core::domain::review::ExplanationTarget {
+                revision,
+                block_id: block_id.into(),
+                quote,
+                selection,
+            }),
+        };
+        candidate.channel.note_comment(&comment.id);
+        candidate.comments.push(comment);
+        candidate.refresh_explanation_comments();
+        kemi_core::session::validate_additional(&candidate)
+            .map_err(|error| ApiError::too_large(error.to_string()))?;
+        let value = page_comment_json(
+            candidate.comments.last().expect("new comment appended"),
+            &candidate.saved_lines,
+        );
+        session.state.last_comment = candidate.last_comment;
+        session.state.last_seq = candidate.last_seq;
+        session.state.comments = candidate.comments;
+        session.state.channel = candidate.channel;
+        value
     };
-    let quote = kemi_core::domain::explanation::quote_block(&document, block_id)
-        .map_err(|error| ApiError::not_found(error.to_string()))?;
-    if let Some(selection) = &selection {
-        validate_selection(&quote.block.part, selection)
-            .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    }
-    let mut candidate = session.snapshot();
-    let (id, seq) = candidate.issue_comment_id();
-    let comment = Comment {
-        id,
-        seq,
-        group_id: String::new(),
-        group_title: String::new(),
-        body,
-        replies: vec![],
-        resolved: false,
-        outdated: false,
-        target: CommentTarget::Explanation(kemi_core::domain::review::ExplanationTarget {
-            revision,
-            block_id: block_id.into(),
-            quote,
-            selection,
-        }),
-    };
-    candidate.channel.note_comment(&comment.id);
-    candidate.comments.push(comment);
-    candidate.refresh_explanation_comments();
-    kemi_core::session::validate_additional(&candidate)
-        .map_err(|error| ApiError::too_large(error.to_string()))?;
-    let value = page_comment_json(
-        candidate.comments.last().expect("new comment appended"),
-        &candidate.saved_lines,
-    );
-    session.state.last_comment = candidate.last_comment;
-    session.state.last_seq = candidate.last_seq;
-    session.state.comments = candidate.comments;
-    session.state.channel = candidate.channel;
-    drop(session);
-    drop(gate);
-    persist(state);
+    persist(state).await;
     notify_agent_state(state);
     Ok(Json(value))
 }

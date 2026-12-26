@@ -2,6 +2,8 @@
 //! コメント、見た、折りたたみ、解決、返信、発言、往復の続きをメモリに持ち、変更のたびに
 //! 保存先へも書く。
 
+use std::sync::Arc;
+
 use kemi_core::session::SessionState;
 
 use crate::{AppState, Notice};
@@ -31,7 +33,18 @@ impl Session {
 }
 
 /// 今の状態を保存先へ書く。失敗は警告だけで、レビューは終わらせない（R-SESSION）。
-pub(crate) fn persist(state: &AppState) {
+/// 書き込みは blocking pool で行い、終わるまで待つ（返った時には保存を終えている）。
+pub(crate) async fn persist(state: &Arc<AppState>) {
+    if state.session_sink.is_none() {
+        return;
+    }
+    let state = Arc::clone(state);
+    // ランタイムが止まる途中で取り消されたときは、保存できたかを返す相手もいない。
+    let _ = blocking(move || persist_now(&state)).await;
+}
+
+/// [`persist`] の本体。門とスナップショットはここで取るので、門を待った順にあとの状態を書く。
+fn persist_now(state: &AppState) {
     let Some(sink) = &state.session_sink else {
         return;
     };
@@ -43,6 +56,36 @@ pub(crate) fn persist(state: &AppState) {
     let snapshot = state.session.lock().expect("session poisoned").snapshot();
     if let Err(error) = sink.save_state(snapshot) {
         state.notices.notify(Notice::SessionNotSaved(error));
+    }
+}
+
+/// 要求が途中で切られても、最後まで走らせる。保存を待つ await で要求ごと落とされると、保存の
+/// 後の知らせ（画面への通知、エージェントの待ちの起こし）が出ないので、そうした処理を包む。
+/// 処理の中の panic は呼び出し側でそのまま起こし直す。取り消し（ランタイムの停止）だけを Err で返す。
+pub(crate) async fn to_completion<T: Send + 'static>(
+    work: impl std::future::Future<Output = T> + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    match tokio::spawn(work).await {
+        Ok(value) => Ok(value),
+        Err(error) => match error.try_into_panic() {
+            Ok(payload) => std::panic::resume_unwind(payload),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+/// 保存先への書き込みを含む同期の処理を blocking pool で走らせ、終わるまで待つ。保存の門と
+/// セッションの std mutex を待つ間も、ランタイムのワーカーをふさがない。処理の中の panic は
+/// 呼び出し側でそのまま起こし直す。取り消し（ランタイムの停止）だけを Err で返す。
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(value) => Ok(value),
+        Err(error) => match error.try_into_panic() {
+            Ok(payload) => std::panic::resume_unwind(payload),
+            Err(error) => Err(error),
+        },
     }
 }
 
