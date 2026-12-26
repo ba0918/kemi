@@ -246,8 +246,9 @@ bodyかpartsの互換入力と新上限は [R-CONTENT-INPUT](content-parts.md#r-
 }
 ```
 
-- `reply` はコメントへの返信。`variants` と `applied` は任意で、`--live` のレビューでだけ
-  受け付ける（それ以外では形の誤りとして終了コード 2。[live.md の案](live.md#r-page-variant-案)）。
+- `reply` はコメントへの返信。`variants` と `applied` は案（[live.md の案](live.md#r-page-variant-案)）の
+  キー。どちらかを持つ書き込みは、どのレビューでも、まだ扱えないことを伝えて 1 件も書かずに断る
+  （終了コード 2。[live.md の UL3](live.md#未決)）。
   `message` はレビュー全体への発言。
 - 案の `id` は、`variants` に並べた順に kemi が `A`、`B`、`C`… と振る。`applied` は案を
   反映したことを知らせる新しい返信に付け、反映した案を持つ返信の `id` と案の `id` を指す。
@@ -277,7 +278,7 @@ bodyかpartsの互換入力と新上限は [R-CONTENT-INPUT](content-parts.md#r-
 
 - `reply` と `message` を 1 つずつ書くと、画面の会話パネル（スレッドと発言の並び）に出て、stdout の
   `ids` が 2 つ（e2e とブラウザ自動化）。
-- 存在しない `comment_id` への返信、`--live` でないレビューへの `variants`、51 件目の返信、
+- 存在しない `comment_id` への返信、`variants` か `applied` を持つ返信、51 件目の返信、
   64 KB を超える本文が、それぞれ終了コード 2 で何も書かない（e2e）。
 - 渡して `kemi wait` が時間切れで返った後（作業中）に `writes` が空の `kemi reply` を送ると、終了
   コード 0 で `{ "ids": [] }` が出て、状態は `working` のまま（e2e）。

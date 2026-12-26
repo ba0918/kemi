@@ -333,7 +333,7 @@ enum WriteRequest {
         comment_id: String,
         #[serde(flatten)]
         content: WriteContent,
-        /// 案は動いているページのレビューでだけ受け付ける。キーがあれば形の誤り。
+        /// 案（live.md の R-PAGE-VARIANT）はまだ作っていないので、どのレビューでもキーがあれば断る。
         #[serde(default)]
         variants: Option<Value>,
         #[serde(default)]
@@ -364,12 +364,12 @@ async fn write_replies(state: Arc<AppState>, body: Bytes) -> Result<Json<Value>,
             WriteRequest::Reply {
                 variants: Some(_), ..
             } => Err(ApiError::bad_request(
-                "variants are accepted only in a review of a running page (--live)",
+                "variants are not supported yet; send the reply without them",
             )),
             WriteRequest::Reply {
                 applied: Some(_), ..
             } => Err(ApiError::bad_request(
-                "applied is accepted only in a review of a running page (--live)",
+                "applied is not supported yet; send the reply without it",
             )),
             WriteRequest::Reply {
                 comment_id,

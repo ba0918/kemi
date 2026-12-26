@@ -79,7 +79,8 @@
   cannot be found.
 - `replies` is the thread under the comment, in creation order, and `[]` when there is none.
   `author` is `reviewer` (the person) or `agent` (you, through `kemi reply`). `variants`,
-  `chosen`, and `applied` are `[]`, `null`, and `null` outside a review of a running page.
+  `chosen`, and `applied` are always `[]`, `null`, and `null`: Page variants are not supported yet,
+  and `kemi reply` refuses a write that carries `variants` or `applied`.
 - `resolved` is `true` when the person closed the thread. Only the person resolves.
 - `page` is `null` except on a comment the person left on a running page (`kemi --live`);
   its shape is in [page comments](live.md#page-comments).

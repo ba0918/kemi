@@ -671,3 +671,7 @@ EXPLANATIONの追加と参照移動は [R-EXPLANATION-VIEW](explanation.md#r-exp
   間を置きながら止まらずに続く（止める条件はここで決める）。
 - UL2 エージェントが撮ったスクリーンショットを kemi に渡す方法（入力の形、`kemi reply` に画像を
   付けるか、など）（決める人: 画像の仕様の brainstorm）。
+- UL3 [R-PAGE-VARIANT](#r-page-variant-案) の案はまだ作っていない。`kemi reply` の `variants` と `applied` は
+  どのレビューでも断り（[R-AGENT-WRITE](agent-channel.md#r-agent-write-reply-の入力と上限)）、画面に案は出ず、
+  `chosen` は起きない。結果と `kemi wait` の返信の `variants`・`chosen`・`applied` は常に `[]`・`null`・`null`。
+  作るかと、いつ作るか（決める人: 利用者）。

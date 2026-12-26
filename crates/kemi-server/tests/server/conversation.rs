@@ -862,16 +862,27 @@ async fn the_two_hundred_first_agent_message_writes_nothing() {
 }
 
 #[tokio::test]
-async fn a_write_with_variants_is_a_shape_error_outside_a_live_review() {
+async fn a_write_with_variants_or_applied_is_refused_as_not_supported_yet() {
     let server = AgentServer::start().await;
     server.page.add_comment_with_body(11, "first").await;
     let mut with_variants = agent_reply("c1", "two ideas");
     with_variants["variants"] = json!([{ "label": "A", "replace": [], "css": "" }]);
+    let mut with_applied = agent_reply("c1", "applied it");
+    with_applied["applied"] = json!({ "reply_id": "r1", "variant_id": "A" });
 
-    let (status, _) = server.reply(json!([with_variants])).await;
+    for (field, write) in [("variants", with_variants), ("applied", with_applied)] {
+        let (status, answer) = server
+            .reply(json!([write, { "type": "message", "body": "also this" }]))
+            .await;
 
-    assert_eq!(status, 400);
-    assert_nothing_written(&server).await;
+        assert_eq!(status, 400, "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains(field) && error.contains("not supported yet"),
+            "{error}"
+        );
+        assert_nothing_written(&server).await;
+    }
 }
 
 #[tokio::test]

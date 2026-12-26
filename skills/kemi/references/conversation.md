@@ -160,7 +160,7 @@ the page then shows the reason and complete original JSON. Role labels express
 the author's intent, not a correctness verdict. Part fields and inclusive
 limits are in the [content contract](https://github.com/ba0918/kemi/blob/main/docs/spec/content-parts.md).
 One malformed part in a later write refuses the whole batch. Explanation
-comments cannot receive suggestions or Page variants.
+comments cannot receive suggestions.
 
 The person comments on an explanation by selecting text in a text or code
 block, or with the comment button of a diagram or an excerpt. An explanation thread is

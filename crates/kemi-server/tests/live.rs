@@ -1944,3 +1944,55 @@ async fn a_snapshot_taken_after_restoring_stays_when_the_rule_removes_a_file_tha
         vec!["s1", taken["id"].as_str().unwrap()]
     );
 }
+
+#[tokio::test]
+async fn a_reply_with_variants_or_applied_is_refused_as_not_supported_yet_in_a_live_review() {
+    let (authority, _dev) = start_dev_server().await;
+    let agent_listener = kemi_server::bind_agent_listener().await.unwrap();
+    let agent_port = agent_listener.local_addr().unwrap().port();
+    let _running = start_live(LiveLaunch {
+        agent: Some(kemi_server::AgentParams {
+            listener: agent_listener,
+            token: "agent-token".into(),
+            review: "01K5LIVE".into(),
+            control: kemi_server::ServeControl::new(),
+        }),
+        ..LiveLaunch::new(
+            LiveTarget::Url {
+                authority: authority.clone(),
+                start: "/".into(),
+                display: format!("http://{authority}/"),
+            },
+            std::env::temp_dir(),
+        )
+    })
+    .await;
+
+    for (field, value) in [
+        (
+            "variants",
+            serde_json::json!([{ "label": "A", "replace": [], "css": "" }]),
+        ),
+        (
+            "applied",
+            serde_json::json!({ "reply_id": "r1", "variant_id": "A" }),
+        ),
+    ] {
+        let mut write = serde_json::json!({ "type": "reply", "comment_id": "c1", "body": "ideas" });
+        write[field] = value;
+        let response = http()
+            .post(format!("http://127.0.0.1:{agent_port}/a/agent-token/reply"))
+            .json(&serde_json::json!({ "writes": [write] }))
+            .send()
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), 400);
+        let answer: serde_json::Value = response.json().await.unwrap();
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains(field) && error.contains("not supported yet"),
+            "{error}"
+        );
+    }
+}
