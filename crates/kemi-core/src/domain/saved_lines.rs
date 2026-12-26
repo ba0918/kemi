@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::diff::{RowKind, align};
+use super::diff::{LinePair, align_lines};
 use super::explanation::MAX_ADDITIONAL_SAVED_JSON_BYTES;
 use super::json_size::canonical_size;
 use super::parts::Part;
@@ -205,44 +205,36 @@ fn unified_lines(old: &[String], new: &[String]) -> Vec<SavedLine> {
     let mut lines = Vec::new();
     let mut removed = Vec::new();
     let mut added = Vec::new();
-    for row in align(old, new) {
-        let old_line = row
-            .old
-            .as_ref()
-            .map(|line| (line.number, line.text.clone()));
-        let new_line = row
-            .new
-            .as_ref()
-            .map(|line| (line.number, line.text.clone()));
-        let delete = |(number, text): (u32, String)| SavedLine {
-            kind: SavedLineKind::Delete,
-            old_line: Some(number),
-            new_line: None,
-            text,
-        };
-        let add = |(number, text): (u32, String)| SavedLine {
-            kind: SavedLineKind::Add,
-            old_line: None,
-            new_line: Some(number),
-            text,
-        };
-        match row.kind {
-            RowKind::Equal => {
+    let number = |index: usize| (index + 1) as u32;
+    let delete = |index: usize| SavedLine {
+        kind: SavedLineKind::Delete,
+        old_line: Some(number(index)),
+        new_line: None,
+        text: old[index].clone(),
+    };
+    let add = |index: usize| SavedLine {
+        kind: SavedLineKind::Add,
+        old_line: None,
+        new_line: Some(number(index)),
+        text: new[index].clone(),
+    };
+    for pair in align_lines(old, new) {
+        match pair {
+            LinePair::Equal { old: o, new: n } => {
                 lines.append(&mut removed);
                 lines.append(&mut added);
-                let (old_number, text) = old_line.expect("an equal row has both sides");
                 lines.push(SavedLine {
                     kind: SavedLineKind::Unchanged,
-                    old_line: Some(old_number),
-                    new_line: new_line.map(|(number, _)| number),
-                    text,
+                    old_line: Some(number(o)),
+                    new_line: Some(number(n)),
+                    text: old[o].clone(),
                 });
             }
-            RowKind::Delete => removed.extend(old_line.map(delete)),
-            RowKind::Insert => added.extend(new_line.map(add)),
-            RowKind::Replace => {
-                removed.extend(old_line.map(delete));
-                added.extend(new_line.map(add));
+            LinePair::Delete { old: o } => removed.push(delete(o)),
+            LinePair::Insert { new: n } => added.push(add(n)),
+            LinePair::Replace { old: o, new: n } => {
+                removed.push(delete(o));
+                added.push(add(n));
             }
         }
     }

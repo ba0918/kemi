@@ -2,7 +2,7 @@
 //! 整列になる（R-RENDER）。
 
 use crate::domain::content;
-use crate::domain::diff::{self, RowKind};
+use crate::domain::diff::{self, LinePair};
 
 use super::inline::push_escaped;
 use super::{Block, Mark, Rendered, Side, Unrenderable};
@@ -85,22 +85,17 @@ pub fn render_table(input: &TableInput<'_>) -> Result<Rendered, Unrenderable> {
         blocks: Vec::new(),
         section: Section::Start,
     };
-    for row in diff::align(&old_lines, &new_lines) {
-        let old = row
-            .old
-            .as_ref()
-            .map(|line| (line.number, line.text.as_str()));
-        let new = row
-            .new
-            .as_ref()
-            .map(|line| (line.number, line.text.as_str()));
-        match row.kind {
-            RowKind::Equal => writer.row(Side::New, new, Mark::Unchanged),
-            RowKind::Insert => writer.row(Side::New, new, Mark::Added),
-            RowKind::Delete => writer.row(Side::Old, old, Mark::Deleted),
-            RowKind::Replace => {
-                writer.row(Side::Old, old, Mark::Deleted);
-                writer.row(Side::New, new, Mark::Added);
+    let number = |index: usize| (index + 1) as u32;
+    let old_line = |index: usize| Some((number(index), old_lines[index].as_str()));
+    let new_line = |index: usize| Some((number(index), new_lines[index].as_str()));
+    for pair in diff::align_lines(&old_lines, &new_lines) {
+        match pair {
+            LinePair::Equal { new, .. } => writer.row(Side::New, new_line(new), Mark::Unchanged),
+            LinePair::Insert { new } => writer.row(Side::New, new_line(new), Mark::Added),
+            LinePair::Delete { old } => writer.row(Side::Old, old_line(old), Mark::Deleted),
+            LinePair::Replace { old, new } => {
+                writer.row(Side::Old, old_line(old), Mark::Deleted);
+                writer.row(Side::New, new_line(new), Mark::Added);
             }
         }
     }

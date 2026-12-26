@@ -109,14 +109,44 @@ impl Row {
     }
 }
 
+/// 行の対応 1 つ。添字は 0 始まり。本文も単語単位の強調も持たない。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinePair {
+    Equal { old: usize, new: usize },
+    Replace { old: usize, new: usize },
+    Delete { old: usize },
+    Insert { new: usize },
+}
+
 /// 正規化済みの左右の行を表示行に整列する。変更の塊ごとに削除と挿入を
 /// 位置で対応させ、対になるものを replace にする。
 pub fn align(old: &[String], new: &[String]) -> Vec<Row> {
+    align_lines(old, new)
+        .into_iter()
+        .map(|pair| {
+            let number = |index: usize| (index + 1) as u32;
+            match pair {
+                LinePair::Equal { old: o, new: n } => {
+                    Row::equal(number(o), &old[o], number(n), &new[n])
+                }
+                LinePair::Replace { old: o, new: n } => {
+                    Row::replace(number(o), &old[o], number(n), &new[n])
+                }
+                LinePair::Delete { old: o } => Row::delete(number(o), &old[o]),
+                LinePair::Insert { new: n } => Row::insert(number(n), &new[n]),
+            }
+        })
+        .collect()
+}
+
+/// `align` と同じ行の対応だけを返す。置換の行の単語単位の差分を求めず、本文も写さないので、
+/// 行の対応と種類だけを読む使い手はこちらを使う。
+pub fn align_lines(old: &[String], new: &[String]) -> Vec<LinePair> {
     let old_refs: Vec<&str> = old.iter().map(String::as_str).collect();
     let new_refs: Vec<&str> = new.iter().map(String::as_str).collect();
     let diff = TextDiff::from_slices(&old_refs, &new_refs);
     let ops = diff.ops();
-    let mut rows = Vec::new();
+    let mut pairs = Vec::new();
     let mut op_index = 0;
 
     while op_index < ops.len() {
@@ -127,71 +157,55 @@ pub fn align(old: &[String], new: &[String]) -> Vec<Row> {
         } = ops[op_index]
         {
             for offset in 0..len {
-                rows.push(Row::equal(
-                    (old_index + offset + 1) as u32,
-                    old_refs[old_index + offset],
-                    (new_index + offset + 1) as u32,
-                    new_refs[new_index + offset],
-                ));
+                pairs.push(LinePair::Equal {
+                    old: old_index + offset,
+                    new: new_index + offset,
+                });
             }
             op_index += 1;
             continue;
         }
 
-        let mut deleted: Vec<(usize, &str)> = Vec::new();
-        let mut inserted: Vec<(usize, &str)> = Vec::new();
+        let mut deleted: Vec<usize> = Vec::new();
+        let mut inserted: Vec<usize> = Vec::new();
         while op_index < ops.len() && !matches!(ops[op_index], DiffOp::Equal { .. }) {
             match ops[op_index] {
                 DiffOp::Delete {
                     old_index, old_len, ..
-                } => {
-                    for offset in 0..old_len {
-                        deleted.push((old_index + offset, old_refs[old_index + offset]));
-                    }
-                }
+                } => deleted.extend(old_index..old_index + old_len),
                 DiffOp::Insert {
                     new_index, new_len, ..
-                } => {
-                    for offset in 0..new_len {
-                        inserted.push((new_index + offset, new_refs[new_index + offset]));
-                    }
-                }
+                } => inserted.extend(new_index..new_index + new_len),
                 DiffOp::Replace {
                     old_index,
                     old_len,
                     new_index,
                     new_len,
                 } => {
-                    for offset in 0..old_len {
-                        deleted.push((old_index + offset, old_refs[old_index + offset]));
-                    }
-                    for offset in 0..new_len {
-                        inserted.push((new_index + offset, new_refs[new_index + offset]));
-                    }
+                    deleted.extend(old_index..old_index + old_len);
+                    inserted.extend(new_index..new_index + new_len);
                 }
                 DiffOp::Equal { .. } => unreachable!("equal was handled above"),
             }
             op_index += 1;
         }
 
-        let pairs = deleted.len().min(inserted.len());
-        for k in 0..pairs {
-            rows.push(Row::replace(
-                (deleted[k].0 + 1) as u32,
-                deleted[k].1,
-                (inserted[k].0 + 1) as u32,
-                inserted[k].1,
-            ));
+        let paired = deleted.len().min(inserted.len());
+        for k in 0..paired {
+            pairs.push(LinePair::Replace {
+                old: deleted[k],
+                new: inserted[k],
+            });
         }
-        for &(index, text) in &deleted[pairs..] {
-            rows.push(Row::delete((index + 1) as u32, text));
+        for &index in &deleted[paired..] {
+            pairs.push(LinePair::Delete { old: index });
         }
-        for &(index, text) in &inserted[pairs..] {
-            rows.push(Row::insert((index + 1) as u32, text));
+        for &index in &inserted[paired..] {
+            pairs.push(LinePair::Insert { new: index });
         }
     }
 
-    rows
+    pairs
 }
 
 pub(crate) fn line_stats(old: &[String], new: &[String]) -> (u32, u32) {
@@ -304,6 +318,32 @@ mod tests {
 
     fn numbered(prefix: &str, count: usize) -> Vec<String> {
         (0..count).map(|i| format!("{prefix}{i}")).collect()
+    }
+
+    #[test]
+    fn line_only_alignment_pairs_the_same_lines_as_the_display_rows() {
+        let old = s(&["a", "b c", "d", "e", "f"]);
+        let new = s(&["a", "b x", "y", "d", "g"]);
+        let pairs: Vec<_> = align_lines(&old, &new)
+            .into_iter()
+            .map(|pair| match pair {
+                LinePair::Equal { old, new } => (RowKind::Equal, Some(old + 1), Some(new + 1)),
+                LinePair::Replace { old, new } => (RowKind::Replace, Some(old + 1), Some(new + 1)),
+                LinePair::Delete { old } => (RowKind::Delete, Some(old + 1), None),
+                LinePair::Insert { new } => (RowKind::Insert, None, Some(new + 1)),
+            })
+            .collect();
+        let rows: Vec<_> = align(&old, &new)
+            .into_iter()
+            .map(|row| {
+                let number = |line: Option<Line>| line.map(|line| line.number as usize);
+                (row.kind, number(row.old), number(row.new))
+            })
+            .collect();
+        assert_eq!(pairs, rows);
+        assert!(pairs.iter().any(|(kind, ..)| *kind == RowKind::Replace));
+        assert!(pairs.iter().any(|(kind, ..)| *kind == RowKind::Insert));
+        assert!(pairs.iter().any(|(kind, ..)| *kind == RowKind::Delete));
     }
 
     #[test]

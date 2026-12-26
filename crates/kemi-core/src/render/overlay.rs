@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::domain::diff::{self, RowKind};
+use crate::domain::diff::{self, LinePair};
 
 use super::Mark;
 use super::inline::WordMarks;
@@ -51,32 +51,32 @@ impl Aligned {
 }
 
 fn align(old: &[String], new: &[String]) -> Aligned {
-    let rows = diff::align(old, new);
     let mut aligned = Aligned {
         old_changed: vec![false; old.len() + 1],
         new_changed: vec![false; new.len() + 1],
         new_of_old: vec![None; old.len() + 1],
         anchor_of_old: vec![None; old.len() + 1],
     };
+    let number = |index: usize| (index + 1) as u32;
     let mut pending: Vec<u32> = Vec::new();
-    for row in &rows {
-        let old_number = row.old.as_ref().map(|line| line.number);
-        let new_number = row.new.as_ref().map(|line| line.number);
-        match row.kind {
-            RowKind::Equal => {}
-            RowKind::Replace => {
-                aligned.old_changed[old_number.unwrap_or(0) as usize] = true;
-                aligned.new_changed[new_number.unwrap_or(0) as usize] = true;
+    for pair in diff::align_lines(old, new) {
+        let (old_number, new_number) = match pair {
+            LinePair::Equal { old, new } => (Some(number(old)), Some(number(new))),
+            LinePair::Replace { old, new } => {
+                aligned.old_changed[number(old) as usize] = true;
+                aligned.new_changed[number(new) as usize] = true;
+                (Some(number(old)), Some(number(new)))
             }
-            RowKind::Delete => {
-                aligned.old_changed[old_number.unwrap_or(0) as usize] = true;
-                pending.extend(old_number);
+            LinePair::Delete { old } => {
+                aligned.old_changed[number(old) as usize] = true;
+                pending.push(number(old));
                 continue;
             }
-            RowKind::Insert => {
-                aligned.new_changed[new_number.unwrap_or(0) as usize] = true;
+            LinePair::Insert { new } => {
+                aligned.new_changed[number(new) as usize] = true;
+                (None, Some(number(new)))
             }
-        }
+        };
         if let (Some(old_number), Some(new_number)) = (old_number, new_number) {
             aligned.new_of_old[old_number as usize] = Some(new_number);
         }
