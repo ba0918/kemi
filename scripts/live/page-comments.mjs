@@ -20,6 +20,7 @@ import {
   startWaiting,
   pressHand,
   clickUncovered,
+  pressNow,
   stop,
   shot,
   refPane,
@@ -580,7 +581,7 @@ export async function penGlowAndImageStayAroundTheDrawnArea(repository) {
     const pen = await evaluate('window.__boundsPlace');
     const { w: width } = pointsBounds(pen.points);
     assert.ok(pen.elements.some(({ rect }) => rect.w > width), 'the selected metadata reaches outside the drawn pen area');
-    await browser('click', '#live-compose .lv-place-show');
+    await pressNow('#live-compose .lv-place-show');
     await waitFor('window.__boundsGlow !== undefined');
     const glow = await evaluate('window.__boundsGlow');
     const scale = await stageScale();
@@ -1373,16 +1374,21 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     console.log('PASS ホバー中にコードの見方へ切り替えて戻っても、光が残らない');
 
     await pointAt(row);
-    await browser('click', `${row} .lv-place-show`);
+    await pressNow(`${row} .lv-place-show`);
     await pointAt('#live-compose .lv-compose-head');
-    await browser('fill', '#live-compose .lv-compose-body', 'flash survives redraw');
+    // 本文への入力は、焦点を移してからキーを 1 つ押して離す。agent-browser の fill・focus・press・keyboard は戻るまでに
+    // 光の点滅より長くかかることがあるので、押した直後に戻る keydown と keyup を使う。
+    await evaluate(`window.__rowBeforeInput = document.querySelector('${row}'); document.querySelector('#live-compose .lv-compose-body').focus(); true`);
+    await browser('keydown', 'a');
+    await browser('keyup', 'a');
+    assert.equal(await evaluate('window.__rowBeforeInput.isConnected'), false, 'typing in the body redraws the list of places');
     await waitForPixels(frame, shots, 'draft-click-survives-leaving-and-redraw', await rightOf(300), isGlow);
     await waitForPixels(frame, shots, 'draft-click-finishes', await rightOf(300), isGlow, false);
     console.log('PASS クリックで始まった光は、ホバー終了や一覧の描き直しでは消えず、点滅後に消える');
 
     await wheel(-6000);
     await waitForPixels(frame, shots, 'draft-top', right, isPlaceInk, false);
-    await browser('click', `${row} .lv-place-what`);
+    await pressNow(`${row} .lv-place-what`);
     await waitForPixels(frame, shots, 'draft-shown', right, isGlow);
     await waitForPixels(frame, shots, 'draft-shown-place', right, isPlaceInk);
     console.log('PASS 下の方に置いた場所の一覧の行を押すと、見る対象がその場所までスクロールして光る');
@@ -1394,7 +1400,7 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     await waitFor(`document.querySelector('#cv-thread .cv-go:not(.cv-page-width)') !== null`);
     const opened = await rightOf(300);
     await waitForPixels(frame, shots, 'saved-top', opened, isPlaceInk, false);
-    await browser('click', '#cv-thread .cv-go');
+    await pressNow('#cv-thread .cv-go');
     await waitForPixels(frame, shots, 'saved-shown', opened, isGlow);
     await waitForPixels(frame, shots, 'saved-shown-place', opened, isPlaceInk);
     console.log('PASS ページの上端からスレッドの「ページで見る」を押すと、下の方のそのコメントの場所までスクロールして光る');
@@ -1404,7 +1410,7 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     await browser('click', '#cv-thread .cv-back');
     await browser('click', `.cv-card[data-id="${c2.id}"]`);
     await waitFor(`document.querySelector('#cv-thread .cv-page-width') !== null`);
-    await browser('click', '#cv-thread .cv-page-width');
+    await pressNow('#cv-thread .cv-page-width');
     await waitFor(`document.querySelector('${frame}').style.width === '390px'`);
     const narrow = await rightOf(150);
     await waitForPixels(frame, shots, 'other-width-shown', narrow, isGlow);

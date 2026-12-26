@@ -26,6 +26,7 @@ import {
   withLiveReview,
   handInThePage,
   clickUncovered,
+  pressNow,
   shot,
   refPane,
   livePane,
@@ -126,7 +127,7 @@ export async function changeRowsAreElementsThatLeadToThePage(repository) {
     await wheel(1500);
     const around = [0, 100, 220, 200];
     await waitForPixels(frame, shots, 'scrolled-away', around, isRed, false);
-    await browser('click', '#page-tree .lv-page[data-current="true"] .lv-changes .lv-change-main .lv-change');
+    await pressNow('#page-tree .lv-page[data-current="true"] .lv-changes .lv-change-main .lv-change-go');
     await waitForPixels(frame, shots, 'button-shown', around, isGlow);
     await waitForPixels(frame, shots, 'button-shown-mark', around, isRed);
     console.log('PASS その行を押すと、見る対象がそのボタンまでスクロールし、ボタンの印が光る');

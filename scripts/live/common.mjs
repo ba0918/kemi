@@ -306,6 +306,18 @@ export async function clickInPane(pane, x, y) {
   await browser('mouse', 'up');
 }
 
+/**
+ * レビュー画面の要素の真ん中をポインタで押し、押した直後に戻る。点滅して消える光（ページの GLOW_FLASH、2.8 秒）を
+ * 押した後の画像で見るときに使う。agent-browser の click は、押してから戻るまでに約 3.5 秒かかることがあり、
+ * 戻ったときには光が消えている。真ん中に別の要素が重なっていれば、押されるのはその要素になる。
+ */
+export async function pressNow(selector) {
+  const { x, y } = await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: 'nearest' }); const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await browser('mouse', 'move', String(Math.round(x)), String(Math.round(y)));
+  await browser('mouse', 'down');
+  await browser('mouse', 'up');
+}
+
 /** モックのパネル（R-PAGE-MOCK）。 */
 export const mockPanel = '.lv-mock-panel';
 
