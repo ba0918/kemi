@@ -107,6 +107,8 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | Browser（説明の見方） | `node scripts/test-explanation-view.mjs <target/release/kemi> [--parts-only \| --navigation \| --live-navigation \| --range-navigation \| --code-links \| --code-panel]`（どれか 1 つで、その節だけ: 復元した会話の parts、説明の見方、`--live` の説明、コミット範囲の参照、抜粋と保存した行、図の要素から開くコードの面） / `node scripts/test-explanation-selection.mjs <target/release/kemi>`（agent-browser が要る） |
 | Release plan | `dist plan`（cargo-dist をローカルに入れて実行） |
 
+ブラウザの検査（表の Browser の行）は、agent-browser 0.45.1 で通ることを確認している。
+
 ## Conventions specific to this project
 
 - `docs/spec/` の仕様が契約の正典（本体の入口は `kemi.md` の索引）。振る舞いを変えるときは該当節 ID（例 `R-SUBMIT`）を
