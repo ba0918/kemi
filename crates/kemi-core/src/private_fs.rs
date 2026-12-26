@@ -69,22 +69,22 @@ pub(crate) fn write_via_temporary(
         let _ = std::fs::remove_file(temporary);
     }
     written?;
-    sync_parent(path)
+    sync_parent(path);
+    Ok(())
 }
 
 /// `path` を置いたディレクトリを書き出す。Windows ではディレクトリを開いて書き出せないので何もしない。
-fn sync_parent(path: &Path) -> std::io::Result<()> {
+/// Why not 失敗を返さない: 名前の変更は済んでおり、ディレクトリの書き出しを断るファイルシステムで
+/// 保存のたびに失敗を返すと、書けている保存まで失敗として扱われる。
+fn sync_parent(path: &Path) {
     #[cfg(unix)]
     {
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        std::fs::File::open(parent)?.sync_all()
+        let _ = std::fs::File::open(parent).and_then(|dir| dir.sync_all());
     }
     #[cfg(not(unix))]
-    {
-        let _ = path;
-        Ok(())
-    }
+    let _ = path;
 }
