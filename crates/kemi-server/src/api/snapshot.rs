@@ -55,55 +55,60 @@ pub(super) async fn take_snapshot(
     Path(_token): Path<String>,
     Json(request): Json<SnapshotRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let live = live(&state)?;
+    live(&state)?;
     let kind = SnapshotKind::parse(&request.kind)
         .ok_or_else(|| ApiError::unprocessable("kind must be start, handed or manual"))?;
     if request.html.len() > SNAPSHOT_LIMIT {
         return Err(ApiError::too_large("the snapshot is larger than 2 MB"));
     }
     // コメントの画像の書き込みと同じロックで、`<id>.files/` の規則を 1 つずつ掛ける。
-    // ロックは persist → session → snapshots の順。
-    let _persist = state.persist.lock().expect("persist poisoned");
-    let number = {
-        let mut snapshots = live.snapshots.lock().expect("snapshots poisoned");
-        snapshots.last_number += 1;
-        snapshots.last_number
-    };
-    let record = PageSnapshot {
-        number,
-        kind,
-        page: request.page,
-        width: request.width,
-        html: request.html,
-        description: request.description,
-    };
-    let (unsaved, removed) = match &state.session_sink {
-        Some(sink) => {
-            let write = sink.save_snapshot(&record, &comment_ids(&state));
-            let unsaved = match write.written {
-                FileWritten::Saved(_) => false,
-                FileWritten::NoRoom => true,
-                // 書き込みの失敗も、保存していないことは同じなので同じ印を付ける。
-                FileWritten::Failed(error) => {
-                    state.notices.notify(Notice::SnapshotNotSaved(error));
-                    true
-                }
-            };
-            (unsaved, write.removed_snapshots)
-        }
-        None => (false, Vec::new()),
-    };
-    let snapshot = Snapshot { record, unsaved };
-    let value = summary(&snapshot);
-    live.snapshots
-        .lock()
-        .expect("snapshots poisoned")
-        .taken
-        .push(snapshot);
-    // 一覧の読み直しを促すのは、新しいものを一覧に入れてから。先に知らせると、読み直した
-    // 一覧に新しいものが無いことがある。
-    forget_removed(&state, live, &removed);
-    Ok(Json(value))
+    // ロックは persist → session → snapshots の順。門を待つ間と書き込みはワーカーの外で行う。
+    crate::session::blocking(move || {
+        let live = live(&state)?;
+        let _persist = state.persist.lock().expect("persist poisoned");
+        let number = {
+            let mut snapshots = live.snapshots.lock().expect("snapshots poisoned");
+            snapshots.last_number += 1;
+            snapshots.last_number
+        };
+        let record = PageSnapshot {
+            number,
+            kind,
+            page: request.page,
+            width: request.width,
+            html: request.html,
+            description: request.description,
+        };
+        let (unsaved, removed) = match &state.session_sink {
+            Some(sink) => {
+                let write = sink.save_snapshot(&record, &comment_ids(&state));
+                let unsaved = match write.written {
+                    FileWritten::Saved(_) => false,
+                    FileWritten::NoRoom => true,
+                    // 書き込みの失敗も、保存していないことは同じなので同じ印を付ける。
+                    FileWritten::Failed(error) => {
+                        state.notices.notify(Notice::SnapshotNotSaved(error));
+                        true
+                    }
+                };
+                (unsaved, write.removed_snapshots)
+            }
+            None => (false, Vec::new()),
+        };
+        let snapshot = Snapshot { record, unsaved };
+        let value = summary(&snapshot);
+        live.snapshots
+            .lock()
+            .expect("snapshots poisoned")
+            .taken
+            .push(snapshot);
+        // 一覧の読み直しを促すのは、新しいものを一覧に入れてから。先に知らせると、読み直した
+        // 一覧に新しいものが無いことがある。
+        forget_removed(&state, live, &removed);
+        Ok(Json(value))
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 /// 今あるコメントの id。その画像は 20 MB の規則で消さない（R-PAGE-SESSION）。
