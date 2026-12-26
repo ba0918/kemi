@@ -413,8 +413,12 @@ if (runs('--navigation')) try {
   assert.ok(await evaluate('originalTop>0'));
   // 版 1 の基点（D1）とコードの表示の版が同じ。
   assert.equal(await evaluate(`${reading(1)} && ${noMismatch}`),true);
-  await browser('find','role','button','click','--name','Code a.txt (new)','--exact');
+  // ブロックの参照をキーボードで押すと、押した参照は隠れた本文の中に残るので、フォーカスは Back to explanation へ移る。
+  await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Code a.txt (new)').focus();true`);
+  await browser('press','Enter');
   await wait(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Code' && e.getAttribute('aria-pressed')==='true')`);
+  await wait(`document.activeElement?.getAttribute('aria-label')==='Back to explanation'`,3000).catch(()=>{});
+  assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Back to explanation'},'focus moves from the block reference to Back to explanation');
   // 説明へのコメントはファイルに属さない（第三の対象）ので、コードの見方のファイルの札にも行の札にも出ない。
   await wait(`document.querySelector('#file-header')?.textContent.includes('a.txt') && Array.from(document.querySelectorAll('[data-kemi-row]')).some(e=>e.textContent.includes('new'))`);
   assert.deepEqual(await evaluate(`['#floating-threads','#diff-area'].filter(s=>document.querySelector(s).textContent.includes('Question remains'))`),[],'a comment on the explanation is not shown on the file in Code');
@@ -564,8 +568,11 @@ if (runs('--live-navigation')) {
     await browser('find','role','button','click','--name','Open explanation revision 1');
     await wait(`document.querySelector('[aria-label="Explanation"][role="region"]').checkVisibility()`);
     assert.equal(await evaluate(`document.querySelector('[aria-label="Review view"]').querySelectorAll('[aria-pressed="true"]').length`),1);
-    await browser('find','role','button','click','--name','Page /other?one=1','--exact');
+    await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Page /other?one=1').focus();true`);
+    await browser('press','Enter');
     await wait(`document.querySelector('#live-stage').checkVisibility()`);
+    await wait(`document.activeElement?.getAttribute('aria-label')==='Back to explanation'`,3000).catch(()=>{});
+    assert.deepEqual(await evaluate(`({body:document.activeElement===document.body,label:document.activeElement?.getAttribute('aria-label') ?? null})`),{body:false,label:'Back to explanation'},'focus moves from the Page reference to Back to explanation');
     await browser('find','role','button','click','--name','Back to explanation');
     await browser('set','viewport','390','900');
     await browser('find','role','button','click','--name','Page /other?one=1','--exact');

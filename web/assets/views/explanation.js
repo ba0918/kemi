@@ -360,7 +360,7 @@ export function explanationReferences(references, navigate = true) {
     if (navigate) {
       const link = button("btn explanation-reference");
       link.textContent = label;
-      link.addEventListener("click", () => actions.followExplanationReference(reference));
+      link.addEventListener("click", () => actions.followExplanationReference(reference, link));
       host.append(link);
     } else {
       host.append(textEl("span", "explanation-reference", label));

@@ -340,7 +340,7 @@ async function commentOnExplanation(block, body, revision, selection = null) {
 /** @typedef {{pressed: HTMLElement, list: HTMLElement | undefined, index: number, label: string | null}} PressedPlace */
 
 /**
- * 押した `Open in Code` の場所。会話パネルの一覧とスレッドは移る途中で描き直されるので、そこでは何番目のボタンかも覚える。
+ * 押した参照のボタン（`Open in Code` かブロックの参照）の場所。会話パネルの一覧とスレッドは移る途中で描き直されるので、そこでは何番目のボタンかも覚える。
  * @param {HTMLElement | undefined} pressed
  * @returns {PressedPlace | null}
  */
@@ -387,7 +387,7 @@ function focusAfterMove(place) {
  * 読んでいる説明が無くても（会話パネルの返信から）移れる。`Back to explanation` は EXPLANATION の見方から
  * 移ったときだけ出す。
  * @param {any} reference
- * @param {HTMLElement} [pressed] 押した `Open in Code`。移った後の画面に無ければ、フォーカスを移す
+ * @param {HTMLElement} [pressed] 押した参照（`Open in Code` かブロックの参照）。移った後の画面に無ければ、フォーカスを移す
  */
 export async function followExplanationReference(reference, pressed) {
   const place = pressedPlace(pressed);
@@ -404,7 +404,7 @@ export async function followExplanationReference(reference, pressed) {
   if (fromExplanation) {
     state.explanation.scrollTop = dom.explanationDocument.scrollTop;
   }
-  // Code の見方へ移り始めたら、押したボタンは隠れうる。理由を出して止まっても、移り切ったときと同じくフォーカスを決める。
+  // Code・Page の見方へ移り始めたら、押したボタンは隠れうる。理由を出して止まっても、移り切ったときと同じくフォーカスを決める。
   let leftView = false;
   try {
     if (fromExplanation) {
@@ -418,6 +418,7 @@ export async function followExplanationReference(reference, pressed) {
       if (fromExplanation) {
         state.explanation.returnTo = true;
       }
+      leftView = true;
       actions.liveView("page", reference.url);
       state.view = "page";
       showView();
