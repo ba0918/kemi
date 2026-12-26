@@ -200,7 +200,12 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
         })
         .collect();
     let removed = sessions_to_remove(entries, keep_count, keep_bytes, |id| {
-        read_updated(&session_path(dir, id)).unwrap_or(0)
+        let path = session_path(dir, id);
+        // 読めない版のセッションなどで最終更新を読めないときは、ファイルの更新時刻で並べる。
+        // 0 にすると、最も古いものとして真っ先に消える。
+        read_updated(&path)
+            .or_else(|| modified_millis(&path))
+            .unwrap_or(0)
     });
     remove_sessions(dir, &removed);
 }
@@ -284,6 +289,17 @@ fn prune_orphan_locks<'a>(
 
 fn read_updated(path: &Path) -> Option<u128> {
     Some(read_meta(path).ok()?.summary().0.updated)
+}
+
+/// ファイルの更新時刻（UNIX 時刻のミリ秒。記録した最終更新と同じ単位）。
+fn modified_millis(path: &Path) -> Option<u128> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(
+        modified
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?
+            .as_millis(),
+    )
 }
 
 #[cfg(test)]

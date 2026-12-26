@@ -589,3 +589,74 @@ fn a_session_whose_lock_was_taken_after_it_was_chosen_for_removal_is_kept() {
     assert!(files_dir(&scratch, id).exists());
     drop(resumed);
 }
+
+/// 読めない版の `<id>.session` を置き、更新時刻を `modified` にする。
+fn place_unreadable_session(scratch: &Scratch, id: &str, modified: SystemTime) {
+    let path = session_path(&scratch.dir(), id);
+    write_atomic(&scratch.dir(), &path, &encoding::encode_session(1, b"{}")).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+}
+
+#[test]
+fn a_session_that_cannot_be_read_is_ordered_by_its_file_time_in_the_cleanup() {
+    // 読めない版（新しい kemi が書いたものなど）のセッションは、最終更新を読めなくても
+    // 最も古いものとして扱わない。ファイルの更新時刻で並べる。
+    let now = SystemTime::now();
+    let hours_ago = |hours: u64| now - Duration::from_secs(hours * 3600);
+    let millis = |time: SystemTime| {
+        time.duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    };
+    for (unreadable_hours, removed) in [
+        (2, "01HF7YAT00AAAAAAAAAAAAAAAA"),
+        (4, "01HF7YAT00DDDDDDDDDDDDDDDD"),
+    ] {
+        let scratch = Scratch::new("session");
+        let store = SessionStore::new(scratch.dir());
+        for (id, hours) in [
+            ("01HF7YAT00AAAAAAAAAAAAAAAA", 3),
+            ("01HF7YAT00BBBBBBBBBBBBBBBB", 1),
+        ] {
+            let updated = millis(hours_ago(hours));
+            let mut open = store.create(info(id, updated)).unwrap();
+            open.save_state_at(state_with_comment(), updated).unwrap();
+            drop(open);
+        }
+        place_unreadable_session(
+            &scratch,
+            "01HF7YAT00DDDDDDDDDDDDDDDD",
+            hours_ago(unreadable_hours),
+        );
+
+        cleanup(&scratch.dir(), &scratch.dir(), 2, u64::MAX);
+
+        let remaining: BTreeSet<String> = [
+            "01HF7YAT00AAAAAAAAAAAAAAAA",
+            "01HF7YAT00BBBBBBBBBBBBBBBB",
+            "01HF7YAT00DDDDDDDDDDDDDDDD",
+        ]
+        .into_iter()
+        .filter(|id| session_path(&scratch.dir(), id).exists())
+        .map(str::to_string)
+        .collect();
+        let expected: BTreeSet<String> = [
+            "01HF7YAT00AAAAAAAAAAAAAAAA",
+            "01HF7YAT00BBBBBBBBBBBBBBBB",
+            "01HF7YAT00DDDDDDDDDDDDDDDD",
+        ]
+        .into_iter()
+        .filter(|id| *id != removed)
+        .map(str::to_string)
+        .collect();
+        assert_eq!(
+            remaining, expected,
+            "unreadable {unreadable_hours} hours ago"
+        );
+    }
+}
