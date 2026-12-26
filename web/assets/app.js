@@ -120,6 +120,10 @@ function handleKey(event) {
     return;
   }
   if (event.key === "Escape") {
+    // 図の別表示（モーダルの dialog）が一番上にある間は、Esc は dialog が自分で閉じる。下にあるものは閉じない。
+    if (document.querySelector("dialog:modal")) {
+      return;
+    }
     if (!dom.modal.hidden) {
       closeModal();
       return;

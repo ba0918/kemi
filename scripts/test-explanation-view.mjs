@@ -1042,6 +1042,25 @@ if (runs('--code-panel')) {
     await browser('find','role','button','click','--name','‹ Prev');
     assert.equal((await evaluate(panelState)).pos,'2 / 3');
     console.log('PASS: Prev and Next move through the referenced messages in event order, including inside a loop, and are unavailable at the ends');
+    // 面を開いたまま図を別表示にすると、Esc は一番上の別表示だけを閉じ、下の面は残す。
+    // 別表示の中でフォーカスしていた要素が、拡大率の変化での図の描き直しで消え、フォーカスが body に落ちたときも同じ。
+    const scrolled=await evaluate(`${scroller}.scrollTop`);
+    for (const focusOnBody of [false,true]) {
+      await evaluate(`${block('flow')}.querySelector('button[aria-label="Open diagram separately"]').click();true`);
+      await wait(`!!document.querySelector('dialog[open]')`);
+      if (focusOnBody) {
+        await evaluate(`document.querySelector('dialog [data-element-id]').focus();document.body.style.zoom='1.1';true`);
+        await wait(`document.activeElement===document.body`);
+      }
+      await browser('press','Escape');
+      await wait(`!document.querySelector('dialog')`);
+      await frames();
+      assert.equal(await evaluate(panelShown),true,`Esc closes only the separate view and keeps the code panel (focus on body: ${focusOnBody})`);
+      if (focusOnBody) {
+        await evaluate(`document.body.style.zoom='';true`);await frames();
+      }
+    }
+    await evaluate(`${scroller}.scrollTop=${scrolled};true`);await frames();
     // Esc で閉じると、要素の高さはそのままで、会話パネルは開く前の畳んだ状態に戻る。
     await browser('press','Escape');
     await wait(`!${panelShown}`);
