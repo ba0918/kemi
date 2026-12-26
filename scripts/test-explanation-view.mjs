@@ -122,6 +122,19 @@ if (runs('--parts-only')) try {
   assert.deepEqual(await evaluate(`window.renderRequests`), [lateA], 'reopening asks again only for the body that could not be drawn');
   console.log('PASS: reopening draws the failed A as Markdown and asks again for nothing already drawn');
   await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Sequence operations')`);
+  // 描けなかった図の理由と元の JSON は、写せるようにドラッグで選べる。本文に zoom 1.5 を掛けると会話の一覧は書く欄の上に
+  // 1 行ほどしか見えず、元の JSON が書く欄の下に隠れるので、zoom を掛ける前に選ぶ。図は描き終わるまで描き直して上の高さが
+  // 変わり、描けなかった図の pre も作り直すので、位置が落ち着いてから最初のキーの 1 行を測り、測った点が pre に当たることを
+  // 確かめてからドラッグする。
+  const original = `Array.from(document.querySelectorAll('pre')).find(e=>{try{return JSON.parse(e.textContent).title==='Label collision'}catch{return false}})`;
+  await wait(`${original} !== undefined`);
+  const span = await evaluate(`(async()=>{const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const measure=()=>{const pre=${original};pre.scrollIntoView({block:'start'});const node=pre.firstChild,text=node.textContent,start=text.indexOf('"'),end=text.indexOf(':',start)+1,r=document.createRange();r.setStart(node,start);r.setEnd(node,end);const b=Array.from(r.getClientRects()).filter(b=>b.width>0);return {pre,text:text.slice(start,end),lines:b.length,x:Math.round(b[0].left+1),y:Math.round(b[0].top+b[0].height/2),end:Math.round(b[0].right-1)}};let last=measure();for(let i=0;i<50;i++){await frame();await new Promise(r=>setTimeout(r,100));const now=measure();if(now.pre===last.pre&&now.x===last.x&&now.y===last.y&&now.end===last.end){window.dragTarget=now.pre;const {pre,...place}=now;return place}last=now}throw new Error('the original JSON of the failed diagram did not settle')})()`);
+  assert.equal(span.lines, 1, `the dragged key sits on one line (${JSON.stringify(span)})`);
+  assert.equal(await evaluate(`[[${span.x},${span.y}],[${span.end},${span.y}]].every(([x,y])=>document.elementFromPoint(x,y)===window.dragTarget)`), true, `both ends of the drag are on the original JSON (${JSON.stringify(span)})`);
+  await browser('mouse', 'move', String(span.x), String(span.y)); await browser('mouse', 'down'); await browser('mouse', 'move', String(span.end), String(span.y)); await browser('mouse', 'up');
+  assert.equal(await evaluate(`window.dragTarget===${original}`), true, 'the original JSON was not drawn again during the drag');
+  assert.equal(await evaluate(`getSelection().toString()`), span.text, `dragging across the first key of the original JSON of a failed diagram selects that key (${JSON.stringify(span)})`);
+  await evaluate(`getSelection().removeAllRanges();true`);
    await evaluate(`document.body.style.zoom='1.5';true`);
   console.log('PASS: the sequence diagram is drawn');
   await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Grid example')`);
@@ -141,15 +154,9 @@ if (runs('--parts-only')) try {
   }
   assert.ok(selfLabels.labels[1].x + selfLabels.labels[1].width <= selfLabels.frameRight, `a self call label in a loop stays inside the frame (${JSON.stringify(selfLabels)})`);
   console.log(`PASS: self call labels get the room of a message and stay right of their lifeline (${JSON.stringify(selfLabels)})`);
-  // 描けなかった図の理由と元の JSON は、写せるようにドラッグで選べる。
-  const original = `Array.from(document.querySelectorAll('pre')).find(e=>{try{return JSON.parse(e.textContent).title==='Label collision'}catch{return false}})`;
-  const span = await evaluate(`(()=>{const pre=${original};pre.scrollIntoView({block:'start'});const r=document.createRange();r.setStart(pre.firstChild,0);r.setEnd(pre.firstChild,12);const b=r.getClientRects()[0];return {x:Math.round(b.left+1),y:Math.round(b.top+b.height/2),end:Math.round(b.right-1)}})()`);
-  await browser('mouse', 'move', String(span.x), String(span.y)); await browser('mouse', 'down'); await browser('mouse', 'move', String(span.end), String(span.y)); await browser('mouse', 'up');
-  assert.ok((await evaluate(`getSelection().toString()`)).length > 0, 'the original JSON of a failed diagram can be selected by dragging');
   const failedFrame = await evaluate(`(()=>{const pre=${original},surface=pre.closest('.part-diagram-surface'),reason=surface.querySelector('.part-failure');return {height:parseFloat(getComputedStyle(surface).height),limit:parseFloat(getComputedStyle(document.documentElement).fontSize)*22.5,scrolls:surface.scrollHeight>surface.clientHeight,inset:reason.getBoundingClientRect().left-surface.getBoundingClientRect().left}})()`);
   assert.ok(failedFrame.height <= failedFrame.limit + 1 && failedFrame.scrolls, `a failed diagram keeps the height of a diagram and scrolls its original JSON (${JSON.stringify(failedFrame)})`);
   assert.ok(failedFrame.inset >= 8, `the reason sits inside the frame, away from its border (${failedFrame.inset})`);
-  await evaluate(`getSelection().removeAllRanges();true`);
   for(const title of ['Alt and loop','Decision and return','Allowed contact and crossing','Long end label','Tall font start']) assert.equal(await evaluate(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')===${JSON.stringify(title)})`),true);
   await evaluate(`Array.from(document.querySelectorAll('[role="group"]')).find(e=>e.getAttribute('aria-label')==='Sequence operations diagram controls').focus();true`);
   const transform = () => evaluate(`Array.from(document.querySelectorAll('svg[role="img"]')).find(e=>e.getAttribute('aria-label')==='Sequence operations').style.transform`);
