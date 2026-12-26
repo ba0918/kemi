@@ -388,19 +388,15 @@ export function readerState(states, key, sign) {
 }
 
 /**
- * 鍵の状態を残す。null なら忘れる。
+ * 鍵の状態を残す。
  * @param {ReaderStates} states
  * @param {string} key
  * @param {string} id 書き込みの id
  * @param {() => string} sign
- * @param {ReaderValue | null} value
+ * @param {ReaderValue} value
  */
 export function keepReaderState(states, key, id, sign, value) {
-  if (value === null) {
-    states.delete(key);
-  } else {
-    states.set(key, { id, sign: sign(), value });
-  }
+  states.set(key, { id, sign: sign(), value });
 }
 
 /**

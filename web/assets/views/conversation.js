@@ -43,6 +43,12 @@ import {
   threadChip,
 } from "../conversation-model.js";
 
+/**
+ * 会話パネルを描き直しても残す読み手の状態。ページを開いている間だけ持ち、消えた書き込みの分は描くたびに捨てる。
+ * @type {import("../conversation-model.js").ReaderStates}
+ */
+const readerStates = new Map();
+
 /** 開いたスレッドに見せる、対象の行の前後の行数。 */
 const CONTEXT_LINES = 2;
 
@@ -63,7 +69,7 @@ export function renderConversation(options = {}) {
   if (!shown) {
     return;
   }
-  pruneReaderStates(state.readerStates, postIds());
+  pruneReaderStates(readerStates, postIds());
   const comment = openThreadComment();
   dom.cvList.hidden = comment !== null;
   dom.cvThread.hidden = comment === null;
@@ -102,8 +108,8 @@ function postIds() {
  */
 function keeper(id, key) {
   return {
-    read: (sign) => readerState(state.readerStates, key, sign),
-    write: (sign, value) => keepReaderState(state.readerStates, key, id, sign, value),
+    read: (sign) => readerState(readerStates, key, sign),
+    write: (sign, value) => keepReaderState(readerStates, key, id, sign, value),
   };
 }
 

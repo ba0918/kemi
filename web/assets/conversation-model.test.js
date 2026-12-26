@@ -424,14 +424,6 @@ test("reading a key with no kept state does not compute the content's sign", () 
   );
 });
 
-test("keeping null forgets the reader state of the key", () => {
-  /** @type {import("./conversation-model.js").ReaderStates} */
-  const states = new Map();
-  keepReaderState(states, "m1|0", "m1", () => "part", { kind: "excerpt" });
-  keepReaderState(states, "m1|0", "m1", () => "part", null);
-  assert.equal(states.size, 0);
-});
-
 test("pruning drops the reader states of posts that are no longer in the conversation", () => {
   /** @type {import("./conversation-model.js").ReaderStates} */
   const states = new Map();

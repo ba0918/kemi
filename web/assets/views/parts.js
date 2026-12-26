@@ -7,7 +7,7 @@ import { excerptView } from "./excerpt.js";
 
 /**
  * 描き直しても残す読み手の状態の読み書き。`sign` はパーツの中身の印で、中身が変わったパーツには残した状態を戻さない。
- * @typedef {{read: (sign: () => string) => import('../conversation-model.js').ReaderValue | null, write: (sign: () => string, value: import('../conversation-model.js').ReaderValue | null) => void}} ReaderKeep
+ * @typedef {{read: (sign: () => string) => import('../conversation-model.js').ReaderValue | null, write: (sign: () => string, value: import('../conversation-model.js').ReaderValue) => void}} ReaderKeep
  */
 
 /**
