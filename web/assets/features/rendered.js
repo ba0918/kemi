@@ -28,6 +28,8 @@ import { renderRendered } from "../views/rendered.js";
  */
 export async function applyRenderedView(entry) {
   state.renderFailure = null;
+  // 前のファイルの取得中に選び直されたとき、その古い応答は捨てられるので、取得中の印はここで下ろす。
+  state.renderLoading = false;
   const info = state.renderInfo;
   // 畳まれたノイズは開くまで描画表示も出さない。バイナリ（画像）は畳みの知らせを持たず
   // 開く操作も無いので、常に描画表示にする。

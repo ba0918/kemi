@@ -298,6 +298,22 @@ try {
   assert.deepEqual(await blocks(), served);
   assert.equal(await evaluate(`document.querySelectorAll('#rendered-doc table > :not(thead, tbody), #rendered-doc tbody > :not(tr), #rendered-doc thead > :not(tr)').length`), 0);
   console.log('PASS 表の途中で消えた段落が表の中に入らず、ブロックの並びが一致する');
+
+  // (13) 描画表示の取得中に別のファイルへ移っても、移った先に Rendering… が残らない。
+  // api/render の応答を止めたまま描画表示のファイルを読み込み直させ、描画しないファイルへ移ってから応答を返す。
+  await evaluate(`window.heldRenders = []; window.realFetch ??= window.fetch; window.fetch = (input, init) => String(input).includes('api/render/')
+    ? new Promise((done, fail) => window.heldRenders.push(() => window.realFetch(input, init).then(done, fail)))
+    : window.realFetch(input, init); true`);
+  await appendFile(join(fixture, 'docs', 'table.md'), '\nAppended while rendering.\n');
+  await waitFor(`!document.querySelector('#update-badge').hidden`);
+  await browser('click', '#update-badge');
+  await waitFor(`window.heldRenders.length > 0 && /Rendering/.test(document.querySelector('#notice').textContent)`);
+  await evaluate(`Array.from(document.querySelectorAll('#tree button')).find(b => b.textContent.includes('big.md')).click(); true`);
+  await waitFor(`${at('docs/big.md')} && document.querySelectorAll('[data-kemi-row]').length > 0`);
+  await evaluate(`window.fetch = window.realFetch; window.heldRenders.splice(0).forEach(release => release()); true`);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(await evaluate(notLoading), true, 'after the late render response, the shown file is not left as Rendering…');
+  console.log('PASS 描画表示の取得中に別のファイルへ移っても、移った先に Rendering… が残らない');
 } finally {
   paused = await stopKemi(kemi, 'SIGTERM');
 }
