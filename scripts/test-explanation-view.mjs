@@ -139,8 +139,17 @@ if (runs('--parts-only')) try {
   await evaluate(`getSelection().removeAllRanges();true`);
    await evaluate(`document.body.style.zoom='1.5';true`);
   console.log('PASS: the sequence diagram is drawn');
-  await wait(`Array.from(document.querySelectorAll('svg[role="img"]')).some(e=>e.getAttribute('aria-label')==='Grid example')`);
-  assert.equal(await evaluate(`(()=>{const svg=Array.from(document.querySelectorAll('svg[role="img"]')).find(e=>e.getAttribute('aria-label')==='Grid example');const label=Array.from(svg.querySelectorAll('text')).find(e=>e.textContent==='next').getBBox();const y=Number(svg.querySelector('line').getAttribute('y1'));return label.y>y||label.y+label.height<y})()`), true, 'a left-to-right grid edge label stays off its line');
+  await wait(`Array.from(document.querySelectorAll('svg.diagram')).some(e=>e.getAttribute('aria-label')==='Grid example')`);
+  assert.equal(await evaluate(`(()=>{const svg=Array.from(document.querySelectorAll('svg.diagram')).find(e=>e.getAttribute('aria-label')==='Grid example');const label=Array.from(svg.querySelectorAll('text')).find(e=>e.textContent==='next').getBBox();const y=Number(svg.querySelector('line').getAttribute('y1'));return label.y>y||label.y+label.height<y})()`), true, 'a left-to-right grid edge label stays off its line');
+  // 参照の無い grid 図でも、ラベルを開閉するボタンを含むなら、図は絵（img）ではなく名前付きのまとまりとして読まれ、
+  // ボタンは支援技術に届く（img の子は読み上げの対象にならない）。
+  const accessibility = await browser('snapshot');
+  const treeLines = String(typeof accessibility === 'string' ? accessibility : accessibility.snapshot).split('\n');
+  const gridLine = treeLines.findIndex(line => /- (group|image|img) "Grid example"/.test(line));
+  const gridDepth = treeLines[gridLine]?.search(/\S/) ?? -1;
+  const gridChildren = [];
+  for (const line of treeLines.slice(gridLine + 1)) { if (line.search(/\S/) <= gridDepth) break; gridChildren.push(line.trim()); }
+  assert.deepEqual({ role: treeLines[gridLine]?.trim().match(/^- (\S+)/)?.[1], button: gridChildren.some(line => line.startsWith(`- button "${'長いラベル'.repeat(30)}"`)) }, { role: 'group', button: true }, 'the grid with a label button is a named group that exposes the button');
   // 省略した長いラベルは、開いても閉じても、ポインタを乗せれば全文が出る（title）。
   const longGridLabel = '長いラベル'.repeat(30);
   const gridLabelTip = `Array.from(document.querySelectorAll('.part-grid [role="button"]')).filter(e=>e.getAttribute('aria-label')===${JSON.stringify(longGridLabel)}).map(e=>e.getAttribute('aria-expanded')+':'+(e.querySelector(':scope > title')?.textContent===${JSON.stringify(longGridLabel)}))`;

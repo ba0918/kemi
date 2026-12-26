@@ -106,6 +106,8 @@ export function gridView(part, options = {}) {
           const tip = svgElement('title', {}, node.label);
           group.prepend(tip);
           group.setAttribute('tabindex', '0'); group.setAttribute('role', 'button'); group.setAttribute('aria-label', node.label); group.setAttribute('aria-expanded', 'false');
+          // img の子は支援技術に届かない。押せる node を持つ図は、参照を持つときと同じく名前付きのまとまりにする。
+          svg.setAttribute('role', 'group');
           let showing = false;
           const toggle = () => {
             showing = !showing; group.setAttribute('aria-expanded', String(showing)); const grown = showing ? Math.max(44, whole.length * 15 + 20) : height;
