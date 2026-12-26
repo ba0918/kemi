@@ -435,8 +435,13 @@ if (runs('--navigation')) try {
   await evaluate(failRendering([lateA]));
   await update([{...sections[0],blocks:[sections[0].blocks[0],{id:'late',part:{type:'text',body:lateA},references:[]},...sections[0].blocks.slice(1)]},sections[1]]);
   await wait(`Array.from(document.querySelectorAll('button')).some(e=>e.textContent.includes('Open explanation revision 3'))`);
+  // コメントの入力欄を開いたまま別の版を開くと、入力欄は閉じる（本文と一緒に消えて、開いたままの扱いで残らない）。
+  await selectText(`document.querySelector('[data-explanation-block="first"] .part-markdown strong').firstChild`, 0, 1);
+  await browser('press','c');
+  await browser('find','label','Comment on Renamed heading','fill','Draft while the revision changes');
   await browser('find','role','button','click','--name','Open explanation revision 3');
   await wait(`${failedPart(lateA)} !== undefined`);
+  assert.equal(await evaluate(`(await import(new URL('assets/features/explanation.js',location.href))).closeExplanationEditor()`),false,'opening another revision closes the comment input');
   assert.equal(await evaluate(`document.body.textContent.includes('Question remains') && document.body.textContent.includes('literal B') && Array.from(document.querySelectorAll('strong')).some(e=>e.textContent==='C survives')`),true);
   // AだけがCodeをD2へ取り込む。別tab BはD1の一覧を持ち続ける。
   await browser('tab','new',running.url);

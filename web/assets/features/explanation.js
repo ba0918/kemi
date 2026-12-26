@@ -263,6 +263,8 @@ export async function openLatestExplanation() {
     await api.holdExplanation(state.explanation.screen, version.revision);
     const previous = state.explanation.reading;
     closeSelection();
+    // 入力欄は本文の中にあり、描き直すと消える。下書きは入力のたびに覚えているので、先に閉じる。
+    closeExplanationEditor();
     state.explanation.reading = version;
     state.explanation.notification = null;
     state.explanation.returnTo = false;
@@ -487,6 +489,7 @@ export async function showExplanationComment(comment) {
     const version = await api.getExplanation(revision);
     const previous = state.explanation.reading;
     closeSelection();
+    closeExplanationEditor();
     state.explanation.reading = version;
     renderExplanationDocument();
     state.view = "explanation";
