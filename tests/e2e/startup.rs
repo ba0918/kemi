@@ -262,7 +262,7 @@ async fn exit_code_approved_is_0_and_stdout_json() {
 }
 
 #[tokio::test]
-async fn runtime_io_error_stops_with_exit_2_without_json_or_a_result_file() {
+async fn runtime_git_error_stops_with_exit_2_without_json_or_a_result_file() {
     let dir = TempDir::new();
     let state = TempDir::new();
     git_repo(&dir);
@@ -282,7 +282,9 @@ async fn runtime_io_error_stops_with_exit_2_without_json_or_a_result_file() {
         .unwrap()
         .to_string();
 
-    std::fs::remove_file(dir.path.join("a.txt")).unwrap();
+    // 旧側は git から読むので、リポジトリが読めなくなると git の失敗になる。消えたファイルは
+    // 実行時のエラーにならない（一覧に無いファイルと同じ 404）ので、ここでは使わない。
+    std::fs::rename(dir.path.join(".git"), dir.path.join("moved-git")).unwrap();
 
     let response = kemi.get(&format!("api/file/{file_id}")).await;
     assert_eq!(response.status(), 500);

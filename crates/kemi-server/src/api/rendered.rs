@@ -14,12 +14,12 @@ use kemi_core::domain::content;
 use kemi_core::domain::live::url_path;
 use kemi_core::domain::review::{FileEntry, Side, Status};
 use kemi_core::render::{self, IMAGE_MAX_BYTES, ImageRef, ReviewPaths, Target};
-use kemi_core::source::{ReviewSource, SourceError};
+use kemi_core::source::ReviewSource;
 use serde_json::{Value, json};
 
 use super::{
-    ApiError, ExpandQuery, file_not_found, find_file, parse_side, runtime_error, side_lines,
-    source_content,
+    ApiError, ExpandQuery, content_unavailable, file_not_found, find_file, parse_side,
+    runtime_error, side_lines, source_content,
 };
 use crate::AppState;
 use crate::highlight::Highlighter;
@@ -113,8 +113,8 @@ pub(super) async fn repository_image(
     .map_err(|error| runtime_error(&state, error))?
     {
         Ok(bytes) => bytes.ok_or_else(file_not_found)?,
-        // 内容の計画が差し替わる途中の食い違い（source_content と同じ）。
-        Err(SourceError::UnknownFileId(_)) => return Err(file_not_found()),
+        // 内容の計画が差し替わる途中の食い違いと、消えたファイル（source_content と同じ）。
+        Err(error) if content_unavailable(&error) => return Err(file_not_found()),
         Err(error) => return Err(runtime_error(&state, error)),
     };
     image_response(bytes, &path)

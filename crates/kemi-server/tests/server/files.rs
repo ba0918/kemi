@@ -626,3 +626,98 @@ async fn conversation_code_fences_use_language_and_theme_with_a_plain_fallback()
     assert!(light.contains("&lt;safe&gt;"));
     assert!(light.contains("<code class=\"language-unknown-language\">&lt;literal&gt;</code>"));
 }
+
+// ---- 一覧に並べた後に消えたファイル（R-SUBMIT の終了コードの例外） ----
+
+/// 変更した追跡ファイル a.txt と untracked の b.txt を並べた作業ツリーのレビュー。
+async fn worktree_review_with_a_listed_file() -> (TempRepo, TestServer, String) {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit("base");
+    repo.write("a.txt", "two\n");
+    repo.write("b.txt", "new\n");
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    let server = TestServer::start_source(source).await;
+    let review = server.get_json("api/review").await;
+    let id = file_in(&review, 0, "b.txt")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (repo, server, id)
+}
+
+#[tokio::test]
+async fn a_listed_file_that_no_longer_exists_is_not_found_and_the_review_keeps_running() {
+    let (repo, server, id) = worktree_review_with_a_listed_file().await;
+    std::fs::remove_file(repo.path.join("b.txt")).unwrap();
+
+    let response = server.get(&format!("api/file/{id}")).await;
+
+    assert_eq!(response.status(), 404);
+    assert_eq!(server.get("api/review").await.status(), 200);
+    assert!(!server.task.is_finished());
+    server.stop();
+}
+
+#[tokio::test]
+async fn a_comment_on_a_file_that_no_longer_exists_is_submitted_as_outdated() {
+    let (repo, server, id) = worktree_review_with_a_listed_file().await;
+    let added = server
+        .post(
+            "api/comment",
+            json!({
+                "op": "add", "file_id": id, "side": "new",
+                "start_line": 1, "end_line": 1, "body": "消える前のコメント"
+            }),
+        )
+        .await;
+    assert_eq!(added.status(), 200);
+    std::fs::remove_file(repo.path.join("b.txt")).unwrap();
+
+    let response = server
+        .post("api/submit", json!({ "verdict": "approved" }))
+        .await;
+
+    assert_eq!(response.status(), 200);
+    let comments = server.finish().await["comments"].clone();
+    assert_eq!(comments[0]["outdated"], true, "{comments}");
+}
+
+/// 一覧は出せるが、内容を読むと権限が無くて失敗する入力。
+struct UnreadableSource {
+    inner: FakeSource,
+}
+
+impl ReviewSource for UnreadableSource {
+    fn review(&self) -> Result<ReviewMeta, SourceError> {
+        self.inner.review()
+    }
+
+    fn content(&self, _file_id: &str) -> Result<FileContent, SourceError> {
+        Err(SourceError::Io {
+            path: PathBuf::from("a.txt"),
+            source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        })
+    }
+
+    fn content_side(&self, file_id: &str, side: Side) -> Result<Option<Vec<u8>>, SourceError> {
+        Ok(self.content(file_id)?.into_side(side))
+    }
+}
+
+#[tokio::test]
+async fn a_read_failure_other_than_a_vanished_file_still_ends_the_review() {
+    let server = TestServer::start_source(Arc::new(UnreadableSource {
+        inner: FakeSource::new(),
+    }))
+    .await;
+
+    let response = server.get("api/file/f1").await;
+
+    assert_eq!(response.status(), 500);
+    let outcome = tokio::time::timeout(WAIT_LIMIT, server.task)
+        .await
+        .expect("serve did not return")
+        .unwrap();
+    assert!(outcome.is_err());
+}

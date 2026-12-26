@@ -266,8 +266,9 @@ impl AllowedHosts {
 }
 
 /// 内容を読む。一覧にある id でも、再取得や裏での単位の作り直しで内容の計画が先に
-/// 差し替わると、内容の側はその id をもう知らないことがある。これは git や I/O の
-/// 失敗ではないので、レビューは終えず None を返す（一覧に無い id と同じ扱い）。
+/// 差し替わると、内容の側はその id をもう知らないことがある。一覧に並べた後にファイルが
+/// 消えていることもある。どちらも git や I/O の失敗ではないので、レビューは終えず None を
+/// 返す（一覧に無い id と同じ扱い。[`content_unavailable`]）。
 async fn source_content(
     state: &AppState,
     file_id: &str,
@@ -286,8 +287,18 @@ fn content_result(
 ) -> Result<Option<kemi_core::source::FileContent>, ApiError> {
     match result {
         Ok(content) => Ok(Some(content)),
-        Err(SourceError::UnknownFileId(_)) => Ok(None),
+        Err(error) if content_unavailable(&error) => Ok(None),
         Err(error) => Err(runtime_error(state, error)),
+    }
+}
+
+/// いまは内容を引けないだけで、レビューを終える失敗ではないもの。内容の側がもう知らない id と、
+/// 一覧に並べた後に消えたファイル。消えたもの以外の I/O の失敗（権限が無いなど）は含めない。
+fn content_unavailable(error: &SourceError) -> bool {
+    match error {
+        SourceError::UnknownFileId(_) => true,
+        SourceError::Io { source, .. } => source.kind() == std::io::ErrorKind::NotFound,
+        SourceError::Manifest(_) | SourceError::Focus(_) | SourceError::Git(_) => false,
     }
 }
 
