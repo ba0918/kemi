@@ -24,7 +24,7 @@ contain `excerpt`, `element_references`, and sequence message `id`s exactly as w
 saved lines are not part of context.
 Code entries have `unit`, `group_id`, `path`, `old_present`/`new_present` booleans, and nullable
 `old_lines`/`new_lines` totals. A null total does not prevent a line reference: kemi reads the
-pointed side on receipt to check the range. Pages are registered `{url}` values. Use this map
+entry on receipt to check the range (both sides for an excerpt or element reference). Pages are registered `{url}` values. Use this map
 for updated references; it describes the server's metadata, not file contents. It is refused with a reason
 while a required grouping is unavailable. In a commit range the other grouping starts building
 on first page open; if this prevents adding a missing explanation, ask the person to open the

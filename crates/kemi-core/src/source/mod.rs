@@ -98,7 +98,7 @@ pub trait ReviewSource: Send + Sync {
     /// 起動時に表示するグループ単位のメタデータ。
     fn review(&self) -> Result<ReviewMeta, SourceError>;
     fn content(&self, file_id: &str) -> Result<FileContent, SourceError>;
-    /// 1 ファイルの片側だけを読む（R-EXPLANATION-LINES の、指された側だけの読み取り）。
+    /// 1 ファイルの片側だけを読む（R-EXPLANATION-LINES の確認で、読む必要のある側だけを読む）。
     /// None はその側が無い。既定の実装を置かない: 包むソースが中のソースへ渡し忘れると、
     /// 両側を読む動きに黙って落ちるため。
     fn content_side(&self, file_id: &str, side: Side) -> Result<Option<Vec<u8>>, SourceError>;

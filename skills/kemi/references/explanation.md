@@ -100,9 +100,10 @@ Code references require every field shown in the example: `type`, `unit`, `group
 Use the exact path in that group's entry and an existing side (`"old"` or `"new"`). For a
 whole-file reference both line bounds are null. A line reference has two 1-based inclusive
 integers with start ≤ end. When the entry's total lines are unknown (the usual case for git
-inputs), kemi reads only the pointed side of the pointed entry on receipt and checks the
-range there; context keeps `old_lines`/`new_lines` null afterwards. A range that ends past
-that side's last line is refused with `line range is outside this display version`, a line
+inputs), kemi reads the pointed entry on receipt and checks the range there: only the pointed
+side for a block reference, both sides for an excerpt or element reference (it saves their
+lines, and refuses one whose other side cannot be read as lines); context keeps
+`old_lines`/`new_lines` null afterwards. A range that ends past the pointed side's last line is refused with `line range is outside this display version`, a line
 reference into a binary entry or an entry whose content kemi skipped with `line count is
 unknown for this display version`, a reference whose content fails to read with `referenced
 content cannot be read`, and a line reference into the opposite commit grouping before its
