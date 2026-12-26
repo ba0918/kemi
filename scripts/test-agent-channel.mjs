@@ -308,6 +308,18 @@ try {
   await waitFor(`${chipC1}?.querySelector('.unread-mark') === null`);
   await diffUnmoved();
   console.log('PASS 畳んだまま返信が届くとパネルは開かず札と帯に新着が出て、スレッドを開くと消える');
+  // (3b') 開いたスレッドの操作にフォーカスがあるときに返信が届いてスレッドを描き直しても、フォーカスは描き直した同じ操作に残る。
+  await evaluate(`Array.from(document.querySelectorAll('#cv-thread-head button')).find(b => b.textContent === 'Resolve').focus(); true`);
+  // 別のスレッドへの返信でも開いているスレッドを描き直す。描き直したことは、その知らせが出たことで分かる。
+  const kept = await agentCommand(fixture, state, ['reply', kemi.id], JSON.stringify({ writes: [{ type: 'reply', comment_id: 'c2', body: 'Focus stays.' }] }));
+  assert.equal(kept.code, 0, kept.stderr);
+  await waitFor(`${visible('#cv-other-new')} && document.querySelector('#cv-other-new').dataset.id === 'c2'`);
+  assert.equal(
+    await evaluate(`(() => { const a = document.activeElement; return a.isConnected && a.tagName === 'BUTTON' && a.textContent === 'Resolve' && document.querySelector('#cv-thread').contains(a); })()`),
+    true,
+    `focus stays on Resolve in the thread: ${await evaluate(`document.activeElement.outerHTML.slice(0, 120)`)}`,
+  );
+  console.log('PASS 開いたスレッドの操作にフォーカスがあるときに返信が届いても、フォーカスは描き直した同じ操作に残る');
   // (3c) 一覧の一番下を見ているときに発言が届くと、並びが新しいものまで進む。
   await browser('click', '#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
@@ -333,6 +345,17 @@ try {
   await browser('click', '#cv-newer');
   await waitFor(`${atBottom} && document.querySelector('#cv-newer').hidden`);
   console.log('PASS 一番下を見ているときだけ並びが新しいものについていき、上を見ているときは印が出て、差分は動かない');
+  // (3e) 一覧の項目にフォーカスがあるときに別のスレッドへ返信が届いて一覧を描き直しても、フォーカスは描き直した同じ項目に残る。
+  await evaluate(`document.querySelector('#cv-items .cv-card[data-id="c1"]').focus({ preventScroll: true }); true`);
+  const listed = await agentCommand(fixture, state, ['reply', kemi.id], JSON.stringify({ writes: [{ type: 'reply', comment_id: 'c2', body: 'Focus stays in the list.' }] }));
+  assert.equal(listed.code, 0, listed.stderr);
+  await waitFor(`document.querySelector('#cv-items .cv-card[data-id="c2"]')?.textContent.includes('Focus stays in the list.')`);
+  assert.equal(
+    await evaluate(`(() => { const a = document.activeElement; return a.isConnected && a.tagName === 'BUTTON' && a.textContent.includes('Renamed it.') && document.querySelector('#cv-items').contains(a); })()`),
+    true,
+    `focus stays on the c1 item in the list: ${await evaluate(`document.activeElement.outerHTML.slice(0, 120)`)}`,
+  );
+  console.log('PASS 一覧の項目にフォーカスがあるときに別のスレッドへ返信が届いても、フォーカスは描き直した同じ項目に残る');
 
   // (4) kemi reply の発言が会話パネルに出る。
   await waitFor(agentMessage('Both comments are addressed.'));

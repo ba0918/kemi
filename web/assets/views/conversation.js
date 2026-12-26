@@ -10,7 +10,7 @@ import { actions } from "../actions.js";
 import { contentView, partView } from './parts.js';
 import { explanationReferences } from './explanation.js';
 import { renderAgentState } from "./agent-state.js";
-import { button, dom, el, textEl } from "../dom.js";
+import { button, dom, el, focusKeyWithin, restoreFocusKey, textEl } from "../dom.js";
 import {
   commitGroups,
   conversationShown,
@@ -144,6 +144,7 @@ function renderList(options) {
   const context = { range: state.units.length > 0, commitGroups: commitGroups() };
   // 「This file」の並びは表示中のファイルで入れ替わる。ほかの絞り込みはファイルで変わらない。
   const drawnFor = JSON.stringify(filter === "file" ? [filter, file] : [filter]);
+  const focusKey = focusKeyWithin(dom.cvItems);
   followScroll(dom.cvItems, options, drawnFor, items.map((item) => item.seq), () => {
     dom.cvItems.textContent = "";
     if (items.length === 0) {
@@ -162,7 +163,9 @@ function renderList(options) {
     if (appendHandLine(row, null)) {
       dom.cvItems.append(row);
     }
+    keyPostControls(dom.cvItems);
   });
+  restoreFocusKey(dom.cvItems, focusKey);
 }
 
 /**
@@ -188,6 +191,31 @@ function post(author, body, className, id) {
   item.dataset.id = id;
   item.append(textEl("span", "cv-who", authorLabel(author)), contentView(body));
   return item;
+}
+
+/**
+ * 書き込みと、スレッドの上の説明の引用の中の操作（抜粋の `Open in Code`、`Show N more lines` など）に、描き直しても変わらない鍵を付ける。
+ * 書き込みの id と、操作の種類（class）と文言と、同じ種類と文言の中の何番目かで決める。並び全体の何番目かに
+ * すると、`Show N more lines` を押して消えたボタンが描き直しで戻ったときに後ろの操作の鍵がずれる。
+ * 図の要素は描き終わるのが後なので、ここでは鍵を付けない。
+ * @param {HTMLElement} container
+ */
+function keyPostControls(container) {
+  const items = Array.from(container.querySelectorAll(".cv-post[data-id], .cv-context"));
+  for (const [index, item] of items.entries()) {
+    const id = /** @type {HTMLElement} */ (item).dataset.id ?? `context${index}`;
+    /** @type {Map<string, number>} */
+    const seen = new Map();
+    for (const control of item.querySelectorAll("button, a[href]")) {
+      if (!(control instanceof HTMLElement) || control.dataset.focusKey) {
+        continue;
+      }
+      const kind = `${control.className}|${control.getAttribute("aria-label") ?? control.textContent}`;
+      const count = seen.get(kind) ?? 0;
+      seen.set(kind, count + 1);
+      control.dataset.focusKey = `post:${id}|${kind}|${count}`;
+    }
+  }
 }
 
 /**
@@ -247,6 +275,7 @@ function threadCard(comment, context) {
   const chip = threadChip(comment, state.conversation.read, state.conversation.folded);
   const card = button(`cv-card${chip.folded ? " folded" : ""}`);
   card.dataset.id = comment.id;
+  card.dataset.focusKey = `card:${comment.id}`;
   const head = el("span", "cv-card-head");
   head.append(place(comment, info));
   if (comment.outdated && !info.vanished) {
@@ -308,10 +337,13 @@ function renderThread(comment, options) {
   const context = { range: state.units.length > 0, commitGroups: commitGroups() };
   const info = describeComment(comment, context);
   const chip = threadChip(comment, state.conversation.read, state.conversation.folded);
+  // 見出しも本文も作り直すので、その中の操作にあったフォーカスを、描き直した同じ操作へ戻す。
+  const focusKey = focusKeyWithin(dom.cvThread);
   dom.cvThreadHead.textContent = "";
   const top = el("div", "cv-thread-top");
   const back = button("cv-back");
   back.textContent = "‹ Conversation";
+  back.dataset.focusKey = `thread:${comment.id}:back`;
   back.addEventListener("click", () => actions.closeThread());
   top.append(back, place(comment, info));
   dom.cvThreadHead.append(top, threadActions(comment, info, chip));
@@ -334,7 +366,9 @@ function renderThread(comment, options) {
       editor.focus();
       editor.setSelectionRange(caret.start, caret.end);
     }
+    keyPostControls(dom.cvThreadBody);
   });
+  restoreFocusKey(dom.cvThread, focusKey);
 
   // 返信の欄は、開いたスレッドが変わったときだけ、そのスレッドの書きかけに入れ替える。
   if (dom.cvReply.dataset.thread !== comment.id) {
@@ -360,11 +394,13 @@ function threadActions(comment, info, chip) {
     go.title = `Show ${comment.page.url} at ${comment.page.width}px`;
     // 保存している間はページも表示幅も変えられないので、移れないと出す。
     go.disabled = state.liveSaving;
+    go.dataset.focusKey = `thread:${comment.id}:go`;
     go.addEventListener("click", () => actions.showPageComment(comment));
     acts.append(go);
   } else if (!info.vanished) {
     const go = button("cv-go");
     go.textContent = comment.explanation ? 'Show original explanation' : "Go to line";
+    go.dataset.focusKey = `thread:${comment.id}:go`;
     go.addEventListener("click", () => actions.goToComment(comment, info.unit));
     acts.append(go);
   }
@@ -372,16 +408,19 @@ function threadActions(comment, info, chip) {
     // 解決は人間だけが付ける（R-AGENT-HAND）。
     const resolve = button("cv-resolve");
     resolve.textContent = comment.resolved ? "Reopen" : "Resolve";
+    resolve.dataset.focusKey = `thread:${comment.id}:resolve`;
     resolve.addEventListener("click", () => actions.setResolved(comment, !comment.resolved));
     acts.append(resolve);
   }
   const fold = button("cv-fold");
   fold.textContent = chip.folded ? "Unfold" : "Fold";
+  fold.dataset.focusKey = `thread:${comment.id}:fold`;
   fold.addEventListener("click", () => actions.setThreadFolded(comment.id, !chip.folded));
   acts.append(fold);
   if (!state.submitted && !info.vanished) {
     const edit = button("cv-edit");
     edit.textContent = "Edit";
+    edit.dataset.focusKey = `thread:${comment.id}:edit`;
     edit.addEventListener("click", () =>
       comment.page || comment.explanation
         ? actions.editPageComment(comment.id)
@@ -392,6 +431,7 @@ function threadActions(comment, info, chip) {
   if (!state.submitted) {
     const remove = button("cv-delete");
     remove.textContent = "Delete";
+    remove.dataset.focusKey = `thread:${comment.id}:delete`;
     remove.addEventListener("click", () => actions.confirmDeleteComment(comment));
     acts.append(remove);
   }
