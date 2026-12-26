@@ -47,6 +47,7 @@ use self::rendered::{render_file, repository_image, review_image};
 use self::review_json::{current_explanation_json, review_json};
 use self::snapshot::{SNAPSHOT_BODY_LIMIT, get_snapshot, list_snapshots, take_snapshot};
 use self::submit::submit_api;
+use crate::secret::same_secret;
 use crate::session::persist;
 use crate::units::{self, Unavailable};
 use crate::{AppState, Event, Notice, ServerError, stop_with_error};
@@ -120,7 +121,7 @@ async fn guard(State(state): State<Arc<AppState>>, request: Request, next: Next)
     let token = path
         .strip_prefix("/s/")
         .and_then(|rest| rest.split('/').next());
-    if token != Some(state.token.as_str()) {
+    if !token.is_some_and(|token| same_secret(token.as_bytes(), state.token.as_bytes())) {
         return ApiError::not_found("page not found").into_response();
     }
     if request.method() == Method::POST

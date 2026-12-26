@@ -22,6 +22,7 @@ use crate::AppState;
 use crate::live::LiveInfo;
 use crate::live::files::{clean_path, content_type, resolve};
 use crate::live::rewrite::{root_relative_css, root_relative_html};
+use crate::secret::same_secret;
 use crate::session::persist;
 
 #[derive(Debug, Deserialize)]
@@ -183,7 +184,7 @@ pub(crate) async fn mock_file(
     let Some(live) = state.live.as_deref() else {
         return not_found();
     };
-    if secret != live.mock_secret {
+    if !same_secret(secret.as_bytes(), live.mock_secret.as_bytes()) {
         return not_found();
     }
     // パスは Path がもう復号している。もう一度復号すると `%25` を含む名前が別の名前になる。
