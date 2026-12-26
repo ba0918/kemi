@@ -1,7 +1,7 @@
 // @ts-check
 // ページの状態と、その状態から決まる読み。ここは api も要素も触らない。
 
-import { collapseDefault, effectiveDisplay, seenProgress } from "./model.js";
+import { THEME_LABELS, collapseDefault, effectiveDisplay, seenProgress } from "./model.js";
 
 /** @typedef {import("./model.js").RenderedBlock} RenderedBlock */
 /** @typedef {{ url: string, size: number }} ImageSide */
@@ -25,6 +25,21 @@ export const CONVERSATION_MAX_WIDTH = 960;
 
 /** コードの面の初期幅。変えられる範囲は会話パネルと同じ。 */
 const CODE_PANEL_WIDTH = 420;
+
+/**
+ * 覚えていた右の列の幅を、縁を掴んで変えられる範囲に収める。覚えていなければ既定の幅。
+ * @param {number | null} width
+ * @param {number} fallback
+ */
+function rememberedWidth(width, fallback) {
+  return width === null ? fallback : Math.min(CONVERSATION_MAX_WIDTH, Math.max(CONVERSATION_MIN_WIDTH, width));
+}
+
+/** 覚えていたテーマ。知らない値は既定の auto として読む。 */
+function rememberedTheme() {
+  const theme = loadTheme();
+  return Object.hasOwn(THEME_LABELS, theme) ? theme : "auto";
+}
 
 /**
  * @typedef {{ file: FileEntry, group: any }} Entry
@@ -147,7 +162,7 @@ export const state = {
   conversation: {
     panelOpen: loadConversationOpen(),
     sheetOpen: false,
-    width: loadConversationWidth() ?? CONVERSATION_WIDTH,
+    width: rememberedWidth(loadConversationWidth(), CONVERSATION_WIDTH),
     filter: "all",
     thread: null,
     read: { loaded: 0, opened: new Map(), messages: 0 },
@@ -166,7 +181,7 @@ export const state = {
     part: null,
     lines: null,
     element: null,
-    width: loadCodePanelWidth() ?? CODE_PANEL_WIDTH,
+    width: rememberedWidth(loadCodePanelWidth(), CODE_PANEL_WIDTH),
     conversationBefore: false,
     view: "explanation",
     key: null,
@@ -192,7 +207,7 @@ export const state = {
   horizontal: { entry: null, width: 0, left: 0 },
   focusOnly: false,
   sortBySize: false,
-  theme: loadTheme(),
+  theme: rememberedTheme(),
   cache: new Map(),
   // 表示中のファイルの行。入れるときは、その鍵（cacheKey）のキャッシュの rows と同じ配列にする（写しを入れない）。
   // 同じ配列かで、キャッシュの行のまま表示しているか（features/display.js の showingCached）と、畳んだ形のままか
