@@ -890,6 +890,20 @@ if (runs('--code-links')) {
     // 開いた抜粋はページを開いている間だけ覚えるので、復元したページでは畳んで出す。
     assert.equal((await evaluate(rowsOf(folded))).length,12,'the reply excerpt opened before suspending is folded again after resuming');
     console.log('PASS: suspended and resumed excerpts show the same saved lines in the explanation and the conversation');
+    // スレッドの引用の抜粋も、開いた後に発言が届いて描き直しても開いたまま。
+    await browser('find','role','button','click','--name','Comment on Long excerpt','--exact');
+    await wait(`document.querySelector('.explanation-comment-editor')?.checkVisibility()`);
+    await evaluate(`(()=>{const input=document.querySelector('.explanation-comment-editor textarea');input.value='Why so long?';input.dispatchEvent(new Event('input'));return true})()`);
+    await browser('find','role','button','click','--name','Add comment','--exact');
+    await wait(`${block('long')}.querySelector(':scope > .explanation-cards')?.textContent.includes('Why so long?')`);
+    await evaluate(`${block('long')}.querySelector('.explanation-card').click();true`);
+    const quoted=`${thread}.querySelector('.cv-context .part-excerpt')`;
+    await wait(`${thread}.textContent.includes('Why so long?') && ${rowsOf(quoted)}.length===12`);
+    await evaluate(`(()=>{const e=${quoted};window.__kemiQuoted=e;Array.from(e.querySelectorAll('button')).find(b=>b.textContent.includes('Show 8 more lines')).click();return true})()`);
+    await kemiOutput(binary,['reply',id],{cwd:root,env:isolatedEnvironment(state),input:JSON.stringify({writes:[{type:'message',body:'Redraw the quote.'}]})});
+    await wait(`!window.__kemiQuoted.isConnected && !!${quoted}`);
+    assert.deepEqual({rows:(await evaluate(rowsOf(quoted))).length,more:await evaluate(`!!${quoted}.querySelector('.saved-lines-more')`)},{rows:20,more:false},'the unfolded quote excerpt stays unfolded after the thread is redrawn');
+    console.log('PASS: the thread quote excerpt opened with Show N more lines stays open when a message redraws the thread');
   } finally {
     await close();
     if (running) await stopKemi(running);
