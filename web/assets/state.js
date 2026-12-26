@@ -1,7 +1,7 @@
 // @ts-check
 // ページの状態と、その状態から決まる読み。ここは api も要素も触らない。
 
-import { THEME_LABELS, collapseDefault, effectiveDisplay, seenProgress } from "./model.js";
+import { RecentCache, THEME_LABELS, collapseDefault, effectiveDisplay, seenProgress } from "./model.js";
 
 /** @typedef {import("./model.js").RenderedBlock} RenderedBlock */
 /** @typedef {{ url: string, size: number }} ImageSide */
@@ -17,6 +17,43 @@ export const OVERSCAN = 12;
 
 /** 変更間の移動で、止まる場所を画面の上端からこの分だけ下に置く（前の文脈を見せる）。 */
 export const NAV_MARGIN = 48;
+
+/**
+ * 開いたファイルの行のキャッシュに残す行数の合計。数千のファイルを順に開いても、行（ハイライト済みの
+ * HTML を含む）を全部持ち続けないための上限。超えたら、使ったのが古いファイルから捨てて、次に開くときに
+ * 読み直す。表示中のファイルは捨てない。
+ */
+const FILE_CACHE_ROWS = 50000;
+
+/**
+ * 行の多さによらず行のキャッシュに残す、使ったのが新しいファイルの数。1 つで上限を超える大きなファイルでも、
+ * 直前に見ていたファイルへ戻るときは読み直さない。
+ */
+const FILE_CACHE_RECENT = 3;
+
+/**
+ * 行のキャッシュから捨てない鍵。表示中のファイルと、会話パネルで開いているスレッドのファイル（対象の行の前後を
+ * キャッシュの行から出す）。
+ * @returns {string[]}
+ */
+function keptFileKeys() {
+  const thread = state.allComments.find((comment) => comment.id === state.conversation.thread);
+  const entry = thread && !thread.outdated ? entryOfComment(thread) : null;
+  return entry ? [state.cacheKey, fileCacheKey(entry)] : [state.cacheKey];
+}
+
+/** 描画表示の結果のキャッシュに残すファイルの数。超えたら、使ったのが古いものから捨てる。 */
+const RENDER_CACHE_FILES = 32;
+
+/**
+ * キャッシュの 1 ファイルの重さ（持っている行の数）。畳んだ形（collapsedRows）が別の並びならそれも数える。
+ * @param {any} data
+ * @returns {number}
+ */
+function cachedRows(data) {
+  const rows = data.rows?.length ?? 0;
+  return 1 + rows + (data.collapsedRows && data.collapsedRows !== data.rows ? data.collapsedRows.length : 0);
+}
 
 /** 会話パネルの既定の幅と、縁を掴んで変えられる幅の範囲（px）。 */
 const CONVERSATION_WIDTH = 366;
@@ -93,7 +130,7 @@ function rememberedTheme() {
  *   focusOnly: boolean,
  *   sortBySize: boolean,
  *   theme: string,
- *   cache: Map<string, any>,
+ *   cache: RecentCache<string, any>,
  *   rows: LogicalRow[],
  *   display: DisplayLine[],
  *   displayFileId: string | null,
@@ -131,7 +168,7 @@ function rememberedTheme() {
  *   landing: { index: number, top: number, scrollTop: number, margin: number } | null,
  *   renderedFiles: Map<string, boolean>,
  *   renderInfo: { target: string | null, toggle: boolean, initial: string, reason: string | null } | null,
- *   renderCache: Map<string, any>,
+ *   renderCache: RecentCache<string, any>,
  *   renderedActive: boolean,
  *   renderLoading: boolean,
  *   renderFailure: string | null,
@@ -208,7 +245,7 @@ export const state = {
   focusOnly: false,
   sortBySize: false,
   theme: rememberedTheme(),
-  cache: new Map(),
+  cache: new RecentCache(FILE_CACHE_ROWS, cachedRows, () => keptFileKeys(), FILE_CACHE_RECENT),
   // 表示中のファイルの行。入れるときは、その鍵（cacheKey）のキャッシュの rows と同じ配列にする（写しを入れない）。
   // 同じ配列かで、キャッシュの行のまま表示しているか（features/display.js の showingCached）と、畳んだ形のままか
   // （collapseAll、allLinesExpanded）を見分ける。
@@ -251,7 +288,7 @@ export const state = {
   // localStorage にもサーバのセッション状態にも書かない。
   renderedFiles: new Map(),
   renderInfo: null,
-  renderCache: new Map(),
+  renderCache: new RecentCache(RENDER_CACHE_FILES, () => 1, () => [state.cacheKey]),
   renderedActive: false,
   renderLoading: false,
   renderFailure: null,

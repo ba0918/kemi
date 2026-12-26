@@ -609,6 +609,8 @@ export async function expandAll() {
   // （折りたたみごとに作り直すと O(折りたたみ × 行数)）。
   /** @type {Map<LogicalRow, LogicalRow[]>} */
   const expanded = new Map();
+  // 取得中に別のファイルへ移っても、読み終えた行はこのファイルのキャッシュに差し込むので、それまで捨てさせない。
+  const release = state.cache.hold(cacheKey);
   try {
     for (const skip of state.rows.filter((row) => row.kind === "skip")) {
       if (!isExpandable(skip)) {
@@ -622,12 +624,14 @@ export async function expandAll() {
     }
   } catch (error) {
     // 読めなかった折りたたみの手前までは、開いた形で残す。
+    release();
     if (storeExpanded(expanded, cacheKey)) {
       renderDiff();
       renderFloating();
     }
     throw error;
   }
+  release();
   storeExpanded(expanded, cacheKey);
   if (!showingCached(cacheKey)) {
     // 取得中に別のファイルへ切り替わった。新しい選択が描画する。

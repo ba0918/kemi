@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  RecentCache,
   pageCommentElsewhere,
   buildTree,
   collapseDefault,
@@ -1640,4 +1641,52 @@ test("the right column widens with ArrowLeft, narrows with ArrowRight and jumps 
   assert.equal(rightColumnKeyWidth("Home", 420, 320, 960), 320);
   assert.equal(rightColumnKeyWidth("End", 420, 320, 960), 960);
   assert.equal(rightColumnKeyWidth("Enter", 420, 320, 960), null);
+});
+
+/** @param {RecentCache<string, number>} cache */
+const cachedKeys = (cache) => [...cache.keys()];
+
+test("the recent cache drops the least recently used entries once the total weight passes the limit", () => {
+  const cache = new RecentCache(10, (value) => value);
+  cache.set("a", 4).set("b", 4);
+  assert.equal(cache.get("a"), 4);
+  cache.set("c", 4);
+  assert.deepEqual(cachedKeys(cache), ["a", "c"]);
+  assert.equal(cache.has("b"), false);
+});
+
+test("the recent cache keeps what the caller marks as kept and what is held, and the entry just stored", () => {
+  let shown = "a";
+  const cache = new RecentCache(5, (value) => value, () => [shown]);
+  cache.set("a", 4).set("b", 4);
+  assert.deepEqual(cachedKeys(cache), ["a", "b"], "the shown entry and the entry just stored stay over the limit");
+  const release = cache.hold("b");
+  shown = "c";
+  cache.set("c", 4);
+  assert.deepEqual(cachedKeys(cache), ["b", "c"], "a held entry stays; the entry no longer shown goes");
+  release();
+  cache.set("d", 1);
+  assert.deepEqual(cachedKeys(cache), ["c", "d"], "once released, the held entry can go");
+});
+
+test("the recent cache keeps the given number of most recently used entries whatever they weigh", () => {
+  /** @type {RecentCache<string, number>} */
+  const cache = new RecentCache(5, (value) => value, () => [], 2);
+  cache.set("a", 9).set("b", 9);
+  assert.deepEqual(cachedKeys(cache), ["a", "b"]);
+  cache.get("a");
+  cache.set("c", 1);
+  assert.deepEqual(cachedKeys(cache), ["a", "c"], "the entry used last stays with the one just stored");
+});
+
+test("the recent cache counts a replaced entry once, by its new weight", () => {
+  const cache = new RecentCache(10, (value) => value);
+  cache.set("a", 3).set("b", 3).set("a", 6);
+  assert.deepEqual(cachedKeys(cache), ["b", "a"]);
+  cache.set("c", 1);
+  assert.deepEqual(cachedKeys(cache), ["b", "a", "c"]);
+  cache.clear();
+  assert.equal(cache.size, 0);
+  cache.set("d", 10);
+  assert.deepEqual(cachedKeys(cache), ["d"]);
 });

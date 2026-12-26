@@ -1891,3 +1891,121 @@ export function rightColumnKeyWidth(key, width, min, max) {
   const target = targets[key];
   return target === undefined ? null : Math.min(max, Math.max(min, target));
 }
+
+/**
+ * 重さの合計に上限がある、最近使った順の入れ物。入れて合計が上限を超えたら、使ったのが古いものから捨てる。
+ * get は使ったことに数え、has は数えない。kept が返す鍵、hold している鍵、使ったのが新しい方から recent 個
+ * （いま入れた鍵を含む）は捨てない（そのために上限を超えたままになることがある）。
+ * @template K, V
+ */
+export class RecentCache {
+  /** @type {Map<K, V>} */
+  #entries = new Map();
+  /** @type {Map<K, number>} */
+  #weights = new Map();
+  /** @type {Map<K, number>} */
+  #holds = new Map();
+  #total = 0;
+
+  /**
+   * @param {number} limit 重さの合計の上限
+   * @param {(value: V) => number} weigh
+   * @param {() => Iterable<K>} [kept] 捨てない鍵。上限を超えたときに 1 回だけ呼ぶ
+   * @param {number} [recent] 使ったのが新しい方から、重さによらず残す数（1 以上）
+   */
+  constructor(limit, weigh, kept = () => [], recent = 1) {
+    this.limit = limit;
+    this.weigh = weigh;
+    this.kept = kept;
+    this.recent = Math.max(1, recent);
+  }
+
+  get size() {
+    return this.#entries.size;
+  }
+
+  /** @param {K} key */
+  has(key) {
+    return this.#entries.has(key);
+  }
+
+  /**
+   * @param {K} key
+   * @returns {V | undefined}
+   */
+  get(key) {
+    if (!this.#entries.has(key)) {
+      return undefined;
+    }
+    const value = /** @type {V} */ (this.#entries.get(key));
+    this.#entries.delete(key);
+    this.#entries.set(key, value);
+    return value;
+  }
+
+  /**
+   * @param {K} key
+   * @param {V} value
+   */
+  set(key, value) {
+    this.#remove(key);
+    const weight = this.weigh(value);
+    this.#entries.set(key, value);
+    this.#weights.set(key, weight);
+    this.#total += weight;
+    if (this.#total <= this.limit) {
+      return this;
+    }
+    const keep = new Set(this.kept());
+    const order = [...this.#entries.keys()];
+    for (const old of order.slice(0, Math.max(0, order.length - this.recent))) {
+      if (this.#total <= this.limit) {
+        break;
+      }
+      if (!this.#holds.has(old) && !keep.has(old)) {
+        this.#remove(old);
+      }
+    }
+    return this;
+  }
+
+  keys() {
+    return this.#entries.keys();
+  }
+
+  clear() {
+    this.#entries.clear();
+    this.#weights.clear();
+    this.#total = 0;
+  }
+
+  /**
+   * 返した関数を呼ぶまで、鍵の値を捨てない。取得の途中で、終わったら同じ鍵へ書き戻す操作が使う。
+   * @param {K} key
+   * @returns {() => void}
+   */
+  hold(key) {
+    this.#holds.set(key, (this.#holds.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      const count = (this.#holds.get(key) ?? 1) - 1;
+      if (count > 0) {
+        this.#holds.set(key, count);
+      } else {
+        this.#holds.delete(key);
+      }
+    };
+  }
+
+  /** @param {K} key */
+  #remove(key) {
+    if (this.#entries.delete(key)) {
+      this.#total -= this.#weights.get(key) ?? 0;
+      this.#weights.delete(key);
+    }
+  }
+}
