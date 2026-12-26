@@ -151,21 +151,40 @@ async function resyncAgent() {
   }
 }
 
+/** 返信を送っている間のスレッドの id。送り終えるまで、同じスレッドへは送らない。 */
+const replying = new Set();
+
 /**
- * スレッドに返信を書く。書きかけは書けたときだけ消す。
+ * スレッドに返信を書く。送っている間は返信の欄の送るボタンを押せなくし、もう一度送らない。書きかけと欄は、
+ * 書けた後も送った本文のままのときだけ消す（送っている間に書き足した文字を残す）。
  * @param {any} comment
  * @param {string} body
  */
 export async function replyTo(comment, body) {
+  if (replying.has(comment.id)) {
+    return;
+  }
+  replying.add(comment.id);
+  const send = dom.cvReply.querySelector('button[type="submit"]');
+  if (send instanceof HTMLButtonElement) {
+    send.disabled = true;
+  }
   try {
     const updated = await api.postComment({ op: "reply", id: comment.id, body });
-    state.replyDrafts.delete(comment.id);
-    if (dom.cvReply.dataset.thread === comment.id) {
+    if (state.replyDrafts.get(comment.id) === body) {
+      state.replyDrafts.delete(comment.id);
+    }
+    if (dom.cvReply.dataset.thread === comment.id && dom.cvReplyText.value === body) {
       dom.cvReplyText.value = "";
     }
     applyThread(updated);
   } catch (error) {
     showOverlay("could not reply", String(error));
+  } finally {
+    replying.delete(comment.id);
+    if (send instanceof HTMLButtonElement && replying.size === 0) {
+      send.disabled = false;
+    }
   }
 }
 

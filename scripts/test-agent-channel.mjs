@@ -828,3 +828,41 @@ try {
   await stopKemi(staleKemi, 'SIGTERM');
   await close();
 }
+
+// (18) 返信を送っている間（POST の応答を止める）にもう一度送っても、送るのは 1 回だけ。送っている間に書き足した文字は、
+// 応答の後も返信の欄に残る（説明へのコメントの入力欄と同じ）。
+const sendFixture = await makeFixture();
+const sendState = await temporaryDirectory('kemi-agent-send-state-');
+const sendKemi = await startKemi(sendFixture, sendState);
+try {
+  const sendFile = (await getJson(sendKemi.url, 'api/review')).groups[0].files[0].id;
+  await postJson(sendKemi.url, 'api/comment', { op: 'add', file_id: sendFile, side: 'new', start_line: 3, end_line: 3, body: 'reply twice' });
+  await browser('set', 'viewport', '1280', '800');
+  await browser('open', sendKemi.url);
+  await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
+  await browser('click', '#cv-rail');
+  await waitFor(`${panelOpen} && document.querySelector('#cv-items .cv-card[data-id="c1"]') !== null`);
+  await browser('click', '#cv-items .cv-card[data-id="c1"]');
+  await waitFor(threadOpen('reply twice'));
+  // 返信（api/comment の reply）と発言（api/message）の POST を、release するまで止める。
+  await evaluate(`window.unwrappedFetch ??= window.fetch; window.held = []; window.fetch = (input, init) => { const body = (() => { try { return JSON.parse(init?.body); } catch { return null; } })(); if ((String(input).includes('api/comment') && body?.op === 'reply') || String(input).includes('api/message')) { return new Promise((release) => window.held.push(release)).then(() => window.unwrappedFetch(input, init)); } return window.unwrappedFetch(input, init); }; true`);
+  const typeInto = (field, text) => evaluate(`(() => { const t = document.querySelector(${JSON.stringify(field)}); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); return true; })()`);
+  const sendTwiceAndAdd = async (field, sent, more) => {
+    await typeInto(field, sent);
+    await evaluate(`document.querySelector(${JSON.stringify(field)}).form.requestSubmit(); document.querySelector(${JSON.stringify(field)}).form.requestSubmit(); true`);
+    await typeInto(field, more);
+    await new Promise((done) => setTimeout(done, 200));
+    const held = await evaluate(`window.held.length`);
+    await evaluate(`window.held.forEach((release) => release()); window.held = []; true`);
+    return held;
+  };
+  const replies = await sendTwiceAndAdd('#cv-reply-text', 'sent once', 'sent once and more');
+  await waitFor(`Array.from(document.querySelectorAll('#cv-thread-body .cv-post')).some(p => p.textContent.includes('sent once'))`);
+  await new Promise((done) => setTimeout(done, 200));
+  const replied = (await getJson(sendKemi.url, 'api/review')).comments[0].replies.filter((reply) => reply.body === 'sent once').length;
+  assert.deepEqual({ held: replies, replied, field: await evaluate(`document.querySelector('#cv-reply-text').value`) }, { held: 1, replied: 1, field: 'sent once and more' }, 'one reply is sent and the text typed while sending stays');
+  console.log('PASS 返信を送っている間にもう一度送っても 1 回だけ送り、送っている間に書き足した文字は欄に残る');
+} finally {
+  await stopKemi(sendKemi, 'SIGTERM');
+  await close();
+}
