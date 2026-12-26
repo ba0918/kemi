@@ -16,6 +16,7 @@ use sizes::side_sizes;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,7 @@ use crate::domain::focus::FocusTargets;
 use crate::domain::noise::{GeneratedAttributes, NoiseInput, classify};
 use crate::domain::review::{FileEntry, Group, ReviewMeta, Side, Status};
 use crate::session::SessionError;
+use crate::source::entry::{OpenedEntry, open_entry};
 use crate::source::origin::{OriginPaths, OriginRange, file_origin};
 use crate::source::work_tree::WorkTree;
 use crate::source::{FileOrigin, Plan, PlanStore, PlannedFile, ReviewSource, SideRef, SourceError};
@@ -197,34 +199,35 @@ impl GitSource {
             let full = self.repo.join(path_from_bytes(path));
             // symlink は辿らない。通常のファイルでないもの（symlink、入れ子のリポジトリ、FIFO）は
             // 巨大なファイルと同じく内容を読まない。一覧の後に消えたものは並べない。
-            let Ok(metadata) = std::fs::symlink_metadata(&full) else {
-                continue;
+            let io_error = |source| SourceError::Io {
+                path: full.clone(),
+                source,
             };
-            let size = if metadata.is_file() {
-                metadata.len()
-            } else {
-                0
+            let file = match open_entry(&full) {
+                Ok(OpenedEntry::File(file)) => Some(file),
+                Ok(OpenedEntry::Link | OpenedEntry::Other) => None,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(source) => return Err(io_error(source)),
             };
-            let content_skipped = !metadata.is_file() || size > UNTRACKED_LIMIT;
-            let (add, binary, new_lines) = if content_skipped {
-                (0, true, None)
-            } else {
-                let bytes = match std::fs::read(&full) {
-                    Ok(bytes) => bytes,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(source) => {
-                        return Err(SourceError::Io {
-                            path: full.clone(),
-                            source,
-                        });
-                    }
-                };
+            let readable = match file {
+                Some(file) => {
+                    let size = file.metadata().map_err(io_error)?.len();
+                    (size <= UNTRACKED_LIMIT).then_some(file)
+                }
+                None => None,
+            };
+            let content_skipped = readable.is_none();
+            let (add, binary, new_lines) = if let Some(mut file) = readable {
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).map_err(io_error)?;
                 if content::is_binary(&bytes) {
                     (0, true, None)
                 } else {
                     let lines = content::line_count(&bytes);
                     (lines as u64, false, u32::try_from(lines).ok())
                 }
+            } else {
+                (0, true, None)
             };
             entries.push(DiffEntry {
                 new_lines,

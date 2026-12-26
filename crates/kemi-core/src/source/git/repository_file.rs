@@ -1,11 +1,13 @@
 //! リポジトリの中のファイルの読み取り（R-RENDER の相対パス画像）と、経路の安全。
 
 use std::ffi::OsStr;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::command::{git_raw_os, object_size, show};
 use super::git_spec;
 use crate::source::SourceError;
+use crate::source::entry::{OpenedEntry, open_entry};
 
 /// `a/b/c.png` の形か。空・`.`・`..`・`\` か `:` を含む区切り（Windows のドライブ接頭辞
 /// `C:` はパスの基準を置き換える）と、先頭や末尾の `/` は認めない。
@@ -40,14 +42,19 @@ pub(super) fn read_worktree_file(
             return Ok(None);
         }
     }
-    let Ok(metadata) = std::fs::metadata(&full) else {
+    // 最後の部分は、確かめた後に差し替わっても辿らないよう、開いたハンドルで種類と大きさを見る。
+    let Ok(OpenedEntry::File(mut file)) = open_entry(&full) else {
         return Ok(None);
     };
-    if !metadata.is_file() || metadata.len() > limit {
+    let Ok(metadata) = file.metadata() else {
+        return Ok(None);
+    };
+    if metadata.len() > limit {
         return Ok(None);
     }
-    std::fs::read(&full)
-        .map(Some)
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map(|_| Some(bytes))
         .map_err(|source| SourceError::Io { path: full, source })
 }
 

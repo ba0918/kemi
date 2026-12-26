@@ -2,9 +2,11 @@
 //! 表示時にそれで読む。
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use super::entry::{OpenedEntry, open_entry};
 use super::{FileContent, ReferenceMetadata, SourceError};
 use crate::domain::review::GroupBy;
 
@@ -15,8 +17,8 @@ pub(crate) enum SideRef {
     Inline(Vec<u8>),
     Disk(PathBuf),
     /// 作業ツリーのエントリ（git の入力の新側）。symlink は辿らずリンクの文字列を読み、
-    /// それ以外は通常のファイルのときだけ中身を読む。リンクの先（リポジトリの外のファイルや
-    /// FIFO）を読まないため。
+    /// それ以外は通常のファイルのときだけ中身を読む。リンクの先（リポジトリの外のファイル）や
+    /// FIFO を読まないため。種類は開いたハンドルで決める（`entry::open_entry`）。
     WorkTree(PathBuf),
     /// `spec` は `HEAD:src/a.rs` のような git 引数。非 UTF-8 のパスを
     /// そのまま運ぶため OsString で持つ。
@@ -68,23 +70,22 @@ fn read_file(path: &Path) -> Result<Vec<u8>, SourceError> {
 }
 
 fn read_work_tree_entry(path: &Path) -> Result<Option<Vec<u8>>, SourceError> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|source| SourceError::Io {
+    let io_error = |source| SourceError::Io {
         path: path.to_path_buf(),
         source,
-    })?;
-    if metadata.is_symlink() {
+    };
+    match open_entry(path).map_err(io_error)? {
         // git と同じく、リンクの文字列を内容にする。
-        return std::fs::read_link(path)
+        OpenedEntry::Link => std::fs::read_link(path)
             .map(|target| Some(crate::source::git::path_bytes(&target)))
-            .map_err(|source| SourceError::Io {
-                path: path.to_path_buf(),
-                source,
-            });
+            .map_err(io_error),
+        OpenedEntry::File(mut file) => {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(io_error)?;
+            Ok(Some(bytes))
+        }
+        OpenedEntry::Other => Ok(None),
     }
-    if !metadata.is_file() {
-        return Ok(None);
-    }
-    read_file(path).map(Some)
 }
 
 /// 1 単位の計画と、ファイル id から引く索引。表示のたびに全ファイルを探さないため。

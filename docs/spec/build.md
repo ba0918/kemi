@@ -71,6 +71,8 @@ scripts/
 - 乱数（URL トークン）: `getrandom`（C 依存を持ち込まない）
 - セッションに保存する内容の圧縮: `miniz_oxide`（pure Rust。C 依存を持ち込まない）
 - 端末の選択画面: `inquire`（pure Rust）
+- OS の定数（unix だけ。symlink を辿らずに開く `O_NOFOLLOW` など）: `libc`（C のコードを
+  ビルドしない。定数と宣言だけを使う）
 - Markdown の構文木: `ox_content_ast` + `ox_content_parser` + `ox_content_allocator`
   （ox-content、MIT、pure Rust）。HTML はブロックごとの属性と語の印のために kemi が
   自分で書き、ox-content の描画器は使わない。計画時に `cargo deny check licenses` と
