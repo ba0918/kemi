@@ -8,6 +8,14 @@ import { onExit } from './exit.mjs';
 
 const run = promisify(execFile);
 
+/**
+ * agent-browser に渡す環境変数。agent-browser 0.45.1 は click・fill・press などの後、各 iframe の中でスクロールが
+ * 止まるのを待つ（上限 3 秒）。その待ちはタイマーで進むので、隠れた別オリジンの枠（`--live` のモックの枠など）では
+ * Chrome がタイマーを約 1 秒単位にスロットリングし、操作のたびに約 2 秒待つ。スロットリングを止めてこの待ちをなくす。
+ * スクリプトを止めた隠れた枠（`sandbox=""` のスナップショットの枠）での約 3.5 秒の待ちは、この設定では消えない。
+ */
+const environment = { ...process.env, AGENT_BROWSER_ARGS: '--disable-background-timer-throttling' };
+
 /** 使ってから閉じていないセッション。検査がどこで落ちても、プロセスが終わるときに閉じる（ブラウザも止まる）。 */
 const opened = new Set();
 onExit('browser', () => {
@@ -26,7 +34,7 @@ export function browserSession(session, { timeout, describe } = {}) {
   /** agent-browser を 1 回呼び、data を返す。失敗したら、agent-browser の出力を添える。 */
   const browser = async (...args) => {
     opened.add(session);
-    const { stdout } = await run('agent-browser', ['--session', session, '--json', ...args], { maxBuffer: 16 * 1024 * 1024 })
+    const { stdout } = await run('agent-browser', ['--session', session, '--json', ...args], { maxBuffer: 16 * 1024 * 1024, env: environment })
       .catch((error) => { throw new Error(`agent-browser ${args.join(' ')}: ${error.stdout ?? ''}`, { cause: error }); });
     const result = JSON.parse(stdout);
     assert.equal(result.success, true, JSON.stringify(result));
