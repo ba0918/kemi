@@ -487,6 +487,54 @@ async fn relative_images_the_source_cannot_serve_are_404_from_the_repository_url
     assert_eq!(without_token.status(), 404);
 }
 
+/// 一覧の id は引けるが、リポジトリの読み取りの時点ではその id をもう知らないソース
+/// （`--live` で、引いた後・読む前に取得し直しが入ったとき）。
+struct RepositoryForgetsTheId(FakeSource);
+
+impl ReviewSource for RepositoryForgetsTheId {
+    fn review(&self) -> Result<ReviewMeta, SourceError> {
+        self.0.review()
+    }
+
+    fn content(&self, file_id: &str) -> Result<FileContent, SourceError> {
+        self.0.content(file_id)
+    }
+
+    fn content_side(&self, file_id: &str, side: Side) -> Result<Option<Vec<u8>>, SourceError> {
+        self.0.content_side(file_id, side)
+    }
+
+    fn reads_repository(&self) -> bool {
+        true
+    }
+
+    fn repository_file(
+        &self,
+        file_id: &str,
+        _side: Side,
+        _path: &str,
+        _limit: u64,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        Err(SourceError::UnknownFileId(file_id.to_string()))
+    }
+}
+
+#[tokio::test]
+async fn a_relative_image_of_an_id_the_source_no_longer_knows_is_not_found_and_the_review_goes_on()
+{
+    let server =
+        TestServer::start_source(Arc::new(RepositoryForgetsTheId(guide_with_two_images()))).await;
+    let body: Value = server.get("api/render/f5").await.json().await.unwrap();
+    let sources = image_sources(body["html"].as_str().unwrap());
+    assert!(!sources[1].contains("review"), "{sources:?}");
+
+    let image = server.get(&sources[1]).await;
+
+    assert_eq!(image.status(), 404);
+    assert_eq!(server.get("api/review").await.status(), 200);
+    assert!(!server.task.is_finished());
+}
+
 #[tokio::test]
 async fn relative_images_are_frames_when_the_source_cannot_read_the_repository() {
     let server = TestServer::start_source(Arc::new(guide_with_two_images())).await;

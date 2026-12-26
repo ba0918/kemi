@@ -14,7 +14,7 @@ use kemi_core::domain::content;
 use kemi_core::domain::live::url_path;
 use kemi_core::domain::review::{FileEntry, Side, Status};
 use kemi_core::render::{self, IMAGE_MAX_BYTES, ImageRef, ReviewPaths, Target};
-use kemi_core::source::ReviewSource;
+use kemi_core::source::{ReviewSource, SourceError};
 use serde_json::{Value, json};
 
 use super::{
@@ -106,13 +106,17 @@ pub(super) async fn repository_image(
     let source: Arc<dyn ReviewSource> = state.sources.clone();
     let file_id = id.clone();
     let repository_path = path.clone();
-    let bytes = tokio::task::spawn_blocking(move || {
+    let bytes = match tokio::task::spawn_blocking(move || {
         source.repository_file(&file_id, side, &repository_path, IMAGE_MAX_BYTES)
     })
     .await
     .map_err(|error| runtime_error(&state, error))?
-    .map_err(|error| runtime_error(&state, error))?
-    .ok_or_else(file_not_found)?;
+    {
+        Ok(bytes) => bytes.ok_or_else(file_not_found)?,
+        // 内容の計画が差し替わる途中の食い違い（source_content と同じ）。
+        Err(SourceError::UnknownFileId(_)) => return Err(file_not_found()),
+        Err(error) => return Err(runtime_error(&state, error)),
+    };
     image_response(bytes, &path)
 }
 
