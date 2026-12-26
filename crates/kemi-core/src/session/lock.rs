@@ -57,7 +57,8 @@ impl SessionLock {
 /// ロックが外れていれば取り、持ったまま `action` を行ってから閉じる。取られていれば何もしない。
 /// [`SessionLock`] と違い、放すときにロックのファイルの名前を外さない。外してから閉じると、
 /// その前に同じパスを開いた `--resume` が名前の外れた古いファイルのロックを取り、次の
-/// `--resume` も新しいファイルで取れて、二重に復元される（R-SESSION）。掃除が一覧を読めた
+/// `--resume` も新しいファイルで取れて、二重に復元されうる（R-SESSION）。unix では取る側が
+/// ファイルの同一性を確かめて防ぐが、Windows では確かめられない。掃除が一覧を読めた
 /// `dir` で使うので、ディレクトリは作らない（無ければ取れず、何もしない）。
 pub(super) fn with_free_lock(dir: &Path, id: &str, action: impl FnOnce()) {
     if let Ok(Some((file, _))) = try_lock_file(dir, id) {
@@ -162,7 +163,7 @@ pub(super) fn is_locked(dir: &Path, id: &str) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::testutil::Scratch;
@@ -170,7 +171,6 @@ mod tests {
     /// 開いてからロックを取るまでの間に持ち主が手放し、別の誰かが同じパスで取り直しても、
     /// 名前の外れた古いファイルのロックは取れたことにしない。取れたことにすると、同じ
     /// セッションの持ち主が 2 つになる（R-SESSION: 1 つのセッションを動かすのは 1 プロセス）。
-    #[cfg(unix)]
     #[test]
     fn a_lock_file_unlinked_after_it_was_opened_is_not_taken() {
         let scratch = Scratch::new("session-lock");
