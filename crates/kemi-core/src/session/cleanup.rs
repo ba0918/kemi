@@ -202,11 +202,19 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
     let removed = sessions_to_remove(entries, keep_count, keep_bytes, |id| {
         read_updated(&session_path(dir, id)).unwrap_or(0)
     });
-    for id in removed {
-        // `<id>.session` を消してから `<id>.payload` を消す（R-SESSION の書く順序）。
-        let _ = std::fs::remove_file(session_path(dir, &id));
-        let _ = std::fs::remove_file(payload_path(dir, &id));
-        let _ = std::fs::remove_dir_all(files_path(dir, &id));
+    remove_sessions(dir, &removed);
+}
+
+/// 上限を超えて消すと決めたセッションを、そのロックを持ったまま消す。ロック中かを確かめて
+/// から消すまでの間に `--resume` がロックを取ったものは消さない（R-SESSION）。
+pub(super) fn remove_sessions(dir: &Path, ids: &[String]) {
+    for id in ids {
+        with_free_lock(dir, id, || {
+            // `<id>.session` を消してから `<id>.payload` を消す（R-SESSION の書く順序）。
+            let _ = std::fs::remove_file(session_path(dir, id));
+            let _ = std::fs::remove_file(payload_path(dir, id));
+            let _ = std::fs::remove_dir_all(files_path(dir, id));
+        });
     }
 }
 

@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime};
 
 use super::super::*;
 use super::fixtures::*;
-use crate::session::cleanup::{ORPHAN_LOCK_MIN_AGE, cleanup_at, for_each_stopped_review};
+use crate::session::cleanup::{
+    ORPHAN_LOCK_MIN_AGE, cleanup_at, for_each_stopped_review, remove_sessions,
+};
 use crate::session::files::SnapshotKind;
 
 #[test]
@@ -564,4 +566,26 @@ fn cleanup_removes_only_the_records_of_stopped_reviews_of_its_own_sessions_place
     let elsewhere_lock = format!("{elsewhere}.lock");
     assert!(!before.contains(&elsewhere_lock));
     assert!(!names_in(&scratch.dir()).contains(&elsewhere_lock));
+}
+
+#[test]
+fn a_session_whose_lock_was_taken_after_it_was_chosen_for_removal_is_kept() {
+    // 上限を超えて消すと決めた後、消すまでの間に `--resume` がそのセッションのロックを取った。
+    // ロック中のセッションは掃除で消さない（R-SESSION）。
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let mut open = store.create(live_info(id, 100)).unwrap();
+    open.save_frozen_copy(prepared(copy()), state_with_comment())
+        .unwrap();
+    saved_path(&open.save_image("c1", b"png", &no_comments()));
+    drop(open);
+    let resumed = SessionLock::acquire(&scratch.dir(), id).unwrap();
+
+    remove_sessions(&scratch.dir(), &[id.to_string()]);
+
+    assert!(session_path(&scratch.dir(), id).exists());
+    assert!(payload_path(&scratch.dir(), id).exists());
+    assert!(files_dir(&scratch, id).exists());
+    drop(resumed);
 }
