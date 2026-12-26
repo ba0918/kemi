@@ -8,7 +8,7 @@ What `kemi --live` puts under review, and how to read the comments the person le
 The URL must be `http://` on `localhost` or `127.0.0.0/8` (a dev server or Storybook). A file
 must be a `.html` or `.htm` inside the git working tree kemi starts in, or inside the launch
 directory outside git; a symlink counts where it points, and nothing in `.git/` is served.
-Anything else is a usage error (exit `2`). The code view is the same as `--worktree`; outside
+Anything else is a usage error (exit `2`). The **Code changes** tab shows the same diff as `--worktree`; outside
 a git repository there is none. `--live` combines only with `--port`, `--bind`, `--no-open`,
 `--live-port <n>`, `--focus`, `--explanation`, and `--serve`. The review title is `Live review of <url>`, and
 for a file the URL is its path from that directory, such as `/docs/mock.html`.
@@ -19,8 +19,9 @@ so send the person the review URL, not this one. When the dev server is not runn
 says so and waits for it. A file page is served on that port too, reloads when it or a file it
 loaded is saved, and waits when the file is missing.
 
-The page has a **Page** view (the running page beside what it is compared with, at a chosen width
-from 320 to 3840) and a **Code** view (the working-tree diff). What the page is compared with is a
+The page has two tabs, **Live page** (the running page beside what it is compared with, at a
+chosen width from 320 to 3840) and **Code changes** (the working-tree diff); on a narrow screen
+they read **Page** and **Code**. What the page is compared with is a
 snapshot — a script-free copy kemi takes at the start, at each hand-over to you, and on
 **Record now** — or a mock, an HTML file in the served directory the person assigns to the page.
 They can be shown side by side or overlaid with adjustable opacity. Against a snapshot, the page
