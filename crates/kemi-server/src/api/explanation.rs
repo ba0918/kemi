@@ -109,17 +109,22 @@ pub(crate) async fn context(
     _body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     ensure_display_persisted(&state).await?;
-    let gate = state.persist.lock().expect("persist poisoned");
-    let code = current_map(&state)?;
-    let pages = pages(&state, &gate);
-    let session = state.session.lock().expect("session poisoned");
-    let display = session.state.display.as_ref().expect("display assigned");
-    Ok(Json(
-        json!({"kemi":CONTEXT_CONTRACT_VERSION,"review":state.display_id,"diff_display_version":display.current,
-        "explanation_revision":session.state.explanation.as_ref().map_or(0, |h| h.current_revision),
-        "explanation":session.state.explanation.as_ref().and_then(|h| h.current()),
-        "references":{"code":code,"pages":pages.iter().map(|url| json!({"url":url})).collect::<Vec<_>>()}}),
-    ))
+    // 保存の門は説明の更新が書き込みの間ずっと持つので、待つのはワーカーの外で行う。
+    crate::session::blocking(move || {
+        let gate = state.persist.lock().expect("persist poisoned");
+        let code = current_map(&state)?;
+        let pages = pages(&state, &gate);
+        let session = state.session.lock().expect("session poisoned");
+        let display = session.state.display.as_ref().expect("display assigned");
+        Ok(Json(
+            json!({"kemi":CONTEXT_CONTRACT_VERSION,"review":state.display_id,"diff_display_version":display.current,
+            "explanation_revision":session.state.explanation.as_ref().map_or(0, |h| h.current_revision),
+            "explanation":session.state.explanation.as_ref().and_then(|h| h.current()),
+            "references":{"code":code,"pages":pages.iter().map(|url| json!({"url":url})).collect::<Vec<_>>()}}),
+        ))
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 fn comment_revisions(comments: &[Comment]) -> Vec<u64> {
@@ -470,6 +475,13 @@ pub(super) async fn hold_version(
     State(state): State<Arc<AppState>>,
     Json(request): Json<HoldRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    // 保存の門は説明の更新が書き込みの間ずっと持つので、待つのはワーカーの外で行う。
+    crate::session::blocking(move || hold_now(&state, request))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+fn hold_now(state: &AppState, request: HoldRequest) -> Result<Json<Value>, ApiError> {
     let mut gate = state.persist.lock().expect("persist poisoned");
     let session = state.session.lock().expect("session poisoned");
     match request {
