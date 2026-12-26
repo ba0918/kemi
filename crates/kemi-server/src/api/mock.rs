@@ -48,12 +48,18 @@ fn mock_json(live: &LiveInfo, page: &str, path: &str) -> Value {
 
 /// 入れたパスを、範囲の根からの相対パスにする。範囲の外と HTML でないものは理由を返す。
 fn mock_path(live: &LiveInfo, input: &str) -> Result<String, String> {
-    let real = std::fs::canonicalize(live.root.join(input))
-        .map_err(|error| format!("cannot read {input}: {error}"))?;
-    let relative = served_path(&live.root, &real).map_err(|error| match error {
-        LiveError::OutsideRange(_) => {
-            format!("{input} is outside the directory kemi can serve")
+    let outside = || format!("{input} is outside the directory kemi can serve");
+    let joined = live.root.join(input);
+    let real = match std::fs::canonicalize(&joined) {
+        Ok(real) => real,
+        // 範囲の外のパスには、有っても無くても同じ答えを返す（ホストのファイルの有無を明かさない）。
+        Err(error) if resolves_inside(&live.root, &joined) => {
+            return Err(format!("cannot read {input}: {error}"));
         }
+        Err(_) => return Err(outside()),
+    };
+    let relative = served_path(&live.root, &real).map_err(|error| match error {
+        LiveError::OutsideRange(_) => outside(),
         LiveError::NotHttp(_)
         | LiveError::Malformed(_)
         | LiveError::NotLoopback(_)
@@ -65,6 +71,24 @@ fn mock_path(live: &LiveInfo, input: &str) -> Result<String, String> {
         return Err(format!("a mock must be a .html or .htm file: {input}"));
     }
     Ok(relative)
+}
+
+/// 実体を求められないパスが範囲の中を指すか。実在する最も深い祖先の実体で判定する。
+/// 祖先より後ろに `..` があれば、どこを指すか決まらないので外とみなす。
+fn resolves_inside(root: &std::path::Path, joined: &std::path::Path) -> bool {
+    let components: Vec<_> = joined.components().collect();
+    (0..components.len()).rev().any(|depth| {
+        let ancestor: std::path::PathBuf = components[..depth].iter().collect();
+        std::fs::canonicalize(&ancestor).is_ok_and(|real| {
+            real.starts_with(root)
+                && components[depth..].iter().all(|component| {
+                    matches!(
+                        component,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                })
+        })
+    })
 }
 
 pub(super) async fn assign_mock(

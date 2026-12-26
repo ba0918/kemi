@@ -968,6 +968,55 @@ async fn a_mock_outside_the_range_or_not_html_is_refused_with_the_reason() {
 }
 
 #[tokio::test]
+async fn a_mock_outside_the_range_gets_the_same_answer_whether_or_not_it_exists() {
+    let root = Scratch::new("mock-outside-oracle");
+    root.write("site/page.html", "<p>page</p>");
+    let running = start_file_review(&root.0.join("site"), "page.html").await;
+    let assign = |path: String| {
+        let running = &running;
+        async move {
+            let answer = post_review(
+                running,
+                "api/mock",
+                serde_json::json!({ "page": "/page.html", "path": path }),
+            )
+            .await;
+            (answer.status(), answer.text().await.unwrap())
+        }
+    };
+
+    for probe in ["probe.html", "dir/probe.html"] {
+        let path = root.0.join(probe).to_string_lossy().into_owned();
+        let missing = assign(path.clone()).await;
+        root.write(probe, "<p>outside</p>");
+        let existing = assign(path).await;
+
+        assert_eq!(missing, existing, "{probe}");
+        assert_eq!(missing.0, StatusCode::UNPROCESSABLE_ENTITY, "{probe}");
+    }
+}
+
+#[tokio::test]
+async fn a_mock_given_as_an_absolute_path_inside_the_range_is_assigned() {
+    let root = Scratch::new("mock-absolute");
+    root.write("page.html", "<p>page</p>");
+    root.write("mocks/next.html", "<p>mock</p>");
+    let running = start_file_review(&root.0, "page.html").await;
+    let absolute = std::fs::canonicalize(root.0.join("mocks/next.html")).unwrap();
+
+    let assigned = post_review(
+        &running,
+        "api/mock",
+        serde_json::json!({ "page": "/page.html", "path": absolute.to_string_lossy() }),
+    )
+    .await;
+
+    assert_eq!(assigned.status(), StatusCode::OK);
+    let assigned: serde_json::Value = assigned.json().await.unwrap();
+    assert_eq!(assigned["path"], "mocks/next.html");
+}
+
+#[tokio::test]
 async fn a_removed_mock_is_no_longer_listed() {
     let root = Scratch::new("mock-remove");
     root.write("page.html", "<p>page</p>");
