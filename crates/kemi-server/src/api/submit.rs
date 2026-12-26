@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::json::{comment_json, message_json};
 use super::{ApiError, find_file, side_lines};
-use crate::session::delete_stored;
+use crate::session::{delete_stored, to_completion};
 use crate::{AppState, Notice, Stop, SubmitState};
 
 #[derive(Debug, Deserialize)]
@@ -29,6 +29,18 @@ pub(super) async fn submit_api(
     super::ensure_display_persisted(&state).await?;
     let verdict = Verdict::parse(&request.verdict)
         .ok_or_else(|| ApiError::bad_request("verdict must be approved or changes_requested"))?;
+    // 受理した submit は、要求が途中で切られても（ページを閉じた、読み込み直した）最後まで
+    // 進める。準備の await で要求ごと落とされると、受理した状態だけが残り、後の submit も
+    // 書き換えも断られたままレビューが終わらなくなる。
+    let (document, saved) = to_completion(submit(state, verdict))
+        .await
+        .map_err(ApiError::internal)??;
+    Ok(Json(json!({ "result": document, "saved": saved })))
+}
+
+/// submit を受理し、結果の JSON を組み立てて確定する。確定したら結果の JSON と、結果ファイルの
+/// 保存の結果を返す。
+async fn submit(state: Arc<AppState>, verdict: Verdict) -> Result<(Value, Value), ApiError> {
     {
         let _gate = state.persist.lock().expect("persist poisoned");
         let mut submit_state = state.stopping.submit_state.lock().expect("submit poisoned");
@@ -56,7 +68,7 @@ pub(super) async fn submit_api(
                 saved
             };
             let _ = state.stopping.shutdown.send(true);
-            Ok(Json(json!({ "result": document, "saved": saved })))
+            Ok((document, saved))
         }
         Err(error) => {
             *state.stopping.submit_state.lock().expect("submit poisoned") = SubmitState::Open;

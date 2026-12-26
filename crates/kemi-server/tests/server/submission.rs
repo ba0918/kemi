@@ -438,3 +438,88 @@ async fn a_reply_arriving_after_the_submit_is_not_reported_as_written_when_missi
         "the reply succeeded ({status}) but is missing from the result: {document}"
     );
 }
+
+/// 書かれた結果をそのまま持つ結果ファイルの保存先。
+#[derive(Default)]
+struct RecordingResults {
+    saved: Mutex<Vec<String>>,
+}
+
+impl ResultSink for RecordingResults {
+    fn save(&self, text: &str) -> Result<std::path::PathBuf, ResultSaveError> {
+        self.saved.lock().unwrap().push(text.to_string());
+        Ok(std::path::PathBuf::from("result.json"))
+    }
+
+    fn location(&self) -> Option<String> {
+        None
+    }
+}
+
+// 単一スレッドのランタイムでは、接続が閉じられたと読めた時点で、サーバのタスクは応答の
+// future を捨て終えている。
+#[tokio::test(flavor = "current_thread")]
+async fn a_submit_whose_request_is_dropped_during_file_preparation_still_completes() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (release, receiver) = std::sync::mpsc::channel();
+    let gate = Arc::new(GenerationGate {
+        entered: tokio::sync::Notify::new(),
+        release: Mutex::new(receiver),
+    });
+    let source = Arc::new(GatedContentSource {
+        inner: Arc::new(FakeSource::new()),
+        gate: gate.clone(),
+        blocked: AtomicBool::new(false),
+    });
+    let sink = Arc::new(RecordingSink::default());
+    // 写しは既にある扱いにして、凍結の裏の読み取りをゲートに掛けない。
+    sink.copy_already_saved.store(true, Ordering::SeqCst);
+    let results = Arc::new(RecordingResults::default());
+    let server = TestServer::launch(Launch {
+        session: Some(sink.clone()),
+        results: Some(results.clone()),
+        ..Launch::new(source.clone())
+    })
+    .await;
+    server.get("api/review").await;
+    server.add_new_side_comment().await;
+
+    // submit がコメントの付いたファイルを準備するところで止め、その間に送る側を閉じる。
+    // サーバは読み終わりを接続が切れたと扱い、応答の future を捨てて接続を閉じる。
+    source.blocked.store(true, Ordering::SeqCst);
+    let body = json!({"verdict": "approved"}).to_string();
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", server.port))
+        .await
+        .unwrap();
+    let request = format!(
+        "POST /s/test-token/api/submit HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        server.port,
+        server.origin,
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    tokio::time::timeout(WAIT_LIMIT, gate.entered.notified())
+        .await
+        .expect("the submit never reached the file preparation");
+    stream.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    tokio::time::timeout(WAIT_LIMIT, stream.read_to_end(&mut answer))
+        .await
+        .expect("the server never closed the dropped connection")
+        .unwrap();
+    assert!(answer.is_empty(), "the dropped submit was answered");
+
+    // 受理済みの submit が続いている間の 2 回目は、今までどおり断る。
+    let second = server
+        .post("api/submit", json!({"verdict": "changes_requested"}))
+        .await;
+    assert_eq!(second.status(), 409);
+
+    source.blocked.store(false, Ordering::SeqCst);
+    release.send(()).unwrap();
+    let document = server.finish().await;
+    assert_eq!(document["verdict"], "approved");
+    assert_eq!(document["comments"][0]["body"], "元の本文");
+    assert_eq!(*results.saved.lock().unwrap(), [format!("{document}\n")]);
+    assert!(sink.deleted.load(Ordering::SeqCst));
+}
