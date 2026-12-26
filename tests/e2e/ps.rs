@@ -283,11 +283,22 @@ fn ps_text_shows_the_same_url_as_stderr() {
     kemi.kill();
 }
 
+// 起動順に壁時計が進む保証はない。先に起動したプロセスの記録だけを過去の時刻にする。
+fn backdate_start(state: &Path, id: &str) {
+    let dir = endpoint_dir(state);
+    let mut record = kemi_core::session::read_running_record(&dir, id)
+        .unwrap()
+        .unwrap();
+    record.started_at = 1_700_000_000_123;
+    kemi_core::session::write_running_record(&dir, id, &record).unwrap();
+}
+
 #[test]
 fn ps_lists_the_review_started_later_first() {
     let dir = TempDir::new();
     let state = TempDir::new();
     let (first, first_id) = start_worktree_review(&dir, &state, &[]);
+    backdate_start(&state.path, &first_id);
     let mut second = Kemi::spawn_with_state(&dir.path, &["--worktree", "--no-open"], &state.path);
     let second_id = second.review_id();
 
@@ -419,7 +430,9 @@ async fn resumed_review_is_listed_with_its_new_pid_url_and_start() {
     let dir = TempDir::new();
     let state = TempDir::new();
     let (kemi, id, _) = frozen_worktree_review(&dir, &state).await;
+    backdate_start(&state.path, &id);
     let before = ps_row(&ps_json(&dir.path, &state.path, &[]), &id).clone();
+    assert_eq!(before["started_at"], "2023-11-14T22:13:20.123Z");
     signal(&kemi.child, "-TERM");
     let (status, _) = kemi.wait();
     assert_eq!(status.code(), Some(130));
@@ -432,10 +445,32 @@ async fn resumed_review_is_listed_with_its_new_pid_url_and_start() {
     assert_eq!(after["url"], resumed.url);
     assert_ne!(after["url"], before["url"]);
     assert!(
-        after["started_at"].as_str() > before["started_at"].as_str(),
-        "{before} {after}"
+        after["started_at"].as_str().unwrap() > before["started_at"].as_str().unwrap(),
+        "start before suspend: {}, after resume: {}",
+        before["started_at"],
+        after["started_at"]
     );
     assert_eq!(after["workspace"], before["workspace"]);
+    resumed.kill();
+}
+
+#[test]
+fn resumed_start_is_newer_than_the_saved_creation_time_and_a_stale_record() {
+    let dir = TempDir::new();
+    let state = TempDir::new();
+    let store = craft_session(&state.path, RUNNING, SessionMode::Worktree, "worktree");
+    let stale = crafted_record(&dir.path, 1_700_000_000_123);
+    assert!(store.read(RUNNING).unwrap().info.created < stale.started_at);
+    kemi_core::session::write_running_record(&endpoint_dir(&state.path), RUNNING, &stale).unwrap();
+
+    let resumed =
+        Kemi::spawn_with_state(&dir.path, &["--resume", RUNNING, "--no-open"], &state.path);
+
+    let listed = ps_json(&dir.path, &state.path, &["--any"]);
+    let row = ps_row(&listed, RUNNING);
+    assert_eq!(row["pid"], resumed.child.id());
+    assert_eq!(row["url"], resumed.url);
+    assert!(row["started_at"].as_str().unwrap() > "2023-11-14T22:13:20.123Z");
     resumed.kill();
 }
 
