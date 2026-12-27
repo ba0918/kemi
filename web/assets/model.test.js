@@ -65,6 +65,8 @@ import {
   headerComments,
   clearedFileView,
   commentableBlock,
+  sentEditor,
+  closesAfterSave,
   renderedStops,
   tapSelection,
   shownLineNumbers,
@@ -1547,6 +1549,27 @@ test("描画表示のブロックの入力欄は、ファイルか描画の取�
   assert.equal(commentableBlock(rendered, 0, { submitted: true, loading: false }), null);
   assert.equal(commentableBlock(rendered, 1, { submitted: false, loading: false }), null);
   assert.equal(commentableBlock(null, 0, { submitted: false, loading: false }), null);
+});
+
+test("保存の応答が届いたとき、送ってから何も書き換えていない入力欄は閉じる", () => {
+  const editor = { body: "b", suggestion: "s", suggestionOn: true };
+  assert.equal(closesAfterSave(sentEditor(editor), editor), true);
+});
+
+test("保存中に本文・suggestion・その切り替えのどれかを書き換えた入力欄は閉じない", () => {
+  for (const change of [{ body: "b2" }, { suggestion: "s2" }, { suggestion: "" }, { suggestionOn: false }]) {
+    const editor = { body: "b", suggestion: "s", suggestionOn: true };
+    const sent = sentEditor(editor);
+    Object.assign(editor, change);
+    assert.equal(closesAfterSave(sent, editor), false, JSON.stringify(change));
+  }
+});
+
+test("保存中に別の入力欄へ替わっていたら、送った入力欄と同じ中身でも閉じない", () => {
+  const editor = { body: "b", suggestion: "", suggestionOn: false };
+  assert.equal(closesAfterSave(sentEditor(editor), { ...editor }), false);
+  assert.equal(closesAfterSave(sentEditor(editor), null), false);
+  assert.equal(closesAfterSave(sentEditor(null), editor), false);
 });
 
 test("r は描画表示とソース表示の切り替え", () => {

@@ -1581,6 +1581,39 @@ export function commentableBlock(rendered, index, status) {
 }
 
 /**
+ * 送った時点の入力欄の中身。入力欄そのもの（同じ入力欄か見分ける）と、本文・suggestion・その切り替え。
+ * @typedef {{ editor: object, body: string, suggestion: string, suggestionOn: boolean }} SentEditor
+ */
+
+/**
+ * 送った時点の入力欄の中身を写す。入力欄が無ければ null。
+ * @param {{ body: string, suggestion: string, suggestionOn: boolean } | null} editor
+ * @returns {SentEditor | null}
+ */
+export function sentEditor(editor) {
+  return editor
+    ? { editor, body: editor.body, suggestion: editor.suggestion, suggestionOn: editor.suggestionOn }
+    : null;
+}
+
+/**
+ * 保存の応答が届いたときに入力欄を閉じるか。送った入力欄がまだ開いていて、送った後に何も書き換えて
+ * いないときだけ閉じる（書き換えた内容を消さない）。
+ * @param {SentEditor | null} sent
+ * @param {{ body: string, suggestion: string, suggestionOn: boolean } | null} current
+ * @returns {boolean}
+ */
+export function closesAfterSave(sent, current) {
+  return (
+    sent !== null &&
+    current === sent.editor &&
+    current.body === sent.body &&
+    current.suggestion === sent.suggestion &&
+    current.suggestionOn === sent.suggestionOn
+  );
+}
+
+/**
  * ファイルヘッダの下に同じ札で出すコメント。ソース表示では、ファイル全体のコメントと表示行に
  * 見つからない（折りたたみの中の）コメント。描画表示では行のコメントはどれもブロックの直下か
  * 文書の先頭に出る（placeRenderedComments）ので、ファイル全体のコメントだけ。

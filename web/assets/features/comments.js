@@ -5,7 +5,7 @@ import * as api from "../api.js";
 import { actions } from '../actions.js';
 import { currentEntry, isShowingFile, selectionText, state } from "../state.js";
 import { clearDraft, loadDraft } from "../storage.js";
-import { commentLabel, draftKey, editingSuggestionText, hasLines, shownLineNumbers, tapSelection } from "../model.js";
+import { closesAfterSave, commentLabel, draftKey, editingSuggestionText, hasLines, sentEditor, shownLineNumbers, tapSelection } from "../model.js";
 import { firstLine, replaceComment } from "../conversation-model.js";
 import {
   recomputeThreads,
@@ -247,7 +247,7 @@ export function updateComments(change) {
  * @param {any} payload
  */
 export async function addComment(payload) {
-  const sending = state.editor;
+  const sent = sentEditor(state.editor);
   try {
     const comment = await api.postComment(payload);
     const before = state.allComments;
@@ -258,8 +258,8 @@ export async function addComment(payload) {
     // 応答までに別のファイルへ切り替わっていても、コメントは送信先のファイルに付く（グループと
     // パスで引く）。差分の描き直しは、送信先を表示中のときだけ。
     if (isShowingFile(payload.file_id)) {
-      // 送っている間に書き足していれば、入力欄は閉じずに書き足した文字を残す。
-      if (state.editor === sending && sending?.body === payload.body) {
+      // 送っている間に本文か suggestion を書き換えていれば、入力欄は閉じずに書き換えた内容を残す。
+      if (closesAfterSave(sent, state.editor)) {
         state.editor = null;
         state.selection = null;
       }
@@ -289,10 +289,10 @@ export async function addComment(payload) {
  * @param {any} payload
  */
 export async function editComment(payload) {
-  const sending = state.editor;
+  const sent = sentEditor(state.editor);
   try {
     const updated = await api.postComment(payload);
-    if (state.editor === sending && sending?.body === payload.body) {
+    if (closesAfterSave(sent, state.editor)) {
       state.editor = null;
     }
     updateComments((comments) => replaceComment(comments, updated));
