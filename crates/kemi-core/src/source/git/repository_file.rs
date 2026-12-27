@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::command::{git_raw_os, object_size, show};
 use super::git_spec;
+use super::parse::path_bytes;
 use crate::source::SourceError;
 use crate::source::entry::{OpenedEntry, open_entry};
 
@@ -94,8 +95,8 @@ fn tree_entry_mode(
     revision: &str,
     path: &Path,
 ) -> Result<Option<String>, SourceError> {
-    let output = if revision.is_empty() {
-        git_raw_os(
+    if revision.is_empty() {
+        let output = git_raw_os(
             repo,
             &[
                 OsStr::new("ls-files"),
@@ -104,25 +105,65 @@ fn tree_entry_mode(
                 OsStr::new("--"),
                 path.as_os_str(),
             ],
-        )?
-    } else {
-        git_raw_os(
-            repo,
-            &[
-                OsStr::new("ls-tree"),
-                OsStr::new("-z"),
-                OsStr::new(revision),
-                OsStr::new("--"),
-                path.as_os_str(),
-            ],
-        )?
-    };
-    // 1 行目の先頭の欄が mode。ディレクトリを ls-files に渡すと中身が並ぶが、mode が
-    // 120000 でないことだけ分かればよい。
+        )?;
+        return Ok(index_entry_mode(&output, &git_path_bytes(path)));
+    }
+    let output = git_raw_os(
+        repo,
+        &[
+            OsStr::new("ls-tree"),
+            OsStr::new("-z"),
+            OsStr::new(revision),
+            OsStr::new("--"),
+            path.as_os_str(),
+        ],
+    )?;
+    // ls-tree はディレクトリを渡すとその木のエントリ自身を 1 行で返す。先頭の欄が mode。
     Ok(output
         .split(|byte| *byte == 0)
         .next()
         .filter(|record| !record.is_empty())
         .and_then(|record| record.split(|byte| *byte == b' ').next())
         .map(|mode| String::from_utf8_lossy(mode).into_owned()))
+}
+
+/// ディレクトリの mode。インデックスにはディレクトリのレコードが無いので、配下のレコードから決める。
+const DIRECTORY_MODE: &str = "040000";
+
+/// `ls-files -s -z` の出力（`<mode> <object> <stage>\t<path>` の並び）から、`path` と完全に
+/// 一致する stage 0 のレコードの mode を読む。一致するレコードが無く配下のレコードがあれば
+/// ディレクトリ。配下で最初に並ぶものの mode は、ディレクトリ自体の mode ではない。
+fn index_entry_mode(output: &[u8], path: &[u8]) -> Option<String> {
+    let records = output
+        .split(|byte| *byte == 0)
+        .filter(|record| !record.is_empty());
+    let mut has_children = false;
+    for record in records {
+        let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+            continue;
+        };
+        let (fields, listed) = (&record[..tab], &record[tab + 1..]);
+        if listed == path {
+            let mut fields = fields.split(|byte| *byte == b' ');
+            let mode = fields.next();
+            if fields.nth(1) == Some(b"0") {
+                return mode.map(|mode| String::from_utf8_lossy(mode).into_owned());
+            }
+        } else if listed.starts_with(path) && listed.get(path.len()) == Some(&b'/') {
+            has_children = true;
+        }
+    }
+    has_children.then(|| DIRECTORY_MODE.to_string())
+}
+
+/// git が出力するときの形（区切りは `/`）のパス。
+fn git_path_bytes(path: &Path) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for component in path.components() {
+        if !bytes.is_empty() {
+            bytes.push(b'/');
+        }
+        bytes.extend(path_bytes(Path::new(component.as_os_str())));
+    }
+    bytes
 }

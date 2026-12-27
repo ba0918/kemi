@@ -165,6 +165,26 @@ fn per_commit_reads_relative_images_from_the_commit_and_its_parent() {
     assert_eq!(old, Some(png(1)));
 }
 
+/// インデックスでは、ディレクトリの配下で最初に並ぶものが symlink でも、ディレクトリ自体を
+/// symlink と見なさない。symlink そのものと、symlink のディレクトリを通るパスは読まない。
+/// symlink を作るので unix だけ。
+#[cfg(unix)]
+#[test]
+fn staged_reads_an_image_whose_directory_lists_a_symlink_first() {
+    let repo = image_repo();
+    std::os::unix::fs::symlink("x.png", repo.path.join("docs/img/a-link.png")).unwrap();
+    std::os::unix::fs::symlink("img", repo.path.join("docs/alias")).unwrap();
+    repo.write("docs/a.md", "![x](img/x.png) staged\n");
+    repo.git(&["add", "-A"]);
+    let source = source(&repo, GitMode::Staged);
+    let id = markdown_id(&source);
+    let read = |path: &str| source.repository_file(&id, Side::New, path, 1_000).unwrap();
+
+    assert_eq!(read("docs/img/x.png"), Some(png(1)));
+    assert_eq!(read("docs/img/a-link.png"), None);
+    assert_eq!(read("docs/alias/x.png"), None);
+}
+
 // symlink を作るので unix だけ。Windows では作成に権限が要り、CI のランナーでは
 // そもそもコンパイルできない（`std::os::unix`）。
 #[cfg(unix)]
