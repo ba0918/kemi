@@ -362,7 +362,7 @@ fn check_ignore(root: &Path, relatives: &[&[u8]]) -> Result<Answer, SourceError>
         input.extend_from_slice(relative);
         input.push(0);
     }
-    let (output, _) = git_with_stdin(
+    let (output, written) = git_with_stdin(
         root,
         &["check-ignore", "-z", "--stdin", "--no-index"],
         &input,
@@ -371,14 +371,36 @@ fn check_ignore(root: &Path, relatives: &[&[u8]]) -> Result<Answer, SourceError>
         path: root.to_path_buf(),
         source,
     })?;
+    ignore_answer(root, output, written)
+}
+
+/// `git check-ignore` の終わり方から答えを読む。git の拒否と失敗を先に返す。git が答えても、
+/// 入力を書き終えられなかったなら答えは欠けているので、I/O の失敗にする。
+fn ignore_answer(
+    root: &Path,
+    output: std::process::Output,
+    written: std::io::Result<()>,
+) -> Result<Answer, SourceError> {
+    let answered = |written: std::io::Result<()>| {
+        written.map_err(|source| SourceError::Io {
+            path: root.to_path_buf(),
+            source,
+        })
+    };
     match output.status.code() {
-        Some(0) => Ok(Answer::Matched(
-            split_z(&output.stdout)
-                .into_iter()
-                .map(|path| path.strip_prefix(b"./").unwrap_or(path).to_vec())
-                .collect(),
-        )),
-        Some(1) => Ok(Answer::Matched(HashSet::new())),
+        Some(0) => {
+            answered(written)?;
+            Ok(Answer::Matched(
+                split_z(&output.stdout)
+                    .into_iter()
+                    .map(|path| path.strip_prefix(b"./").unwrap_or(path).to_vec())
+                    .collect(),
+            ))
+        }
+        Some(1) => {
+            answered(written)?;
+            Ok(Answer::Matched(HashSet::new()))
+        }
         Some(128) => Ok(Answer::Refused(
             String::from_utf8_lossy(&output.stderr).trim().to_string(),
         )),
@@ -393,6 +415,58 @@ fn check_ignore(root: &Path, relatives: &[&[u8]]) -> Result<Answer, SourceError>
 mod tests {
     use super::*;
     use crate::testutil::TempRepo;
+
+    /// 実際の `git check-ignore` を `dir` で `./x` について呼んだ終わり方。
+    fn check_ignore_finished(dir: &Path) -> std::process::Output {
+        git_with_stdin(
+            dir,
+            &["check-ignore", "-z", "--stdin", "--no-index"],
+            b"./x\0",
+        )
+        .unwrap()
+        .0
+    }
+
+    fn broken_pipe() -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    #[test]
+    fn an_ignore_answer_without_the_whole_input_is_an_error() {
+        // 入力を書き終えられないまま git が答えると、答えは渡しきれなかったパスを含まない。
+        let repo = TempRepo::new();
+        let not_ignored = check_ignore_finished(&repo.path);
+        repo.write(".gitignore", "x\n");
+        let ignored = check_ignore_finished(&repo.path);
+
+        for output in [not_ignored, ignored] {
+            let code = output.status.code();
+            let answer = ignore_answer(&repo.path, output, broken_pipe());
+            assert!(
+                matches!(answer, Err(SourceError::Io { .. })),
+                "exit code {code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_ignore_check_stays_refused_without_the_whole_input() {
+        // 終了コード 128 は git の判定の拒否で、呼び出し側が分けて問い直す。
+        let scratch = crate::testutil::Scratch::new("check-ignore");
+        std::fs::create_dir_all(&scratch.0).unwrap();
+        let refused = git_with_stdin(
+            &scratch.0.join("missing"),
+            &["check-ignore", "-z", "--stdin", "--no-index"],
+            b"./x\0",
+        )
+        .unwrap()
+        .0;
+        assert_eq!(refused.status.code(), Some(128));
+
+        let answer = ignore_answer(&scratch.0, refused, broken_pipe());
+
+        assert!(matches!(answer, Ok(Answer::Refused(_))));
+    }
 
     #[test]
     fn wide_directory_overflow_retains_only_the_limit_and_one_extra_directory() {

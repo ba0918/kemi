@@ -12,10 +12,22 @@ pub(super) fn git_with_input(
     args: &[&str],
     input: &[u8],
 ) -> Result<Vec<u8>, SourceError> {
-    let (output, _) = git_with_stdin(repo, args, input).map_err(|source| SourceError::Io {
-        path: repo.to_path_buf(),
-        source,
-    })?;
+    let (output, written) =
+        git_with_stdin(repo, args, input).map_err(|source| SourceError::Io {
+            path: repo.to_path_buf(),
+            source,
+        })?;
+    input_result(repo, args, output, written)
+}
+
+/// 標準入力を渡した git の結果。git の失敗を先に返す。git が成功しても、入力を書き終えられ
+/// なかったなら応答は欠けているので、I/O の失敗にする。
+fn input_result(
+    repo: &Path,
+    args: &[&str],
+    output: std::process::Output,
+    written: std::io::Result<()>,
+) -> Result<Vec<u8>, SourceError> {
     if !output.status.success() {
         return Err(SourceError::Git(format!(
             "git {} failed: {}",
@@ -23,6 +35,10 @@ pub(super) fn git_with_input(
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
+    written.map_err(|source| SourceError::Io {
+        path: repo.to_path_buf(),
+        source,
+    })?;
     Ok(output.stdout)
 }
 
@@ -115,4 +131,50 @@ pub(crate) fn git_text(repo: &Path, args: &[&str]) -> Result<String, SourceError
     let bytes = git_raw(repo, args)?;
     String::from_utf8(bytes)
         .map_err(|_| SourceError::Git(format!("output of git {} is not UTF-8", args.join(" "))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 実際の git の終わり方。`success` なら成功する呼び出し、でなければ失敗する呼び出し。
+    fn git_finished(success: bool) -> std::process::Output {
+        let args: &[&str] = if success {
+            &["--version"]
+        } else {
+            &["no-such-subcommand-for-kemi"]
+        };
+        let output = Command::new("git").args(args).output().unwrap();
+        assert_eq!(output.status.success(), success);
+        output
+    }
+
+    fn broken_pipe() -> std::io::Result<()> {
+        Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+    }
+
+    #[test]
+    fn input_that_git_did_not_receive_fails_even_when_git_succeeds() {
+        // 入力を書き終えられないまま git が正常に終わると、応答は欠けている。
+        let result = input_result(
+            Path::new("."),
+            &["cat-file"],
+            git_finished(true),
+            broken_pipe(),
+        );
+
+        assert!(matches!(result, Err(SourceError::Io { .. })));
+    }
+
+    #[test]
+    fn a_git_failure_is_reported_before_an_unwritten_input() {
+        let result = input_result(
+            Path::new("."),
+            &["cat-file"],
+            git_finished(false),
+            broken_pipe(),
+        );
+
+        assert!(matches!(result, Err(SourceError::Git(_))));
+    }
 }
