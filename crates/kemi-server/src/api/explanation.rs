@@ -261,6 +261,53 @@ fn explanation_candidate(
     Ok(candidate)
 }
 
+/// 説明の更新が参照を確かめる相手。保存の門と一覧とセッションのロックを持って読んだもの。
+struct Captured {
+    /// 読んだ時点の表示の版。コードが読めないときは None。
+    token: Option<String>,
+    targets: Targets,
+    source: Arc<dyn kemi_core::source::ReviewSource>,
+    /// 反対の単位がまだできていないときに個別に引く要求。
+    requested: Vec<(ReferenceUnit, String, String)>,
+    /// 更新の基準が読んだ時点の表示の版か。
+    current_base: bool,
+}
+
+fn capture_references(
+    state: &AppState,
+    base_display_version: &str,
+    document: &ExplanationDocument,
+    saves: bool,
+) -> Captured {
+    let _gate = state.persist.lock().expect("persist poisoned");
+    let review = state.review.read().expect("review poisoned");
+    let session = state.session.lock().expect("session poisoned");
+    let token = session
+        .state
+        .display
+        .as_ref()
+        .expect("display assigned")
+        .current
+        .clone();
+    let token = review.code_error.is_none().then_some(token);
+    let source = state.sources.current();
+    let current_base = Some(base_display_version) == token.as_deref();
+    let (targets, requested) = if current_base {
+        update_references(&review, source.as_ref(), document)
+    } else if saves {
+        (current_targets(&review, source.as_ref()), Vec::new())
+    } else {
+        (Targets::default(), Vec::new())
+    };
+    Captured {
+        token,
+        targets,
+        source,
+        requested,
+        current_base,
+    }
+}
+
 pub(crate) async fn explain(
     State(state): State<Arc<AppState>>,
     body: Bytes,
@@ -273,33 +320,31 @@ pub(crate) async fn explain(
     };
     kemi_core::domain::explanation::validate_document(&document)
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let blocks: Vec<_> = document.sections.iter().flat_map(|s| &s.blocks).collect();
-    let saves = blocks
+    let saves = document
+        .sections
         .iter()
+        .flat_map(|s| &s.blocks)
         .any(|block| !kemi_core::domain::saved_lines::saved_references(&block.part).is_empty());
-    let (captured_token, targets, source, requested, current_base) = {
-        let _gate = state.persist.lock().expect("persist poisoned");
-        let review = state.review.read().expect("review poisoned");
-        let session = state.session.lock().expect("session poisoned");
-        let token = session
-            .state
-            .display
-            .as_ref()
-            .expect("display assigned")
-            .current
-            .clone();
-        let token = review.code_error.is_none().then_some(token);
-        let source = state.sources.current();
-        let current_base = Some(update.base_display_version.as_str()) == token.as_deref();
-        let (targets, requested) = if current_base {
-            update_references(&review, source.as_ref(), &document)
-        } else if saves {
-            (current_targets(&review, source.as_ref()), Vec::new())
-        } else {
-            (Targets::default(), Vec::new())
-        };
-        (token, targets, source, requested, current_base)
+    // 保存の門は、ほかの説明の更新や状態の保存が書き込みの間ずっと持つので、待つのはワーカーの外で行う。
+    let captured = {
+        let state = Arc::clone(&state);
+        let base = update.base_display_version.clone();
+        crate::session::blocking(move || {
+            let captured = capture_references(&state, &base, &document, saves);
+            (captured, document)
+        })
     };
+    let (
+        Captured {
+            token: captured_token,
+            targets,
+            source,
+            requested,
+            current_base,
+        },
+        document,
+    ) = captured.await.map_err(ApiError::internal)?;
+    let blocks: Vec<_> = document.sections.iter().flat_map(|s| &s.blocks).collect();
     let links: Vec<ExplanationReference> = if current_base {
         blocks
             .iter()
@@ -430,6 +475,13 @@ pub(super) async fn get_version(
     State(state): State<Arc<AppState>>,
     Query(query): Query<VersionQuery>,
 ) -> Result<Json<Value>, ApiError> {
+    // セッションのロックは説明の更新が保存の間ずっと持つので、待つのはワーカーの外で行う。
+    crate::session::blocking(move || version_now(&state, &query))
+        .await
+        .map_err(ApiError::internal)?
+}
+
+fn version_now(state: &AppState, query: &VersionQuery) -> Result<Json<Value>, ApiError> {
     let session = state.session.lock().expect("session poisoned");
     let history = session
         .state

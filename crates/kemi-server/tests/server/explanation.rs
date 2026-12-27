@@ -2096,3 +2096,93 @@ async fn saved_lines_are_coloured_when_shown_by_their_side_and_stay_plain_for_an
     assert_eq!(colour("notes.unknownext").await["html"], Value::Null);
     server.stop();
 }
+
+/// 止めた保存の間に送るページの取得の数。1 回は約 1 ms で、要求がサーバに着くのに足りる。
+const PAGE_PROBES: usize = 50;
+
+/// 写しの凍結を動かさないサーバ。凍結の保存も門とセッションのロックを取るので、止めた保存が
+/// 説明の保存だけになるようにする。
+async fn server_without_freezing() -> AgentServer {
+    let sink = Arc::new(RecordingSink::default());
+    sink.copy_already_saved.store(true, Ordering::SeqCst);
+    AgentServer::start_with_sink(Arc::new(FakeSource::new()), sink).await
+}
+
+/// 説明の 2 版目の保存を止め（保存の門とセッションのロックを持ったまま）、その間に `request` を
+/// 送って、ロックを取らないページの取得が答えることを確認する。止めた保存を進めた後の `request`
+/// の応答を返す。ワーカーが 1 つのサーバで使うと、`request` がワーカーの上でロックを待てば
+/// ページの取得は答えない。
+async fn page_answers_while_an_explanation_save_is_held(
+    server: &AgentServer,
+    request: impl Future<Output = reqwest::Response> + Send + 'static,
+) -> reqwest::Response {
+    let context: Value = server
+        .agent_post("context", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let first = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
+    assert_eq!(server.agent_post("explain", first).await.status(), 200);
+    let (release, wait) = std::sync::mpsc::channel();
+    let gate = Arc::new(GenerationGate {
+        entered: tokio::sync::Notify::new(),
+        release: Mutex::new(wait),
+    });
+    *server.sink.explanation_gate.lock().unwrap() = Some(gate.clone());
+    let url = server.agent_url(&server.agent_token, "explain");
+    let second = json!({"expected_revision":1,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
+    let mut explain =
+        tokio::spawn(async move { http().post(url).json(&second).send().await.unwrap() });
+    until_reached(
+        "the explanation save starting",
+        gate.entered.notified(),
+        &mut explain,
+    )
+    .await;
+    let requested = tokio::spawn(request);
+    // 要求が門かロックに着いたことは外から観測できないので、ページの取得を続けて送る。要求が
+    // ワーカーをふさげば、その後の取得は答えない。どの取得よりも要求が遅く着くと退行を見逃すが、
+    // ふさがなければ何度送っても答えるので、偽に落ちることは無い。
+    for _ in 0..PAGE_PROBES {
+        let (status, _) = raw_get_json(server.page.port, "")
+            .await
+            .expect("the page waited for the held explanation save");
+        assert_eq!(status, 200);
+    }
+    release.send(()).unwrap();
+    assert_eq!(explain.await.unwrap().status(), 200);
+    requested.await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_page_answers_while_an_explanation_version_waits_for_an_explanation_save() {
+    let server = server_without_freezing().await;
+    let url = format!("{}api/explanation", server.page.url);
+    let response = page_answers_while_an_explanation_save_is_held(&server, async move {
+        http().get(url).send().await.unwrap()
+    })
+    .await;
+    assert_eq!(response.status(), 200);
+    server.page.task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_page_answers_while_an_explanation_update_waits_for_another_save() {
+    let server = server_without_freezing().await;
+    let context: Value = server
+        .agent_post("context", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let url = server.agent_url(&server.agent_token, "explain");
+    let late = json!({"expected_revision":1,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
+    let response = page_answers_while_an_explanation_save_is_held(&server, async move {
+        http().post(url).json(&late).send().await.unwrap()
+    })
+    .await;
+    // 止めていた保存が 2 版目を書いたので、同じ版を基準にした更新は衝突として断られる。
+    assert_eq!(response.status(), 409);
+    server.page.task.abort();
+}
