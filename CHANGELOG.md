@@ -5,6 +5,8 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
 ### 変更
 
 - コメント・返信・発言・渡すの要求が重なっても、ほかの画面の取得が待たされない。大きなセッションで
@@ -39,9 +41,9 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
   読めない、detached の HEAD が存在しないオブジェクトを指す）を、まだコミットが無いリポジトリと
   取り違えて全ファイルを追加として出していた。0.5.0 より前と同じく git のエラーで終わる。コミットが
   無いとみなすのは、HEAD がまだ ref の無いブランチを指しているときだけ。
-- `--worktree` で、作業ツリーのファイルの種類を確かめてから読むまでの間に、別のプロセスがそのファイルを
+- `--worktree` で、作業ツリーのファイルの種類を確認してから読むまでの間に、別のプロセスがそのファイルを
   symlink に差し替えると、リンクの先（リポジトリの外のファイルを含む）を読んでいた。FIFO に差し替わると、
-  書き手が現れるまで読み取りが止まっていた。unix では、開いたものについて種類を確かめるようにしたので、
+  書き手が現れるまで読み取りが止まっていた。unix では、開いたものについて種類を確認するようにしたので、
   symlink はリンクの文字列として、FIFO は内容を読まないエントリとして扱う。Windows は変わらない。
 - 一覧に並べた後にファイルが消えると、そのファイルを開いたときや submit のときに実行時のエラーとして
   レビューが終わり（終了コード 2）、それまでのコメントを submit できなかった。消えたファイルは、一覧に
@@ -809,7 +811,8 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 - GitHub Releases に Linux（x86_64 / aarch64、musl 静的）と macOS（x86_64 / arm64）の
   アーカイブを置く。`mise use -g github:ba0918/kemi` で入る。
 
-[Unreleased]: https://github.com/ba0918/kemi/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ba0918/kemi/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/ba0918/kemi/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ba0918/kemi/compare/v0.4.6...v0.5.0
 [0.4.6]: https://github.com/ba0918/kemi/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/ba0918/kemi/compare/v0.4.4...v0.4.5
