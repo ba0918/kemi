@@ -658,6 +658,32 @@ fn a_session_whose_session_file_cannot_be_removed_keeps_its_copy_and_files() {
     assert!(files_dir(&scratch, id).exists());
 }
 
+#[test]
+fn the_removal_stops_at_the_oldest_session_whose_session_file_cannot_be_removed() {
+    // 古いセッションを消せないまま新しい方を消すと、古い順に消す規則と逆になる。次の掃除で
+    // 古い方から消し直す（R-SESSION）。
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let (oldest, middle) = ("01HF7YAT00AAAAAAAAAAAAAAAA", "01HF7YAT00BBBBBBBBBBBBBBBB");
+    for (id, updated) in [(oldest, 100), (middle, 200)] {
+        let mut open = store.create(live_info(id, updated)).unwrap();
+        open.save_frozen_copy(prepared(copy()), state_with_comment())
+            .unwrap();
+        saved_path(&open.save_image("c1", b"png", &no_comments()));
+        drop(open);
+    }
+    let blocked = session_path(&scratch.dir(), oldest);
+    std::fs::remove_file(&blocked).unwrap();
+    std::fs::create_dir(&blocked).unwrap();
+    std::fs::write(blocked.join("blocker"), b"x").unwrap();
+
+    remove_sessions(&scratch.dir(), &[oldest.to_string(), middle.to_string()]);
+
+    assert!(session_path(&scratch.dir(), middle).exists());
+    assert!(payload_path(&scratch.dir(), middle).exists());
+    assert!(files_dir(&scratch, middle).exists());
+}
+
 /// 読めない版の `<id>.session` を置き、更新時刻を `modified` にする。
 fn place_unreadable_session(scratch: &Scratch, id: &str, modified: SystemTime) {
     let path = session_path(&scratch.dir(), id);

@@ -230,14 +230,22 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
 
 /// 上限を超えて消すと決めたセッションを、そのロックを持ったまま消す。ロック中かを確かめて
 /// から消すまでの間に `--resume` がロックを取ったものは消さない（R-SESSION）。
+///
+/// `ids` は消す順（古い順）。`<id>.session` を消せなかったら、それより新しいものは消さずに
+/// 止める。古いものを残して新しいものを消すと、古い順に消す規則と逆になる。次の掃除で
+/// 消し直す。
 pub(super) fn remove_sessions(dir: &Path, ids: &[String]) {
     for id in ids {
-        with_free_lock(dir, id, || {
-            // 通常の削除と同じく、最初の失敗で止める。消せなかったものは次の掃除で消す。
+        let session_left = with_free_lock(dir, id, || {
+            // 通常の削除と同じく、最初の失敗で止める。
             if remove_session_and_copy(dir, id).is_ok() {
                 let _ = remove_dir_if_present(&files_path(dir, id));
             }
+            !session_is_absent(dir, id)
         });
+        if session_left == Some(true) {
+            break;
+        }
     }
 }
 

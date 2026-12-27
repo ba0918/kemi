@@ -60,11 +60,12 @@ impl SessionLock {
 /// `--resume` も新しいファイルで取れて、二重に復元されうる（R-SESSION）。unix では取る側が
 /// ファイルの同一性を確かめて防ぐが、Windows では確かめられない。掃除が一覧を読めた
 /// `dir` で使うので、ディレクトリは作らない（無ければ取れず、何もしない）。
-pub(super) fn with_free_lock(dir: &Path, id: &str, action: impl FnOnce()) {
-    if let Ok(Some((file, _))) = try_lock_file(dir, id) {
-        action();
-        drop(file);
-    }
+/// 行ったときは `action` の結果を返す。
+pub(super) fn with_free_lock<R>(dir: &Path, id: &str, action: impl FnOnce() -> R) -> Option<R> {
+    let (file, _) = try_lock_file(dir, id).ok()??;
+    let result = action();
+    drop(file);
+    Some(result)
 }
 
 /// ロックのファイルを作らずに [`with_free_lock`] と同じことをする。ロックのファイルが無ければ、
