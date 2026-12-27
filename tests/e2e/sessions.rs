@@ -645,10 +645,7 @@ async fn a_hand_made_before_suspending_is_returned_after_resuming() {
 async fn live_suspend_and_resume_bring_back_the_comment_and_the_message() {
     let dir = TempDir::new();
     let state = TempDir::new();
-    worktree_fixture(&dir);
-    let mut kemi =
-        Kemi::spawn_with_state(&dir.path, &["--live", LIVE_URL, "--no-open"], &state.path);
-    let id = kemi.review_id();
+    let (kemi, id) = start_live_review(&dir, &state);
     kemi.wait_serving().await;
     kemi.add_live_comment("fix the wording").await;
     let response = kemi
@@ -715,10 +712,7 @@ async fn live_session_with_only_seen_and_collapsed_is_not_kept() {
 async fn live_session_is_listed_with_live_and_the_page_url() {
     let dir = TempDir::new();
     let state = TempDir::new();
-    worktree_fixture(&dir);
-    let mut kemi =
-        Kemi::spawn_with_state(&dir.path, &["--live", LIVE_URL, "--no-open"], &state.path);
-    let id = kemi.review_id();
+    let (kemi, id) = start_live_review(&dir, &state);
     kemi.wait_serving().await;
     kemi.add_live_comment("keep").await;
     signal(&kemi.child, "-INT");
@@ -738,10 +732,7 @@ async fn live_session_is_listed_with_live_and_the_page_url() {
 async fn resume_of_a_live_review_accepts_a_live_port_and_listens_there() {
     let dir = TempDir::new();
     let state = TempDir::new();
-    worktree_fixture(&dir);
-    let mut kemi =
-        Kemi::spawn_with_state(&dir.path, &["--live", LIVE_URL, "--no-open"], &state.path);
-    let id = kemi.review_id();
+    let (kemi, id) = start_live_review(&dir, &state);
     kemi.wait_serving().await;
     kemi.add_live_comment("keep").await;
     signal(&kemi.child, "-INT");
