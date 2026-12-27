@@ -419,3 +419,15 @@ export function currentContentsIndex(tops, view) {
   });
   return current;
 }
+
+/**
+ * 説明の版を開いた後に残す更新通知。開いた版とそれより古い版の通知は消し、開く間に届いた新しい版の
+ * 通知は残す（消すと、次の更新まで新しい版を画面から開けない）。
+ * @template {{ revision: number }} T
+ * @param {T | null} notification
+ * @param {number} opened 開いた版
+ * @returns {T | null}
+ */
+export function notificationAfterOpening(notification, opened) {
+  return notification && notification.revision > opened ? notification : null;
+}

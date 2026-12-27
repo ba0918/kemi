@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex, readsLinesAtMove, keepsLinesFailure, linesFailureReason, MISSING_LINES } from './explanation-model.js';
+import { freshness, resolveCodeReference, foldSavedLines, sameSavedLines, commentsForBlock, sectionCommentCounts, selectionAt, locateSelection, selectionTooLong, readingText, readingOffset, readingPoint, explanationElementId, commentCountDescription, currentContentsIndex, readsLinesAtMove, keepsLinesFailure, linesFailureReason, MISSING_LINES, notificationAfterOpening } from './explanation-model.js';
 
 test('reading and notification freshness use their own base and the screen Code token', () => {
   assert.equal(freshness('review:1', null), 'pending');
@@ -195,4 +195,13 @@ test('only a refusal of the current lines is kept; network and server failures a
   assert.equal(keepsLinesFailure(Object.assign(new Error('x'), {status:404})), true);
   assert.equal(keepsLinesFailure(Object.assign(new Error('x'), {status:500})), false);
   assert.equal(keepsLinesFailure(new TypeError('Failed to fetch')), false);
+});
+test('opening a revision clears the notification of that revision or an older one', () => {
+  assert.equal(notificationAfterOpening({ revision: 3 }, 3), null);
+  assert.equal(notificationAfterOpening({ revision: 2 }, 3), null);
+  assert.equal(notificationAfterOpening(null, 3), null);
+});
+test('a notification of a newer revision that arrived while opening remains', () => {
+  const newer = { revision: 4 };
+  assert.equal(notificationAfterOpening(newer, 3), newer);
 });

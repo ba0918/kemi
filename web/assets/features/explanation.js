@@ -3,7 +3,7 @@ import * as api from "../api.js";
 import { actions } from "../actions.js";
 import { dom } from "../dom.js";
 import { state, fileCacheKey, explanationInteractable } from "../state.js";
-import { resolveCodeReference, explanationElementId } from "../explanation-model.js";
+import { resolveCodeReference, explanationElementId, notificationAfterOpening } from "../explanation-model.js";
 import { collapseDefault, skipHidingLine } from "../model.js";
 import { expandSkip, onResize, showCollapsed } from "./display.js";
 import { applyReview, jumpToEntry, selectIndex } from "./files.js";
@@ -270,7 +270,7 @@ export async function openLatestExplanation() {
     // 入力欄は本文の中にあり、描き直すと消える。下書きは入力のたびに覚えているので、先に閉じる。
     closeExplanationEditor();
     state.explanation.reading = version;
-    state.explanation.notification = null;
+    state.explanation.notification = notificationAfterOpening(state.explanation.notification, version.revision);
     state.explanation.returnTo = false;
     renderExplanationDocument();
     actions.shownPartsReplaced();
