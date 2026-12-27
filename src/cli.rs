@@ -130,8 +130,9 @@ pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli, String> {
                 }
                 cli.resume = Some(id);
             }
-            "-" => cli.manifest = Some("-".to_string()),
-            other if other.starts_with('-') => return Err(format!("unknown flag: {other}")),
+            other if other != "-" && other.starts_with('-') => {
+                return Err(format!("unknown flag: {other}"));
+            }
             path => {
                 if cli.manifest.is_some() {
                     return Err("only one manifest can be given".to_string());
@@ -366,6 +367,9 @@ mod tests {
                 "--explanation may be given only once",
             ),
             (vec!["a.json", "b.json"], "only one manifest can be given"),
+            (vec!["a.json", "-"], "only one manifest can be given"),
+            (vec!["-", "-"], "only one manifest can be given"),
+            (vec!["-", "a.json"], "only one manifest can be given"),
             (vec!["--unknown"], "unknown flag: --unknown"),
         ] {
             assert_eq!(
