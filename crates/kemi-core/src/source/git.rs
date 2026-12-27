@@ -995,7 +995,8 @@ fn head_is_unborn(repo: &Path) -> Result<bool, SourceError> {
 }
 
 /// 終了コードを呼び出し側が読む git の呼び出し。git を起動できなければ Io。
-fn git_output(repo: &Path, args: &[&str]) -> Result<std::process::Output, SourceError> {
+/// git を呼び、終了コードの解釈は呼び出し側に任せる。
+pub(crate) fn git_output(repo: &Path, args: &[&str]) -> Result<std::process::Output, SourceError> {
     Command::new("git")
         .arg("-C")
         .arg(repo)

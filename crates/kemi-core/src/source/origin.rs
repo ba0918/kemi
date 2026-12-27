@@ -15,7 +15,7 @@ use crate::domain::content;
 use crate::domain::diff;
 use crate::domain::origin::{self as origin_domain, BlockOrigin, LineCommit, RangeCommit};
 use crate::domain::review::Side;
-use crate::source::git::{git_log, git_raw_os, git_text, path_from_bytes, show};
+use crate::source::git::{git_log, git_output, git_raw_os, git_text, path_from_bytes, show};
 use crate::source::{FileContent, FileOrigin, SourceError};
 
 /// マージのもう片方の親をたどる深さの上限。これを超えた行は特定できないとする。
@@ -405,7 +405,17 @@ struct Tracer<'a> {
     reverse: HashMap<(String, String, PathBuf), Vec<Option<BlameLine>>>,
     forward: HashMap<(String, String, PathBuf), Vec<Option<BlameLine>>>,
     graphs: HashMap<(String, String), Graph>,
-    merge_bases: HashMap<(String, String), Option<String>>,
+    merge_bases: HashMap<(String, String), MergeBase>,
+}
+
+/// `git merge-base` の結果。
+#[derive(Clone)]
+enum MergeBase {
+    Found(String),
+    /// 共通の祖先が無い（git は 1 で終わり、何も出さない）。
+    NoCommonAncestor,
+    /// git が失敗した。
+    Failed,
 }
 
 impl<'a> Tracer<'a> {
@@ -472,16 +482,21 @@ impl<'a> Tracer<'a> {
         })
     }
 
-    fn merge_base(&mut self, left: &str, right: &str) -> Option<String> {
+    fn merge_base(&mut self, left: &str, right: &str) -> MergeBase {
         let key = (left.to_string(), right.to_string());
         let repo = self.git.repo;
         self.merge_bases
             .entry(key)
             .or_insert_with(|| {
-                git_text(repo, &["merge-base", left, right])
-                    .ok()
-                    .map(|text| text.trim().to_string())
-                    .filter(|sha| !sha.is_empty())
+                let Ok(output) = git_output(repo, &["merge-base", left, right]) else {
+                    return MergeBase::Failed;
+                };
+                let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                match (output.status.code(), sha.is_empty()) {
+                    (Some(0), false) => MergeBase::Found(sha),
+                    (Some(1), true) => MergeBase::NoCommonAncestor,
+                    _ => MergeBase::Failed,
+                }
             })
             .clone()
     }
@@ -535,7 +550,12 @@ impl<'a> Tracer<'a> {
     /// `last` の行が、マージのもう片方の親 `other` の側でどうなったか。
     /// その側に元から無かった行（マージ基点より後に `last` の側で入った行）は None。
     fn trace_into(&mut self, last: &BlameLine, other: &str, depth: u32) -> Option<Trace> {
-        let base = self.merge_base(&last.sha, other)?;
+        let base = match self.merge_base(&last.sha, other) {
+            MergeBase::Found(base) => base,
+            MergeBase::NoCommonAncestor => return None,
+            // 失敗を共通祖先なしと同じにすると、マージが消したことになる。特定できない行にする。
+            MergeBase::Failed => return Some(Trace::Removed { by: Vec::new() }),
+        };
         let (start, path, line) = if base == last.sha {
             (base, last.path.clone(), last.line)
         } else {
@@ -1129,5 +1149,46 @@ mod tests {
             source.origin(&file_id(&review, "f.txt"), false).unwrap(),
             None
         );
+    }
+
+    fn line_of(sha: &str) -> super::BlameLine {
+        super::BlameLine {
+            sha: sha.to_string(),
+            line: 1,
+            path: std::path::PathBuf::from("f.txt"),
+            boundary: false,
+        }
+    }
+
+    #[test]
+    fn a_failed_merge_base_makes_the_other_side_unknown() {
+        // マージ基点を求める git が失敗したとき、「共通祖先なし」と同じにすると、マージが
+        // 行を消したことになる。特定できない行にする（R-ORIGIN）。
+        let repo = TempRepo::new();
+        repo.write("f.txt", "one\n");
+        let commit = repo.add_and_commit("base");
+        let git = super::BlameGit::new(&repo.path);
+        let mut tracer = super::Tracer::new(&git);
+        let missing = "0123456789abcdef0123456789abcdef01234567";
+
+        let traced = tracer.trace_into(&line_of(&commit), missing, 1);
+
+        assert!(matches!(traced, Some(super::Trace::Removed { by }) if by.is_empty()));
+    }
+
+    #[test]
+    fn a_side_without_a_common_ancestor_never_had_the_line() {
+        let repo = TempRepo::new();
+        repo.write("f.txt", "one\n");
+        let commit = repo.add_and_commit("base");
+        repo.git(&["checkout", "-q", "--orphan", "unrelated"]);
+        repo.write("f.txt", "other\n");
+        let unrelated = repo.add_and_commit("unrelated");
+        let git = super::BlameGit::new(&repo.path);
+        let mut tracer = super::Tracer::new(&git);
+
+        let traced = tracer.trace_into(&line_of(&commit), &unrelated, 1);
+
+        assert!(traced.is_none());
     }
 }
