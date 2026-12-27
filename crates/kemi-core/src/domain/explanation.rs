@@ -85,12 +85,16 @@ pub fn validate_version(version: &ExplanationVersion) -> Result<(), ExplanationE
         .unwrap_or("");
     known_generation(&version.base_display_version, review, u128::MAX)
         .map_err(ExplanationError::DisplayVersion)?;
-    validate_document(&ExplanationDocument {
-        sections: version.sections.clone(),
+    #[derive(Serialize)]
+    struct DocumentRef<'a> {
+        sections: &'a [ExplanationSection],
+    }
+
+    validate_sections(&version.sections)?;
+    validate_explanation_size(&DocumentRef {
+        sections: &version.sections,
     })?;
-    let value =
-        serde_json::to_value(version).expect("ExplanationVersion contains only JSON values");
-    validate_explanation_size(&value)
+    validate_explanation_size(version)
 }
 
 /// 説明の保存した行を数える `LineBudget`。文字列値の合計は、版の本文の合計から数え始める
@@ -107,7 +111,7 @@ pub fn explanation_line_budget(
     budget
 }
 
-fn validate_explanation_size(value: &serde_json::Value) -> Result<(), ExplanationError> {
+fn validate_explanation_size<T: Serialize + ?Sized>(value: &T) -> Result<(), ExplanationError> {
     bound(
         "explanation UTF-8 bytes",
         string_bytes(value),
@@ -378,13 +382,18 @@ pub fn block_outdated(original: &ExplanationBlock, sections: &[ExplanationSectio
     })
 }
 pub fn validate_document(document: &ExplanationDocument) -> Result<(), ExplanationError> {
-    bound("sections", document.sections.len(), 1, 128)?;
-    let mut sections = HashSet::new();
+    validate_sections(&document.sections)?;
+    validate_explanation_size(document)
+}
+
+fn validate_sections(sections: &[ExplanationSection]) -> Result<(), ExplanationError> {
+    bound("sections", sections.len(), 1, 128)?;
+    let mut section_ids = HashSet::new();
     let mut blocks = HashSet::new();
-    for (i, section) in document.sections.iter().enumerate() {
+    for (i, section) in sections.iter().enumerate() {
         let path = format!("sections[{i}]");
         id(&format!("{path}.id"), &section.id)?;
-        if !sections.insert(section.id.as_str()) {
+        if !section_ids.insert(section.id.as_str()) {
             return Err(PartError {
                 path: format!("{path}.id"),
                 rule: PartRule::Duplicate,
@@ -411,9 +420,7 @@ pub fn validate_document(document: &ExplanationDocument) -> Result<(), Explanati
         }
     }
     bound("blocks", blocks.len(), 1, 512)?;
-    let value =
-        serde_json::to_value(document).expect("ExplanationDocument contains only JSON values");
-    validate_explanation_size(&value)
+    Ok(())
 }
 fn reference_failure(path: &str, reason: ReferenceFailure) -> ExplanationError {
     ExplanationError::Reference {
