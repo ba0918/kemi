@@ -10,6 +10,15 @@ use std::time::SystemTime;
 use super::SourceError;
 use super::git::{git_raw, git_with_stdin, path_bytes, path_from_bytes, split_z};
 
+/// `repo` の git の中の `name`（`HEAD`、`index`、`refs/heads/main` など）の実際のパス
+/// （`git rev-parse --git-path`）。linked worktree では、ワークツリーごとのものと共通の git
+/// ディレクトリのものとで置き場所が違う。
+pub(crate) fn git_dir_path(repo: &Path, name: &str) -> Result<PathBuf, SourceError> {
+    let output = git_raw(repo, &["rev-parse", "--git-path", name])?;
+    let path = path_from_bytes(output.trim_ascii_end());
+    Ok(repo.join(path))
+}
+
 /// 1 レビューで見張るディレクトリの数の上限（R-LIVE）。
 pub const WATCH_DIRECTORY_LIMIT: usize = 10_000;
 
@@ -102,9 +111,7 @@ impl WorkTree {
     }
 
     fn git_path(&self, name: &str) -> Result<PathBuf, SourceError> {
-        let output = git_raw(&self.root, &["rev-parse", "--git-path", name])?;
-        let path = path_from_bytes(output.trim_ascii_end());
-        Ok(self.root.join(path))
+        git_dir_path(&self.root, name)
     }
 
     /// `starts` とその下の、見張るディレクトリ。作業ツリーの外・`.git` の中・git が無視する

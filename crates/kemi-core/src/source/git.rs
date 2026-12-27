@@ -28,7 +28,7 @@ use crate::domain::review::{FileEntry, Group, ReviewMeta, Side, Status};
 use crate::session::SessionError;
 use crate::source::entry::{OpenedEntry, open_entry};
 use crate::source::origin::{OriginPaths, OriginRange, file_origin};
-use crate::source::work_tree::WorkTree;
+use crate::source::work_tree::{WorkTree, git_dir_path};
 use crate::source::{FileOrigin, Plan, PlanStore, PlannedFile, ReviewSource, SideRef, SourceError};
 
 /// 内容を読まずに統計だけを出す untracked の上限（D6）。
@@ -1034,16 +1034,21 @@ pub fn ref_watch_paths(repo: &Path, reference: &str) -> Result<Vec<PathBuf>, Sou
     let full = git_text(repo, &["rev-parse", "--symbolic-full-name", reference])?
         .trim()
         .to_string();
-    let git_dir = PathBuf::from(git_text(repo, &["rev-parse", "--absolute-git-dir"])?.trim());
+    // linked worktree では HEAD はワークツリーごとの git ディレクトリに、ブランチの参照は
+    // 共通の git ディレクトリにあるので、git にそれぞれの置き場所を聞く。
+    let absolute = |name: &str| {
+        let path = git_dir_path(repo, name)?;
+        std::path::absolute(&path).map_err(|source| SourceError::Io { path, source })
+    };
     let mut paths = Vec::new();
     // HEAD がシンボリック ref のとき、コミットで書き換わるのは参照先の
     // loose ref で、HEAD 自身は書き換わらない。両方を監視して、checkout で
     // 見先が変わる場合と、参照先の ref が進む場合の両方を拾う。
     if reference == "HEAD" || full == "HEAD" {
-        paths.push(git_dir.join("HEAD"));
+        paths.push(absolute("HEAD")?);
     }
     if full.starts_with("refs/") {
-        paths.push(git_dir.join(&full));
+        paths.push(absolute(&full)?);
     }
     Ok(paths)
 }
