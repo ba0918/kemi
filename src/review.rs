@@ -308,6 +308,7 @@ async fn prepare_review(
         live,
         initial_explanation,
         clock: kemi_server::system_clock(),
+        watcher: kemi_server::os_watcher(),
     };
     ReviewStartup {
         listener,

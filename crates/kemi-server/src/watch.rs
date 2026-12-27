@@ -15,6 +15,7 @@ mod tree;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 use tree::{Strategy, TreeWatch};
@@ -23,7 +24,7 @@ use kemi_core::source::work_tree::WorkTree;
 use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::broadcast;
 
-use crate::{Event, Notice, NoticeSink, WatchFallback};
+use crate::{CreateWatcher, Event, Notice, NoticeSink, WatchFallback, WatcherUnavailable};
 
 /// 短期間の複数書き込みを 1 回の通知にまとめる debounce 値（D6）。
 const DEBOUNCE: Duration = Duration::from_millis(500);
@@ -50,14 +51,65 @@ impl Drop for WatchTask {
     }
 }
 
+/// 見張りの作り方と、作れなかったことを 1 回だけ知らせる門。コードの見方の見張りと配れる範囲の
+/// 見張りで分け合い、どちらも作れなくても知らせは 1 回にする（R-LIVE）。
+#[derive(Clone)]
+pub(crate) struct Watchers {
+    create: CreateWatcher,
+    told: Arc<AtomicBool>,
+}
+
+impl Watchers {
+    pub(crate) fn new(create: CreateWatcher) -> Self {
+        Watchers {
+            create,
+            told: Arc::default(),
+        }
+    }
+
+    /// 見張りを作る。作れなければ、まだ知らせていなければ知らせて None を返す。
+    fn create(
+        &self,
+        handler: crate::WatchHandler,
+        notices: &dyn NoticeSink,
+    ) -> Option<Box<dyn Watcher + Send>> {
+        match (self.create)(handler) {
+            Ok(watcher) => Some(watcher),
+            Err(error) => {
+                if !self.told.swap(true, Ordering::SeqCst) {
+                    notices.notify(Notice::ChangesNotWatched(unavailable(&error)));
+                }
+                None
+            }
+        }
+    }
+}
+
+/// Linux の EMFILE。値はどのアーキテクチャでも同じで、この 1 つのために libc は足さない。
+#[cfg(target_os = "linux")]
+const EMFILE: i32 = 24;
+
+/// 見張りを作れなかった誤りを、知らせの理由にする。
+fn unavailable(error: &notify::Error) -> WatcherUnavailable {
+    #[cfg(target_os = "linux")]
+    if let notify::ErrorKind::Io(io) = &error.kind
+        && io.raw_os_error() == Some(EMFILE)
+    {
+        return WatcherUnavailable::InotifyInstances;
+    }
+    WatcherUnavailable::Failed(error.to_string())
+}
+
 /// 新側の供給元を見張り、変われば `Event::Update` を送る。`tree` があれば作業ツリー全体を
 /// 見張り、見張れなければ `paths`（起動時の差分のファイル）だけに落として `notices` に 1 回
-/// 知らせる。登録は別スレッドで行い、起動の応答を待たせない。
+/// 知らせる。見張りそのものを作れなければ何も見張らない（知らせは `watchers` が出す）。登録は
+/// 別スレッドで行い、起動の応答を待たせない。
 pub(crate) fn start(
     paths: Vec<PathBuf>,
     tree: Option<WorkTree>,
     events: broadcast::Sender<Event>,
     notices: Arc<dyn NoticeSink>,
+    watchers: Watchers,
 ) -> Option<WatchTask> {
     if paths.is_empty() && tree.is_none() {
         return None;
@@ -65,9 +117,10 @@ pub(crate) fn start(
     let (sender, receiver) = std::sync::mpsc::channel();
     let events_sender = sender.clone();
     let thread = std::thread::spawn(move || {
-        let Ok(mut watcher) = notify::recommended_watcher(move |event| {
+        let handler = Box::new(move |event| {
             let _ = events_sender.send(WatchMessage::Changed(event));
-        }) else {
+        });
+        let Some(mut watcher) = watchers.create(handler, notices.as_ref()) else {
             return;
         };
 
@@ -86,15 +139,15 @@ pub(crate) fn start(
         // 見張りはその下を全部含むので、見張れなかったときだけ足す（Windows ではディレクトリの
         // 見張りがそのディレクトリの改名や削除を妨げる）。
         if strategy == Strategy::PerDirectory || tree.is_none() {
-            diff.ensure(&mut watcher);
+            diff.ensure(watcher.as_mut());
         }
         let mut whole = tree.and_then(|tree| {
-            TreeWatch::start(&mut watcher, tree, strategy, diff.directories.clone())
+            TreeWatch::start(watcher.as_mut(), tree, strategy, diff.directories.clone())
                 .map_err(|fallback| notices.notify(Notice::WorkTreeNotWatched(fallback)))
                 .ok()
         });
         if whole.is_none() {
-            diff.ensure(&mut watcher);
+            diff.ensure(watcher.as_mut());
         }
 
         let mut debounce = Debounce::new(DEBOUNCE);
@@ -127,12 +180,12 @@ pub(crate) fn start(
                         .iter()
                         .any(|event| changes_a_watched_file(event, &files));
                     if let Some(tree) = whole.as_mut() {
-                        match tree.changes(&mut watcher, &batch, &files) {
+                        match tree.changes(watcher.as_mut(), &batch, &files) {
                             Ok(tree_changed) => changed |= tree_changed,
                             Err(fallback) => fall_back(
                                 &mut whole,
                                 &mut diff,
-                                &mut watcher,
+                                watcher.as_mut(),
                                 notices.as_ref(),
                                 fallback,
                             ),
@@ -152,12 +205,12 @@ pub(crate) fn start(
             }
             if rules.take_due(Instant::now())
                 && let Some(tree) = whole.as_mut()
-                && let Err(fallback) = tree.rewalk(&mut watcher)
+                && let Err(fallback) = tree.rewalk(watcher.as_mut())
             {
                 fall_back(
                     &mut whole,
                     &mut diff,
-                    &mut watcher,
+                    watcher.as_mut(),
                     notices.as_ref(),
                     fallback,
                 );
@@ -177,7 +230,7 @@ pub(crate) fn start(
 fn fall_back(
     whole: &mut Option<TreeWatch>,
     diff: &mut DiffWatch,
-    watcher: &mut impl Watcher,
+    watcher: &mut (impl Watcher + ?Sized),
     notices: &dyn NoticeSink,
     fallback: WatchFallback,
 ) {
@@ -198,7 +251,7 @@ struct DiffWatch {
 
 impl DiffWatch {
     /// まだ見張っていなければ見張る。
-    fn ensure(&mut self, watcher: &mut impl Watcher) {
+    fn ensure(&mut self, watcher: &mut (impl Watcher + ?Sized)) {
         if std::mem::replace(&mut self.watched, true) {
             return;
         }
@@ -209,7 +262,7 @@ impl DiffWatch {
 
     /// 見張っていても、もう一度見張る。消えて作り直されたディレクトリは作業ツリー全体の
     /// 見張りが足し直していて、それを外すとこちらの見張りも無くなっている。
-    fn watch_again(&mut self, watcher: &mut impl Watcher) {
+    fn watch_again(&mut self, watcher: &mut (impl Watcher + ?Sized)) {
         self.watched = false;
         self.ensure(watcher);
     }
@@ -230,18 +283,21 @@ impl ServedWatch {
 }
 
 /// 範囲の中のファイルが変わったら `reload` に知らせる。配ったファイルのディレクトリを
-/// 見張れなかったときは `notices` に知らせる。
+/// 見張れなかったときは `notices` に知らせる。見張りそのものを作れなければ何も見張らない
+/// （知らせは `watchers` が出し、コードの見方の見張りと合わせて 1 回）。
 pub(crate) fn start_served(
     root: PathBuf,
     reload: broadcast::Sender<()>,
     notices: Arc<dyn NoticeSink>,
+    watchers: Watchers,
 ) -> ServedWatch {
     let (sender, receiver) = std::sync::mpsc::channel();
     let events = sender.clone();
     let thread = std::thread::spawn(move || {
-        let Ok(mut watcher) = notify::recommended_watcher(move |event| {
+        let handler = Box::new(move |event| {
             let _ = events.send(WatchMessage::Changed(event));
-        }) else {
+        });
+        let Some(mut watcher) = watchers.create(handler, notices.as_ref()) else {
             return;
         };
         let root = canonical(root);

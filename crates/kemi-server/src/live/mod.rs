@@ -184,6 +184,7 @@ impl LiveState {
         assets: Arc<dyn Assets>,
         review_port: u16,
         notices: Arc<dyn crate::NoticeSink>,
+        watchers: crate::watch::Watchers,
     ) -> Self {
         let (reload, _) = tokio::sync::broadcast::channel(16);
         let served = match &target {
@@ -192,6 +193,7 @@ impl LiveState {
                 info.root.clone(),
                 reload.clone(),
                 notices,
+                watchers,
             )),
         };
         LiveState {

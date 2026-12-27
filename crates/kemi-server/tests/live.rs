@@ -183,6 +183,8 @@ struct LiveLaunch {
     code_view: bool,
     snapshots: Vec<PageSnapshot>,
     last_snapshot_number: u32,
+    notices: Arc<dyn NoticeSink>,
+    watcher: kemi_server::CreateWatcher,
 }
 
 impl LiveLaunch {
@@ -196,6 +198,8 @@ impl LiveLaunch {
             code_view: false,
             snapshots: Vec::new(),
             last_snapshot_number: 0,
+            notices: Arc::new(Quiet),
+            watcher: kemi_server::os_watcher(),
         }
     }
 }
@@ -211,7 +215,7 @@ async fn start_live(launch: LiveLaunch) -> Running {
         token: "test-token".to_string(),
         results: None,
         session: launch.session,
-        notices: Arc::new(Quiet),
+        notices: launch.notices,
         share_address: None,
         agent: launch.agent,
         live: Some(LiveParams {
@@ -226,6 +230,7 @@ async fn start_live(launch: LiveLaunch) -> Running {
         }),
         initial_explanation: None,
         clock: kemi_server::system_clock(),
+        watcher: launch.watcher,
     };
     let task = tokio::spawn(serve(listener, params));
     Running {
@@ -1995,4 +2000,74 @@ async fn a_reply_with_variants_or_applied_is_refused_as_not_supported_yet_in_a_l
             "{error}"
         );
     }
+}
+
+// ---- 見張りを作れないとき（R-LIVE） ----
+
+/// サーバが起動側に知らせたことを記録する。
+#[derive(Default)]
+struct RecordingNotices(std::sync::Mutex<Vec<Notice>>);
+
+impl NoticeSink for RecordingNotices {
+    fn notify(&self, notice: Notice) {
+        self.0.lock().unwrap().push(notice);
+    }
+}
+
+/// ファイルの無いソースのうち、コードの見方が `path` を見張るもの。
+struct WatchingSource(std::path::PathBuf);
+
+impl ReviewSource for WatchingSource {
+    fn content_side(
+        &self,
+        file_id: &str,
+        side: kemi_core::domain::review::Side,
+    ) -> Result<Option<Vec<u8>>, SourceError> {
+        EmptySource.content_side(file_id, side)
+    }
+
+    fn review(&self) -> Result<ReviewMeta, SourceError> {
+        EmptySource.review()
+    }
+
+    fn content(&self, file_id: &str) -> Result<FileContent, SourceError> {
+        EmptySource.content(file_id)
+    }
+
+    fn watch_paths(&self) -> Vec<std::path::PathBuf> {
+        vec![self.0.clone()]
+    }
+}
+
+#[tokio::test]
+async fn a_live_file_review_without_watchers_reports_it_once() {
+    let root = Scratch::new("no-watcher");
+    root.write("index.html", "<!doctype html><title>page</title>");
+    let notices = Arc::new(RecordingNotices::default());
+    let mut running = start_live(LiveLaunch {
+        source: Arc::new(WatchingSource(root.0.join("index.html"))),
+        notices: notices.clone(),
+        watcher: Arc::new(|_| Err(notify::Error::generic("no watcher in this test"))),
+        ..LiveLaunch::new(
+            LiveTarget::File {
+                path: "index.html".to_string(),
+            },
+            root.0.clone(),
+        )
+    })
+    .await;
+    assert_eq!(open_as_page(&running, "/index.html").await.status(), 200);
+
+    // 止めると両方の見張りのスレッドを回収するので、その後は知らせが出揃っている。
+    running.task.abort();
+    let _ = (&mut running.task).await;
+
+    let unwatched = notices
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
+        .count();
+    assert_eq!(unwatched, 1);
 }

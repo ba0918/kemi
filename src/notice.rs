@@ -1,6 +1,6 @@
 //! サーバからの知らせを stderr の 1 行にする。ライブラリは出力せず、書き方はここで決める。
 
-use kemi_server::{Notice, NoticeSink, WatchFallback};
+use kemi_server::{Notice, NoticeSink, WatchFallback, WatcherUnavailable};
 
 /// 知らせを stderr に書く。
 pub struct StderrNotices;
@@ -49,6 +49,18 @@ pub fn notice_line(notice: &Notice) -> String {
             };
             format!("kemi: watching only the files in the starting diff for updates: {reason}")
         }
+        Notice::ChangesNotWatched(unavailable) => {
+            let reason = match unavailable {
+                #[cfg(target_os = "linux")]
+                WatcherUnavailable::InotifyInstances => "no inotify instance is left \
+                     (fs.inotify.max_user_instances, or the open file limit)"
+                    .to_string(),
+                WatcherUnavailable::Failed(reason) => reason.clone(),
+            };
+            format!(
+                "kemi: cannot watch for changes, so changes made during the review will not show up on the page: {reason}"
+            )
+        }
     }
 }
 
@@ -88,6 +100,37 @@ mod tests {
             lines: None,
         };
         assert_eq!(notice_line(&notice), "kemi: comment src/a.rs old file-wide");
+    }
+
+    // e2e の監視の検査は、見張りを作れなかったことをこの行の頭で見分ける。
+    #[test]
+    fn a_watcher_that_cannot_be_created_is_reported_with_what_the_page_misses() {
+        let notice = Notice::ChangesNotWatched(WatcherUnavailable::Failed("refused".to_string()));
+        assert_eq!(
+            notice_line(&notice),
+            "kemi: cannot watch for changes, so changes made during the review will not show up on the page: refused"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_inotify_instance_limit_is_named_by_its_setting() {
+        let notice = Notice::ChangesNotWatched(WatcherUnavailable::InotifyInstances);
+        assert_eq!(
+            notice_line(&notice),
+            "kemi: cannot watch for changes, so changes made during the review will not show up on the page: \
+             no inotify instance is left (fs.inotify.max_user_instances, or the open file limit)"
+        );
+    }
+
+    #[test]
+    fn the_fallback_to_the_starting_diff_keeps_its_line() {
+        let notice =
+            Notice::WorkTreeNotWatched(WatchFallback::TooManyDirectories { limit: 10_000 });
+        assert_eq!(
+            notice_line(&notice),
+            "kemi: watching only the files in the starting diff for updates: more than 10000 directories to watch"
+        );
     }
 
     #[test]

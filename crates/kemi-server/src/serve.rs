@@ -261,6 +261,7 @@ async fn run_servers(
     };
 
     let agent = AgentLink::new((params.clock)(), &initial_state.channel.events);
+    let watchers = watch::Watchers::new(params.watcher);
     let state = Arc::new(AppState {
         sources,
         initial_review: Mutex::new(initial_review),
@@ -309,6 +310,7 @@ async fn run_servers(
         state.sources.work_tree(),
         state.events.clone(),
         state.notices.clone(),
+        watchers.clone(),
     );
 
     let app = api::router(state.clone());
@@ -330,6 +332,7 @@ async fn run_servers(
             state.assets.clone(),
             address.port(),
             state.notices.clone(),
+            watchers,
         ));
         let relay = axum::serve(live_listener, live::router(live_state));
         let stop = stopping(&state);

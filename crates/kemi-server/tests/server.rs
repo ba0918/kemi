@@ -347,6 +347,7 @@ struct Launch {
     agent: Option<AgentParams>,
     initial_explanation: Option<kemi_core::domain::explanation::ExplanationDocument>,
     clock: kemi_server::Clock,
+    watcher: kemi_server::CreateWatcher,
 }
 
 impl Launch {
@@ -360,6 +361,7 @@ impl Launch {
             agent: None,
             initial_explanation: None,
             clock: kemi_server::system_clock(),
+            watcher: kemi_server::os_watcher(),
         }
     }
 }
@@ -420,6 +422,7 @@ impl TestServer {
             live: None,
             initial_explanation: launch.initial_explanation,
             clock: launch.clock,
+            watcher: launch.watcher,
         };
         let task = tokio::spawn(serve(listener, params));
         TestServer {

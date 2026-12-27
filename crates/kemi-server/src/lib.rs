@@ -179,6 +179,20 @@ pub enum Notice {
     /// worktree の作業ツリー全体を見張れず、起動時の差分のファイルだけを見張る形に落とした。
     /// レビューの間に 1 回だけ出す（R-LIVE）。
     WorkTreeNotWatched(WatchFallback),
+    /// OS の見張りそのものを作れず、レビューの間の変更はページに届かない。コードの見方と
+    /// `--live <ファイル>` のページの見方の両方で作れなくても、レビューの間に 1 回だけ出す（R-LIVE）。
+    ChangesNotWatched(WatcherUnavailable),
+}
+
+/// OS の見張りを作れなかった理由（R-LIVE）。
+#[derive(Debug)]
+pub enum WatcherUnavailable {
+    /// inotify のインスタンスを作れなかった（EMFILE）。ユーザーごとのインスタンスの数の上限か、
+    /// プロセスが開けるファイルの数の上限に当たっている。どちらかは誤りからは分からない。
+    #[cfg(target_os = "linux")]
+    InotifyInstances,
+    /// そのほかの理由。OS の誤りの文言。
+    Failed(String),
 }
 
 /// 作業ツリー全体の見張りをやめた理由（R-LIVE）。
@@ -273,6 +287,22 @@ pub fn system_clock() -> Clock {
     Arc::new(kemi_core::session::now_millis)
 }
 
+/// 見張りが変化を渡す先。
+pub type WatchHandler = Box<dyn FnMut(notify::Result<notify::Event>) + Send>;
+
+/// OS の見張りを作る（R-LIVE）。起動側は [`os_watcher`] を渡す。テストは作れない見張りや、
+/// OS を使わない見張りを渡す。
+pub type CreateWatcher =
+    Arc<dyn Fn(WatchHandler) -> notify::Result<Box<dyn notify::Watcher + Send>> + Send + Sync>;
+
+/// この OS の見張り。
+pub fn os_watcher() -> CreateWatcher {
+    Arc::new(|handler| {
+        let watcher = notify::recommended_watcher(handler)?;
+        Ok(Box::new(watcher))
+    })
+}
+
 pub struct ServeParams {
     pub source: Arc<dyn ReviewSource>,
     pub assets: Arc<dyn Assets>,
@@ -294,6 +324,8 @@ pub struct ServeParams {
     pub initial_explanation: Option<ExplanationDocument>,
     /// エージェントの状態に使う時計。テストは時刻を進められる時計を渡す。
     pub clock: Clock,
+    /// 新側の供給元と、`--live <ファイル>` の配れる範囲を見張る見張りの作り方（R-LIVE）。
+    pub watcher: CreateWatcher,
 }
 
 /// エージェント用の API の待ち受け（R-AGENT-LINK）。

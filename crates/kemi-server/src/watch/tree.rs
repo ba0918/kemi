@@ -56,7 +56,7 @@ pub(super) struct TreeWatch {
 
 impl TreeWatch {
     pub(super) fn start(
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         tree: WorkTree,
         strategy: Strategy,
         kept: HashSet<PathBuf>,
@@ -94,7 +94,7 @@ impl TreeWatch {
 
     /// 根に再帰の見張りを 1 つだけ付ける。辿らないので上限も無い。
     fn start_recursive(
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         tree: WorkTree,
         kept: HashSet<PathBuf>,
     ) -> Result<Self, WatchFallback> {
@@ -120,7 +120,7 @@ impl TreeWatch {
     /// `.git` の中は見張らないが、`info/exclude` が変わると無視するものが変わるので、その変化を
     /// 受け取る。根の再帰の見張りの下にあれば足さない。見張れなくても作業ツリーの見張りは
     /// 続ける（無いリポジトリもある）。
-    fn watch_exclude(&mut self, watcher: &mut impl Watcher) {
+    fn watch_exclude(&mut self, watcher: &mut (impl Watcher + ?Sized)) {
         let Ok(exclude) = self.tree.exclude_file() else {
             return;
         };
@@ -153,7 +153,10 @@ impl TreeWatch {
     /// ようになったディレクトリの見張りを外す。上限を超えるか OS が断ったら Err。
     /// 根の再帰の見張りは無視したものの下も見張っているので、何もしない（覚えた判定は
     /// 規則が変わったときに忘れている）。
-    pub(super) fn rewalk(&mut self, watcher: &mut impl Watcher) -> Result<(), WatchFallback> {
+    pub(super) fn rewalk(
+        &mut self,
+        watcher: &mut (impl Watcher + ?Sized),
+    ) -> Result<(), WatchFallback> {
         if self.strategy == Strategy::RecursiveRoot {
             return Ok(());
         }
@@ -192,7 +195,7 @@ impl TreeWatch {
     /// ディレクトリの見張りを足す。上限を超えるか OS が断ったら Err で、呼び出し側が `stop` する。
     fn add(
         &mut self,
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         directories: Vec<PathBuf>,
     ) -> Result<(), WatchFallback> {
         let mut paths = watcher.paths_mut();
@@ -220,7 +223,7 @@ impl TreeWatch {
     }
 
     /// ここで足した見張りをすべて外し、差分のファイルの見張りだけを残す。
-    pub(super) fn stop(&mut self, watcher: &mut impl Watcher) {
+    pub(super) fn stop(&mut self, watcher: &mut (impl Watcher + ?Sized)) {
         let mut paths = watcher.paths_mut();
         if self.strategy == Strategy::RecursiveRoot {
             let _ = paths.remove(self.tree.root());
@@ -241,7 +244,7 @@ impl TreeWatch {
     /// は無視されないと分かっているので聞かない。
     pub(super) fn changes(
         &mut self,
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         events: &[notify::Event],
         files: &HashSet<PathBuf>,
     ) -> Result<bool, WatchFallback> {
@@ -354,7 +357,7 @@ impl TreeWatch {
     /// 変化があったかを数え、消えたディレクトリを外し、新しいディレクトリを見張りに足す。
     fn apply_changes(
         &mut self,
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         occurrences: Vec<Occurrence>,
         gone: &HashSet<PathBuf>,
         known: &HashSet<PathBuf>,
@@ -433,7 +436,7 @@ impl TreeWatch {
 
     fn watch_new_directories(
         &mut self,
-        watcher: &mut impl Watcher,
+        watcher: &mut (impl Watcher + ?Sized),
         directories: &[PathBuf],
     ) -> Result<(), WatchFallback> {
         let room = WATCH_DIRECTORY_LIMIT.saturating_sub(self.directories.len());

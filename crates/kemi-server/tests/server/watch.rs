@@ -263,3 +263,76 @@ async fn live_rewritten_history_comment_outdated_with_original_group() {
     assert_eq!(comment["group_title"], "fix: three");
     assert_eq!(comment["outdated"], true);
 }
+
+/// 見張りを作ろうとすると断られる。
+fn refused_watcher() -> kemi_server::CreateWatcher {
+    Arc::new(|_| Err(notify::Error::generic("no watcher in this test")))
+}
+
+/// 見張りを作れ、何も届けない。OS の見張りを使わずに「作れたとき」を試す。
+fn silent_watcher() -> kemi_server::CreateWatcher {
+    Arc::new(|_| Ok(Box::new(notify::NullWatcher)))
+}
+
+fn changes_not_watched(notices: &RecordingNotices) -> usize {
+    notices
+        .notices
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
+        .count()
+}
+
+/// 未コミットの変更が 1 つある worktree。
+fn changed_worktree() -> (TempRepo, Arc<GitSource>) {
+    let repo = TempRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit("base");
+    repo.write("a.txt", "initial change\n");
+    let source = Arc::new(GitSource::new(repo.path.clone(), GitMode::Worktree));
+    (repo, source)
+}
+
+#[tokio::test]
+async fn a_watcher_that_cannot_be_created_is_reported_once_and_the_review_still_submits() {
+    let (_repo, source) = changed_worktree();
+    let server = TestServer::launch(Launch {
+        watcher: refused_watcher(),
+        ..Launch::new(source)
+    })
+    .await;
+    let notices = server.notices.clone();
+
+    assert_eq!(server.get("api/review").await.status(), 200);
+    let response = server
+        .post("api/submit", json!({"verdict": "approved"}))
+        .await;
+    assert_eq!(response.status(), 200);
+    server.finish().await;
+
+    assert_eq!(changes_not_watched(&notices), 1);
+}
+
+#[tokio::test]
+async fn a_watcher_that_is_created_reports_nothing() {
+    let (_repo, source) = changed_worktree();
+    let server = TestServer::launch(Launch {
+        watcher: silent_watcher(),
+        ..Launch::new(source)
+    })
+    .await;
+    let notices = server.notices.clone();
+
+    let response = server
+        .post("api/submit", json!({"verdict": "approved"}))
+        .await;
+    assert_eq!(response.status(), 200);
+    server.finish().await;
+
+    assert_eq!(changes_not_watched(&notices), 0);
+    assert!(
+        !notices.any(|notice| matches!(notice, Notice::WorkTreeNotWatched(_))),
+        "a watcher that accepts every directory fell back"
+    );
+}

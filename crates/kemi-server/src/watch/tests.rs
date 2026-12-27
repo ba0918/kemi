@@ -19,6 +19,7 @@ fn dropping_repeated_file_watchers_releases_their_threads_without_an_event() {
                 None,
                 events,
                 Arc::new(SilentNotices),
+                Watchers::new(crate::os_watcher()),
             );
             receiver
         };
@@ -41,7 +42,12 @@ fn dropping_repeated_served_watchers_releases_their_threads_without_an_event() {
     for _ in 0..8 {
         let receiver = {
             let (reload, receiver) = broadcast::channel(1);
-            let _watch = start_served(root.clone(), reload, Arc::new(SilentNotices));
+            let _watch = start_served(
+                root.clone(),
+                reload,
+                Arc::new(SilentNotices),
+                Watchers::new(crate::os_watcher()),
+            );
             receiver
         };
         receivers.push(receiver);
@@ -536,4 +542,27 @@ fn remaining_wait_counts_down_only_while_a_change_is_pending() {
 
     assert!(debounce.take_due(at(base, 600)));
     assert_eq!(debounce.remaining(at(base, 600)), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn running_out_of_inotify_instances_is_told_apart_from_other_failures() {
+    let exhausted = notify::Error::io(std::io::Error::from_raw_os_error(EMFILE));
+    assert!(matches!(
+        unavailable(&exhausted),
+        WatcherUnavailable::InotifyInstances
+    ));
+
+    let other = notify::Error::io(std::io::Error::from_raw_os_error(EMFILE + 1));
+    assert!(matches!(unavailable(&other), WatcherUnavailable::Failed(_)));
+}
+
+#[test]
+fn a_failure_to_create_the_watcher_carries_its_reason() {
+    let refused = notify::Error::generic("refused");
+    match unavailable(&refused) {
+        WatcherUnavailable::Failed(reason) => assert_eq!(reason, "refused"),
+        #[cfg(target_os = "linux")]
+        WatcherUnavailable::InotifyInstances => panic!("a generic error is not the instance limit"),
+    }
 }
