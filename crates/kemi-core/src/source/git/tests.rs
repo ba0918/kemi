@@ -480,6 +480,53 @@ fn worktree_deleted_file_shows_delete() {
     assert_eq!(content.new, None);
 }
 
+#[test]
+fn worktree_lists_a_path_recreated_after_its_deletion_was_staged_once() {
+    // 削除をステージした後に作り直したファイルは、`git diff HEAD` と未追跡の一覧の両方に出る。
+    // 作業ツリーのレビューは HEAD と作業ツリーを比べるので、1 つの変更として並べる。
+    let repo = TempRepo::new();
+    repo.write("f.txt", "one\ntwo\n");
+    repo.add_and_commit("base");
+    repo.git(&["rm", "-q", "--cached", "f.txt"]);
+    repo.write("f.txt", "one\nTWO\nthree\n");
+    let source = source(&repo, GitMode::Worktree);
+
+    let review = source.review().unwrap();
+
+    let listed: Vec<_> = review.groups[0]
+        .files
+        .iter()
+        .filter(|file| file.path == "f.txt")
+        .collect();
+    assert_eq!(listed.len(), 1);
+    let entry = listed[0];
+    assert_eq!(entry.status, Status::Modify);
+    assert_eq!((entry.add, entry.del), (2, 1));
+    let content = source.content(&entry.id).unwrap();
+    assert_eq!(content.old.unwrap(), b"one\ntwo\n");
+    assert_eq!(content.new.unwrap(), b"one\nTWO\nthree\n");
+}
+
+#[test]
+fn worktree_does_not_list_a_path_recreated_with_its_head_content() {
+    // HEAD と作業ツリーの内容が同じなら、作業ツリーのレビューでは変更ではない。
+    let repo = TempRepo::new();
+    repo.write("f.txt", "one\ntwo\n");
+    repo.write("other.txt", "a\n");
+    repo.add_and_commit("base");
+    repo.git(&["rm", "-q", "--cached", "f.txt"]);
+    repo.write("other.txt", "b\n");
+
+    let review = source(&repo, GitMode::Worktree).review().unwrap();
+
+    let paths: Vec<_> = review.groups[0]
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    assert_eq!(paths, ["other.txt"]);
+}
+
 /// 変更が多いとパスで分けて並列に引く。まとめた一覧も、1 回の `git diff` と同じ
 /// git の出力の順（パスのバイト列の順、R-VIEW）にする。`a.rs` と `a/` のように、
 /// 構成要素ごとの比較とバイト列の比較で前後が入れ替わるパスを含める。

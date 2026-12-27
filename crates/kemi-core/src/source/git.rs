@@ -194,51 +194,32 @@ impl GitSource {
             )
         };
 
+        // 削除をステージした後に作り直したパスは、`git diff HEAD` にも未追跡の一覧にも出る。
+        // HEAD と作業ツリーを比べ直して 1 つにまとめる。
+        let from_head: HashMap<PathBuf, usize> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.old_path.is_none() && entry.status != Status::Add)
+            .map(|(index, entry)| (entry.path.clone(), index))
+            .collect();
+        let mut unchanged = Vec::new();
         let added = git_raw(&self.repo, listing)?;
         for path in split_z(&added) {
-            let full = self.repo.join(path_from_bytes(path));
-            // symlink は辿らない。通常のファイルでないもの（symlink、入れ子のリポジトリ、FIFO）は
-            // 巨大なファイルと同じく内容を読まない。一覧の後に消えたものは並べない。
-            let io_error = |source| SourceError::Io {
-                path: full.clone(),
-                source,
+            let path = path_from_bytes(path);
+            let Some(read) = read_untracked(&self.repo.join(&path))? else {
+                continue;
             };
-            let file = match open_entry(&full) {
-                Ok(OpenedEntry::File(file)) => Some(file),
-                Ok(OpenedEntry::Link | OpenedEntry::Other) => None,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(source) => return Err(io_error(source)),
-            };
-            let readable = match file {
-                Some(file) => {
-                    let size = file.metadata().map_err(io_error)?.len();
-                    (size <= UNTRACKED_LIMIT).then_some(file)
-                }
-                None => None,
-            };
-            let content_skipped = readable.is_none();
-            let (add, binary, new_lines) = if let Some(mut file) = readable {
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).map_err(io_error)?;
-                if content::is_binary(&bytes) {
-                    (0, true, None)
-                } else {
-                    let lines = content::line_count(&bytes);
-                    (lines as u64, false, u32::try_from(lines).ok())
-                }
-            } else {
-                (0, true, None)
-            };
-            entries.push(DiffEntry {
-                new_lines,
-                path: path_from_bytes(path),
-                old_path: None,
-                status: Status::Add,
-                add,
-                del: 0,
-                binary,
-                content_skipped,
-            });
+            match from_head.get(&path) {
+                Some(&index) => match recreated_entry(&self.repo, &path, read)? {
+                    Some(entry) => entries[index] = entry,
+                    None => unchanged.push(index),
+                },
+                None => entries.push(read.into_added(path)),
+            }
+        }
+        unchanged.sort_unstable();
+        for index in unchanged.into_iter().rev() {
+            entries.remove(index);
         }
 
         let group_id = "worktree";
@@ -722,6 +703,105 @@ impl ReviewSource for GitSource {
             SideRef::Absent | SideRef::Inline(_) => Ok(None),
         }
     }
+}
+
+/// 作業ツリーの一覧に足すファイルを読んだもの。`bytes` は読まなかったとき None（symlink、
+/// 入れ子のリポジトリ、FIFO などの通常のファイルでないものと、上限を超えるもの）。
+struct UntrackedFile {
+    bytes: Option<Vec<u8>>,
+}
+
+impl UntrackedFile {
+    /// 新規のファイルとしてのエントリ。読まなかったものは巨大なファイルと同じく統計だけ。
+    fn into_added(self, path: PathBuf) -> DiffEntry {
+        let (add, binary, new_lines) = match &self.bytes {
+            Some(bytes) if !content::is_binary(bytes) => {
+                let lines = content::line_count(bytes);
+                (lines as u64, false, u32::try_from(lines).ok())
+            }
+            Some(_) | None => (0, true, None),
+        };
+        DiffEntry {
+            new_lines,
+            path,
+            old_path: None,
+            status: Status::Add,
+            add,
+            del: 0,
+            binary,
+            content_skipped: self.bytes.is_none(),
+        }
+    }
+}
+
+/// 一覧に足すファイルを読む。symlink は辿らない。一覧の後に消えたものは None。
+fn read_untracked(full: &Path) -> Result<Option<UntrackedFile>, SourceError> {
+    let io_error = |source| SourceError::Io {
+        path: full.to_path_buf(),
+        source,
+    };
+    let mut file = match open_entry(full) {
+        Ok(OpenedEntry::File(file)) => file,
+        Ok(OpenedEntry::Link | OpenedEntry::Other) => {
+            return Ok(Some(UntrackedFile { bytes: None }));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(io_error(source)),
+    };
+    if file.metadata().map_err(io_error)?.len() > UNTRACKED_LIMIT {
+        return Ok(Some(UntrackedFile { bytes: None }));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(io_error)?;
+    Ok(Some(UntrackedFile { bytes: Some(bytes) }))
+}
+
+/// HEAD にあり、インデックスから外れて作業ツリーにあるパスの変更。HEAD の内容と作業ツリーの
+/// ファイルから求め直す。同じ内容なら変更ではないので None。どちらかを読まなかったときは、
+/// 内容を比べられないので統計だけの変更にする。
+fn recreated_entry(
+    repo: &Path,
+    path: &Path,
+    file: UntrackedFile,
+) -> Result<Option<DiffEntry>, SourceError> {
+    let spec = git_spec("HEAD:", path);
+    let head = match file.bytes {
+        Some(_) => match command::object_size(repo, &spec)? {
+            Some(size) if size <= UNTRACKED_LIMIT => Some(command::show(repo, &spec)?),
+            Some(_) | None => None,
+        },
+        None => None,
+    };
+    let modified =
+        |add: u32, del: u32, binary: bool, new_lines: Option<u32>, skipped: bool| DiffEntry {
+            new_lines,
+            path: path.to_path_buf(),
+            old_path: None,
+            status: Status::Modify,
+            add: u64::from(add),
+            del: u64::from(del),
+            binary,
+            content_skipped: skipped,
+        };
+    let (Some(old), Some(new)) = (head, file.bytes) else {
+        return Ok(Some(modified(0, 0, true, None, true)));
+    };
+    if old == new {
+        return Ok(None);
+    }
+    if content::is_binary(&old) || content::is_binary(&new) {
+        return Ok(Some(modified(0, 0, true, None, false)));
+    }
+    let old_lines = content::lines(&String::from_utf8_lossy(&old));
+    let new_lines = content::lines(&String::from_utf8_lossy(&new));
+    let (add, del) = crate::domain::diff::line_stats(&old_lines, &new_lines);
+    Ok(Some(modified(
+        add,
+        del,
+        false,
+        u32::try_from(new_lines.len()).ok(),
+        false,
+    )))
 }
 
 /// `prefix` に生のパスをつないで 1 つの git 引数（例 `HEAD:src/a.rs`）にする。
