@@ -108,6 +108,12 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | Release plan | `dist plan`（cargo-dist をローカルに入れて実行） |
 
 ブラウザの検査（表の Browser の行）は、agent-browser 0.45.1 で通ることを確認している。
+CSS のセレクタでの click と fill は、`scripts/lib/browser.mjs` の `click`・`fill` を通して
+`agent-browser find first <selector> click|fill` で行う。0.45.1 の click・fill は、`--live` のレビュー画面の
+隠れたスナップショットの枠のために 1 回ごとに約 3.5 秒待つが、`find first` はその待ちをしない
+（文書にある約束ではないので、版を上げたら確認する）。
+検査は既定で Chrome に `--disable-background-timer-throttling` を渡す（呼び出し側の `AGENT_BROWSER_ARGS` の後ろに足す）。
+`KEMI_BROWSER_THROTTLE_TIMERS=1` を付けて走らせると渡さず、Chrome の通常のタイマーで走る。
 
 ## Conventions specific to this project
 
