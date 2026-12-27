@@ -26,9 +26,10 @@ pub(super) fn too_large() -> Response {
 pub(super) async fn reachable(state: &LiveState, path: Option<&str>) -> bool {
     match &state.target {
         LiveTarget::Url { authority, .. } => TcpStream::connect(authority.as_str()).await.is_ok(),
+        // 通常の配信と同じく、パス自体の符号化を解き、`..` を含むものは断る。
         LiveTarget::File { .. } => path
-            .and_then(|path| path.strip_prefix('/'))
-            .is_some_and(|relative| super::files::resolve(&state.info.root, relative).is_some()),
+            .and_then(super::files::requested_path)
+            .is_some_and(|relative| super::files::resolve(&state.info.root, &relative).is_some()),
     }
 }
 

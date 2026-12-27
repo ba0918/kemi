@@ -617,6 +617,32 @@ async fn get_with_cookie(running: &Running, path: &str) -> reqwest::Response {
         .unwrap()
 }
 
+/// 待っているページはパスを `encodeURIComponent` して送る。ファイル名の空白などは、通常の配信と
+/// 同じくパス自体の符号化も解いて探す。範囲の外を指すパスは、あっても無い扱いにする。
+#[tokio::test]
+async fn the_alive_check_finds_a_file_whose_name_is_percent_encoded_in_its_path() {
+    let root = Scratch::new("alive-encoded");
+    root.write("a b.html", "<p>spaced</p>");
+    root.write("ページ.html", "<p>japanese</p>");
+    let running = start_file_review(&root.0, "a b.html").await;
+    // 根の親から根に戻るパス。在るファイルを指すが、`..` を含むので断る。
+    let name = root.0.file_name().unwrap().to_str().unwrap();
+    let outside = format!("%2F%252E%252E%2F{name}%2Fa%2520b.html");
+
+    for (query, expected) in [
+        ("%2Fa%2520b.html", StatusCode::NO_CONTENT),
+        (
+            "%2F%25E3%2583%259A%25E3%2583%25BC%25E3%2582%25B8.html",
+            StatusCode::NO_CONTENT,
+        ),
+        ("%2Fmissing.html", StatusCode::BAD_GATEWAY),
+        (outside.as_str(), StatusCode::BAD_GATEWAY),
+    ] {
+        let response = get_with_cookie(&running, &format!("/__kemi/alive?path={query}")).await;
+        assert_eq!(response.status(), expected, "{query}");
+    }
+}
+
 #[tokio::test]
 async fn a_file_page_is_served_with_the_page_script_and_its_css() {
     let root = Scratch::new("served");
