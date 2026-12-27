@@ -37,7 +37,7 @@ use super::json::{
     agent_event_json, listed_comment_json, page_message_json, quote_lines_json, quote_place,
 };
 use crate::secret::same_secret;
-use crate::session::persist;
+use crate::session::{persist, persist_now};
 use crate::{AppState, Event, Stop, SubmitState};
 
 pub(crate) fn agent_router(state: Arc<AppState>) -> Router {
@@ -137,10 +137,11 @@ async fn wait_api(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         returned: None,
     };
     // 待ちが途中で切られても、呼ばれたことの保存と状態の知らせは最後まで行う（切られたときの
-    // 状態は WaitGuard が戻す）。
+    // 状態は WaitGuard が戻す）。セッションのロックと保存の門は説明の更新が保存の間ずっと持つ
+    // ので、待つのはワーカーの外で行う。blocking pool の処理は、待つ側が切られても最後まで走る。
     let called = state.clone();
-    let _ = crate::session::to_completion(async move {
-        mark_called(&called).await;
+    let _ = crate::session::blocking(move || {
+        mark_called(&called);
         notify_agent_state(&called);
     })
     .await;
@@ -154,7 +155,7 @@ async fn wait_api(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
         tokio::pin!(notified);
         // 確かめる前に通知を受ける用意をして、確かめた直後の通知を取りこぼさない。
         notified.as_mut().enable();
-        match ready(&state) {
+        match ready_off_worker(&state).await {
             Ready::Events(events, through, handed) => {
                 return deliver(events, through, guard.returning(handed));
             }
@@ -176,7 +177,7 @@ async fn wait_api(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             }
             () = timed_out => {
                 // 時間切れと同時に届いたものは、空で返さずに返す。
-                return match ready(&state) {
+                return match ready_off_worker(&state).await {
                     Ready::Events(events, through, handed) => {
                         deliver(events, through, guard.returning(handed))
                     }
@@ -218,14 +219,23 @@ impl Drop for WaitGuard {
 
 /// `kemi wait` が一度でも呼ばれたことをセッション状態に残す。画面の「エージェントに渡す」は
 /// これで出る（R-AGENT-STATE）。
-async fn mark_called(state: &Arc<AppState>) {
+fn mark_called(state: &AppState) {
     let changed = {
         let mut session = state.session.lock().expect("session poisoned");
         !std::mem::replace(&mut session.state.channel.called, true)
     };
     if changed {
-        persist(state).await;
+        persist_now(state);
     }
+}
+
+/// [`ready`] を blocking pool で行う。セッションのロックは説明の更新が保存の間ずっと持つので、
+/// 待つのはワーカーの外で行う。ランタイムが止まる途中で取り消されたら、止まったとして返す。
+async fn ready_off_worker(state: &Arc<AppState>) -> Ready {
+    let state = Arc::clone(state);
+    crate::session::blocking(move || ready(&state))
+        .await
+        .unwrap_or_else(|_| Ready::Stopped("the review stopped".to_string()))
 }
 
 fn ready(state: &AppState) -> Ready {
@@ -305,19 +315,24 @@ async fn received_api(State(state): State<Arc<AppState>>, body: Bytes) -> Respon
             return ApiError::bad_request(format!("invalid request: {error}")).into_response();
         }
     };
-    let removed = {
-        let mut session = state.session.lock().expect("session poisoned");
-        let pending = request.through.saturating_sub(session.received);
-        let removed = usize::try_from(pending)
-            .unwrap_or(usize::MAX)
-            .min(session.state.channel.events.len());
-        session.state.channel.events.drain(..removed);
-        session.received += removed as u64;
-        removed
-    };
-    if removed > 0 {
-        persist(&state).await;
-    }
+    // セッションのロックと保存の門は説明の更新が保存の間ずっと持つので、外すところから保存までを
+    // ワーカーの外で続けて行う。
+    let _ = crate::session::blocking(move || {
+        let removed = {
+            let mut session = state.session.lock().expect("session poisoned");
+            let pending = request.through.saturating_sub(session.received);
+            let removed = usize::try_from(pending)
+                .unwrap_or(usize::MAX)
+                .min(session.state.channel.events.len());
+            session.state.channel.events.drain(..removed);
+            session.received += removed as u64;
+            removed
+        };
+        if removed > 0 {
+            persist_now(&state);
+        }
+    })
+    .await;
     Json(json!({})).into_response()
 }
 

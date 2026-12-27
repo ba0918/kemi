@@ -2205,3 +2205,38 @@ async fn the_page_answers_while_a_file_state_change_waits_for_an_explanation_sav
     assert!(server.sink.last_state().seen.contains("f1"));
     server.page.task.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_page_answers_while_an_agent_wait_waits_for_an_explanation_save() {
+    let server = server_without_freezing().await;
+    let url = server.agent_url(&server.agent_token, "wait");
+    let response = page_answers_while_an_explanation_save_is_held(&server, async move {
+        http()
+            .post(url)
+            .json(&json!({"timeout_ms": 0}))
+            .send()
+            .await
+            .unwrap()
+    })
+    .await;
+    assert_eq!(response.status(), 200);
+    assert!(server.sink.last_state().channel.called);
+    server.page.task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_page_answers_while_a_receipt_waits_for_an_explanation_save() {
+    let server = server_without_freezing().await;
+    let url = server.agent_url(&server.agent_token, "received");
+    let response = page_answers_while_an_explanation_save_is_held(&server, async move {
+        http()
+            .post(url)
+            .json(&json!({"through": 0}))
+            .send()
+            .await
+            .unwrap()
+    })
+    .await;
+    assert_eq!(response.status(), 200);
+    server.page.task.abort();
+}
