@@ -5,7 +5,7 @@
 import { syncHorizontal } from "./horizontal-scroll.js";
 import * as api from "../api.js";
 import { actions } from "../actions.js";
-import { dom, el, focusKeyWithin, restoreFocusKey } from "../dom.js";
+import { captureEditorFocus, dom, el, focusKeyWithin, restoreEditorFocus, restoreFocusKey } from "../dom.js";
 import {
   OVERSCAN,
   ROW_HEIGHT,
@@ -217,41 +217,6 @@ function activeLanding() {
     return landing;
   }
   return null;
-}
-
-/**
- * 描き直しでエディタや返信の欄を作り直す前に、フォーカス中の欄と選択位置を覚える。
- * @param {HTMLElement} container
- * @returns {{ field: string, start: number, end: number } | null}
- */
-function captureEditorFocus(container) {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLTextAreaElement)) {
-    return null;
-  }
-  const field = active.dataset.editorField;
-  if (!field || !container.contains(active)) {
-    return null;
-  }
-  return { field, start: active.selectionStart, end: active.selectionEnd };
-}
-
-/**
- * @param {HTMLElement} container
- * @param {{ field: string, start: number, end: number } | null} focus
- */
-function restoreEditorFocus(container, focus) {
-  if (!focus) {
-    return;
-  }
-  const field = container.querySelector(
-    `[data-editor-field="${focus.field}"]`,
-  );
-  if (!(field instanceof HTMLTextAreaElement)) {
-    return;
-  }
-  field.focus({ preventScroll: true });
-  field.setSelectionRange(focus.start, focus.end);
 }
 
 export function renderDiff() {

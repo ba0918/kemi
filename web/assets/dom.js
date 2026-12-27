@@ -298,3 +298,38 @@ export function restoreFocusKey(container, key) {
     next.focus({ preventScroll: true });
   }
 }
+
+/**
+ * 描き直しでエディタや返信の欄を作り直す前に、フォーカス中の欄と選択位置を覚える。
+ * @param {HTMLElement} container
+ * @returns {{ field: string, start: number, end: number } | null}
+ */
+export function captureEditorFocus(container) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLTextAreaElement)) {
+    return null;
+  }
+  const field = active.dataset.editorField;
+  if (!field || !container.contains(active)) {
+    return null;
+  }
+  return { field, start: active.selectionStart, end: active.selectionEnd };
+}
+
+/**
+ * @param {HTMLElement} container
+ * @param {{ field: string, start: number, end: number } | null} focus
+ */
+export function restoreEditorFocus(container, focus) {
+  if (!focus) {
+    return;
+  }
+  const field = container.querySelector(
+    `[data-editor-field="${focus.field}"]`,
+  );
+  if (!(field instanceof HTMLTextAreaElement)) {
+    return;
+  }
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(focus.start, focus.end);
+}

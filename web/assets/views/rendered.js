@@ -3,7 +3,16 @@
 // 直下の札と入力欄、読み込めなかった画像の枠。
 
 import { actions } from "../actions.js";
-import { button, dom, el, focusKeyWithin, restoreFocusKey, textEl } from "../dom.js";
+import {
+  button,
+  captureEditorFocus,
+  dom,
+  el,
+  focusKeyWithin,
+  restoreEditorFocus,
+  restoreFocusKey,
+  textEl,
+} from "../dom.js";
 import { currentEntry, shownComments, state } from "../state.js";
 import { formatBytes } from "../model.js";
 import { renderCommentOrEditor, renderEditor } from "./comment.js";
@@ -39,7 +48,7 @@ export function blockTop(element) {
  * 描画表示を描き直す。文書の HTML はサーバが作る（生 HTML はエスケープ済み）。
  */
 export function renderRendered() {
-  const focus = captureEditorFocus();
+  const focus = captureEditorFocus(dom.renderedDoc);
   const focusKey = focusKeyWithin(dom.renderedDoc);
   dom.renderedDoc.textContent = "";
   plusListeners.abort();
@@ -95,7 +104,7 @@ export function renderRendered() {
   }
 
   attachPlus(body, blocks);
-  restoreEditorFocus(focus);
+  restoreEditorFocus(dom.renderedDoc, focus);
   restoreFocusKey(dom.renderedDoc, focusKey);
 }
 
@@ -259,31 +268,4 @@ function attachPlus(body, blocks) {
       actions.openBlockEditor(hovered);
     }
   });
-}
-
-/**
- * 描き直しで入力欄を作り直す前に、フォーカス中の欄と選択位置を覚える。
- * @returns {{ field: string, start: number, end: number } | null}
- */
-function captureEditorFocus() {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLTextAreaElement) || !dom.renderedDoc.contains(active)) {
-    return null;
-  }
-  const field = active.dataset.editorField;
-  return field ? { field, start: active.selectionStart, end: active.selectionEnd } : null;
-}
-
-/**
- * @param {{ field: string, start: number, end: number } | null} focus
- */
-function restoreEditorFocus(focus) {
-  if (!focus) {
-    return;
-  }
-  const field = dom.renderedDoc.querySelector(`[data-editor-field="${focus.field}"]`);
-  if (field instanceof HTMLTextAreaElement) {
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(focus.start, focus.end);
-  }
 }
