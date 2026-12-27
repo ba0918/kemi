@@ -394,6 +394,45 @@ fn version_result_digest_and_session_list_exit_2_when_stdout_is_closed() {
     }
 }
 
+/// エージェントのコマンドも、受け取った応答を stdout に書けなければ終了コード 2 で終わる。
+/// 書けたように終わると、エージェントは書き込みの id を受け取れないまま成功と読む。
+#[tokio::test]
+async fn reply_and_explain_context_exit_2_when_stdout_is_closed() {
+    use std::io::Write;
+    let dir = TempDir::new();
+    let state = TempDir::new();
+    let (kemi, id) = start_worktree_review(&dir, &state, &[]);
+
+    for (args, input) in [
+        (
+            vec!["reply", id.as_str()],
+            r#"{"writes":[{"type":"message","body":"hello"}]}"#,
+        ),
+        (vec!["explain", id.as_str(), "--context"], ""),
+    ] {
+        let mut child = StopOnDrop(
+            kemi_command(&dir.path, &state.path)
+                .args(&args)
+                .stdin(Stdio::piped())
+                .stdout(closed_pipe())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut stdin = child.0.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        let mut stderr = process::CapturedPipe::new(child.0.stderr.take().unwrap());
+        let status = process::wait(&mut child.0, std::time::Duration::from_secs(20))
+            .unwrap_or_else(|error| panic!("kemi {args:?}: {error}"));
+        let mut text = String::new();
+        stderr.read_to_string(&mut text).unwrap();
+
+        assert_cannot_write_to_stdout(status.code(), &text, &format!("kemi {args:?}"));
+    }
+    drop(kemi);
+}
+
 /// submit の JSON を stdout に書けなくても、結果ファイルには残る（R-RESULT）。
 #[tokio::test]
 async fn submit_with_a_closed_stdout_exits_2_and_keeps_the_result_file() {

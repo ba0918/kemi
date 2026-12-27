@@ -255,10 +255,9 @@ fn print_events(id: &str, answer: &serde_json::Value, out: &mut dyn Write) -> st
     Ok(verdict.map_or(report::SUCCESS, Verdict::exit_code))
 }
 
+/// 応答の JSON を 1 行で stdout に書き切る。書けなければ終了コード 2 で終わる。
 fn print_json(value: &serde_json::Value) {
-    let mut stdout = std::io::stdout().lock();
-    let _ = writeln!(stdout, "{value}");
-    let _ = stdout.flush();
+    report::write_stdout(&format!("{value}\n"));
 }
 
 fn refused(answer: &serde_json::Value) -> i32 {
