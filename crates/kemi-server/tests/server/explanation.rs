@@ -210,12 +210,7 @@ async fn explanation_context_and_updates_are_separate_from_conversation_and_reje
     assert_eq!(first.status(), 200);
     assert_eq!(first.json::<Value>().await.unwrap()["revision"], 1);
     assert_eq!(server.agent_post("explain", update).await.status(), 409);
-    let after: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let after = agent_context(&server).await;
     assert_eq!(after["explanation_revision"], 1);
     assert_eq!(after["explanation"]["sections"], explanation_sections());
     assert_eq!(server.agent_status().await, "not-connected");
@@ -228,12 +223,7 @@ async fn explanation_context_and_updates_are_separate_from_conversation_and_reje
 #[tokio::test]
 async fn the_review_carries_only_the_current_explanation_version_and_old_ones_are_fetched_apart() {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let mut update = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     assert_eq!(
         server.agent_post("explain", update.clone()).await.status(),
@@ -298,12 +288,7 @@ async fn parts_reply_accepts_typed_content_and_refuses_an_entire_batch_with_a_ba
 async fn context_uses_known_source_lines_and_real_sides_without_reading_content_again() {
     let source = kemi_core::source::manifest::ManifestSource::from_json(&json!({"title":"Manifest","groups":[{"id":"g","title":"G","diffs":[{"path":"a.txt","status":"add","old":"one\ntwo\n","new":"ONE\ntwo\nthree\n"},{"path":"b.txt","status":"modify","new":"present\n"}]}]}).to_string(),std::path::Path::new(".")).unwrap();
     let server = AgentServer::start_with(Arc::new(source)).await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     assert_eq!(context["references"]["code"][0]["old_present"], true);
     assert_eq!(context["references"]["code"][0]["old_lines"], 2);
     assert_eq!(context["references"]["code"][0]["new_lines"], 3);
@@ -328,12 +313,7 @@ async fn context_uses_known_source_lines_and_real_sides_without_reading_content_
 
 async fn explanation_body_boundary(op: &str) {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     assert_eq!(server.agent_post("explain", json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(), 200);
     let comment: Value = server.page.post("api/comment", json!({"op":"add_explanation","explanation_revision":1,"block_id":"intent","body":"question"})).await.json().await.unwrap();
     let boundary = "あ".repeat(21_845) + "x";
@@ -406,12 +386,7 @@ async fn explanation_comment_replies_accept_the_utf8_boundary_and_reject_overflo
 #[tokio::test]
 async fn explanation_comments_keep_the_original_block_and_old_versions_can_be_held_and_released() {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let mut update = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     assert_eq!(
         server.agent_post("explain", update.clone()).await.status(),
@@ -508,12 +483,7 @@ async fn pages_cannot_be_registered_outside_a_live_review() {
 /// text・code・図のブロックを一つずつ持つ説明を入れたサーバ。
 async fn server_with_selectable_explanation() -> AgentServer {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let sections = json!([{"id":"overview","title":"Overview","blocks":[
         {"id":"intent","part":{"type":"text","body":"Read the intent, then the intent again."},"references":[]},
         {"id":"snippet","part":{"type":"code","body":"let a = 1;","language":"rust","role":"example"},"references":[]},
@@ -755,12 +725,7 @@ async fn explanation_update_keeps_hand_receipts_agent_lines_and_unreceived_event
     let (_, first) = server.wait(Some(0)).await;
     let through = first["through"].clone();
     let before: Value = server.page.get("api/review").await.json().await.unwrap();
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     assert_eq!(server.agent_post("explain",json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(),200);
     let after: Value = server.page.get("api/review").await.json().await.unwrap();
     assert_eq!(before["agent"], after["agent"]);
@@ -783,12 +748,7 @@ async fn explanation_update_keeps_hand_receipts_agent_lines_and_unreceived_event
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn explanation_updates_are_atomic_under_concurrency_and_storage_failure() {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let update = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     let (a, b) = tokio::join!(
         server.agent_post("explain", update.clone()),
@@ -797,21 +757,11 @@ async fn explanation_updates_are_atomic_under_concurrency_and_storage_failure() 
     let mut status = [a.status().as_u16(), b.status().as_u16()];
     status.sort();
     assert_eq!(status, [200, 409]);
-    let before: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let before = agent_context(&server).await;
     let accepted_before = server.sink.accepted.lock().unwrap().last().unwrap().clone();
     server.sink.fail.store(true, Ordering::SeqCst);
     assert_eq!(server.agent_post("explain",json!({"expected_revision":1,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(),500);
-    let after: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let after = agent_context(&server).await;
     assert_eq!(before, after);
     assert_eq!(
         server.sink.accepted.lock().unwrap().last().unwrap(),
@@ -839,12 +789,7 @@ async fn the_page_explanation_api_needs_the_page_token() {
 async fn explanation_accepts_known_old_code_bases_but_not_unknown_tokens_or_current_unknown_targets()
  {
     let server = AgentServer::start().await;
-    let before: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let before = agent_context(&server).await;
     let current: Value = server
         .page
         .get("api/review?refresh=1")
@@ -872,15 +817,7 @@ async fn explanation_accepts_known_old_code_bases_but_not_unknown_tokens_or_curr
             400
         );
     }
-    assert_eq!(
-        server
-            .agent_post("context", json!({}))
-            .await
-            .json::<Value>()
-            .await
-            .unwrap()["explanation_revision"],
-        1
-    );
+    assert_eq!(agent_context(&server).await["explanation_revision"], 1);
 }
 
 /// 説明を版 1 から 128 まで更新し、`held` が選んだ版を `screen` の画面に保持させる。版の数の上限
@@ -890,12 +827,7 @@ async fn fill_explanation_history(
     screen: &str,
     held: impl Fn(u64) -> bool,
 ) -> Value {
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(server).await;
     let update = |expected: u64| json!({"expected_revision":expected,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     for revision in 1..=128 {
         assert_eq!(
@@ -943,12 +875,7 @@ async fn versions_held_by_a_connected_screen_are_not_discarded_to_accept_an_over
         413
     );
     assert_eq!(server.sink.last_state(), before);
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let refreshed: Value = server
         .page
         .get("api/review?refresh=1")
@@ -1069,12 +996,7 @@ async fn code_imports_without_explanation_continue_past_4096_generations() {
 #[tokio::test]
 async fn explanation_and_parts_inputs_refuse_duplicate_keys_before_mutating_state() {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let explanation = format!(
         "{{\"expected_revision\":0,\"expected_revision\":0,\"base_display_version\":{},\"sections\":{}}}",
         context["diff_display_version"],
@@ -1118,12 +1040,7 @@ async fn submit_claiming_first_refuses_the_explanation_while_result_content_is_g
         blocked: AtomicBool::new(false),
     });
     let server = AgentServer::start_with(source.clone()).await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     server.page.add_comment_with_body(11, "question").await;
     source.blocked.store(true, Ordering::SeqCst);
     let url = server.page.url.clone();
@@ -1149,12 +1066,7 @@ async fn submit_claiming_first_refuses_the_explanation_while_result_content_is_g
 async fn submit_started_after_the_explanation_save_began_includes_the_explanation() {
     let sink = Arc::new(RecordingSink::default());
     let server = AgentServer::start_with_sink(Arc::new(FakeSource::new()), sink.clone()).await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let (release, wait) = std::sync::mpsc::channel();
     let gate = Arc::new(GenerationGate {
         entered: tokio::sync::Notify::new(),
@@ -1190,12 +1102,7 @@ async fn submit_started_after_the_explanation_save_began_includes_the_explanatio
 #[tokio::test]
 async fn explanation_notifications_do_not_emit_code_updates_or_conversation_events() {
     let server = AgentServer::start().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let mut sse = server.page.events().await;
     assert_eq!(server.agent_post("explain",json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()})).await.status(),200);
     let notification = sse.expect_next("explanation").await;
@@ -1213,12 +1120,7 @@ async fn explanation_notifications_do_not_emit_code_updates_or_conversation_even
 #[tokio::test]
 async fn old_code_bases_still_require_the_reference_unit_shape_of_this_review() {
     let server = AgentServer::start().await;
-    let old: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let old = agent_context(&server).await;
     server.page.get("api/review?refresh=1").await;
     let mut sections = explanation_sections();
     sections[0]["blocks"][0]["references"] = json!([{"type":"code","unit":"file","group_id":"all","path":"old.txt","side":"new","start_line":null,"end_line":null}]);
@@ -1227,12 +1129,7 @@ async fn old_code_bases_still_require_the_reference_unit_shape_of_this_review() 
 
 /// 説明を版 `revision` に差し替える。本文はブロックの文字だけを変え、その節の並びを返す。
 async fn explain_revision(server: &AgentServer, revision: u64, body: &str) -> Value {
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(server).await;
     let mut sections = explanation_sections();
     sections[0]["blocks"][0]["part"]["body"] = json!(body);
     let update = json!({"expected_revision":revision - 1,"base_display_version":context["diff_display_version"],"sections":sections});
@@ -2116,12 +2013,7 @@ async fn page_answers_while_an_explanation_save_is_held(
     server: &AgentServer,
     request: impl Future<Output = reqwest::Response> + Send + 'static,
 ) -> reqwest::Response {
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(server).await;
     let first = json!({"expected_revision":0,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     assert_eq!(server.agent_post("explain", first).await.status(), 200);
     let (release, wait) = std::sync::mpsc::channel();
@@ -2170,12 +2062,7 @@ async fn the_page_answers_while_an_explanation_version_waits_for_an_explanation_
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_page_answers_while_an_explanation_update_waits_for_another_save() {
     let server = server_without_freezing().await;
-    let context: Value = server
-        .agent_post("context", json!({}))
-        .await
-        .json()
-        .await
-        .unwrap();
+    let context = agent_context(&server).await;
     let url = server.agent_url(&server.agent_token, "explain");
     let late = json!({"expected_revision":1,"base_display_version":context["diff_display_version"],"sections":explanation_sections()});
     let response = page_answers_while_an_explanation_save_is_held(&server, async move {
