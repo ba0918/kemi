@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::is_valid_id;
-use super::lock::{SessionLock, is_locked, with_free_lock};
+use super::lock::{SessionLock, is_locked, with_free_lock, with_free_or_missing_lock};
 use super::storage_io::{list_files, remove_dir_if_present};
 use super::store::{files_path, payload_path, read_meta, remove_session_and_copy, session_path};
 
@@ -172,7 +172,8 @@ pub(super) fn remove_orphans(dir: &Path, contents: &DirContents, now: SystemTime
         .filter(without_session)
         .collect();
     for id in ids {
-        with_free_lock(dir, id, || {
+        // セッションの無い id なので、ロックのファイルは作らない（R-SESSION）。
+        with_free_or_missing_lock(dir, id, || {
             // 一覧を読んだ後に別のプロセスが `<id>.session` を書いて手放していれば、写しは
             // そのセッションのもの。無いと分かったときだけ消す。
             if !session_is_absent(dir, id) {

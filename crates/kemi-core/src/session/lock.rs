@@ -67,6 +67,38 @@ pub(super) fn with_free_lock(dir: &Path, id: &str, action: impl FnOnce()) {
     }
 }
 
+/// ロックのファイルを作らずに [`with_free_lock`] と同じことをする。ロックのファイルが無ければ、
+/// その id を持つレビューは無いので、ロックを持たずに `action` を行う。あれば外れているときだけ
+/// 取り、持ったまま行う（放すときに名前を外さないのも同じ理由）。取られていれば何もしない。
+/// セッションの無い id の片付けに使う。掃除がロックのファイルを作ってよいのは、`<id>.session`
+/// のある id だけなので（R-SESSION）。
+pub(super) fn with_free_or_missing_lock(dir: &Path, id: &str, action: impl FnOnce()) {
+    let path = dir.join(format!("{id}.lock"));
+    for _ in 0..REOPEN_ATTEMPTS {
+        let file = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                action();
+                return;
+            }
+            Err(_) => return,
+        };
+        match lock_opened(file, &path) {
+            Ok(Opened::Taken(file)) => {
+                action();
+                drop(file);
+                return;
+            }
+            Ok(Opened::Held) | Err(_) => return,
+            Ok(Opened::Replaced) => {}
+        }
+    }
+}
+
 /// 開き直して取る回数の上限。開いてから取るまでの間に名前が差し替わったときだけ開き直す。
 /// 差し替わるのは持ち主が手放すときだけなので、続けて起きることはほとんど無い。
 const REOPEN_ATTEMPTS: usize = 8;

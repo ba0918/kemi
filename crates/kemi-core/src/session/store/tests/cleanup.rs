@@ -616,6 +616,25 @@ fn a_copy_whose_session_was_written_after_the_listing_is_kept() {
 }
 
 #[test]
+fn cleaning_an_orphan_copy_without_a_lock_file_creates_no_lock_file() {
+    // ロックのファイルは、それを持つレビューがある印としても読まれる。セッションの無い id に
+    // 掃除が作ると、片付けた後に持ち主のいないロックのファイルだけが残る（R-SESSION）。
+    let scratch = Scratch::new("session");
+    let id = "01HF7YAT00CCCCCCCCCCCCCCCC";
+    std::fs::create_dir_all(scratch.dir()).unwrap();
+    std::fs::write(payload_path(&scratch.dir(), id), b"orphan").unwrap();
+    let left = files_dir(&scratch, id);
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("c1.png"), b"left by a killed review").unwrap();
+
+    cleanup(&scratch.dir(), &scratch.dir(), KEEP_SESSIONS, KEEP_BYTES);
+
+    assert!(!payload_path(&scratch.dir(), id).exists());
+    assert!(!left.exists());
+    assert_eq!(names_in(&scratch.dir()), BTreeSet::new());
+}
+
+#[test]
 fn a_session_whose_session_file_cannot_be_removed_keeps_its_copy_and_files() {
     // `<id>.session` を消せないまま写しを消すと、「使える」と記録したセッションだけが残る。
     // 通常の削除と同じく、最初の失敗で止める（R-SESSION の書く順序）。
