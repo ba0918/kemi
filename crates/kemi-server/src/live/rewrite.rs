@@ -6,12 +6,7 @@
 /// バイト列のまま扱う。探すのは ASCII のタグだけなので、ページの文字コードを問わない。
 pub fn inject_script(html: &[u8], tag: &str) -> Vec<u8> {
     let lower = html.to_ascii_lowercase();
-    let after_open = |start: usize| {
-        lower[start..]
-            .iter()
-            .position(|&byte| byte == b'>')
-            .map(|end| start + end + 1)
-    };
+    let after_open = |start: usize| closing(&lower, start);
     let at = find_tag(&lower, b"head")
         .and_then(after_open)
         .or_else(|| find_tag(&lower, b"body"))
@@ -118,19 +113,24 @@ pub fn root_relative_html(html: &[u8], prefix: &str) -> Vec<u8> {
     root_relative_css(&out, prefix)
 }
 
-/// 開始タグの終わり（`>` の次）。引用符の中の `>` は数えない。
+/// 開始タグの終わり（`>` の次）。引用符の中の `>` は数えない。閉じていなければ文書の終わり。
 fn tag_end(html: &[u8], start: usize) -> usize {
+    closing(html, start).unwrap_or(html.len())
+}
+
+/// 開始タグを閉じる `>` の次。引用符の中の `>` は数えない。閉じていなければ None。
+fn closing(html: &[u8], start: usize) -> Option<usize> {
     let mut quote = None;
     for (offset, &byte) in html[start..].iter().enumerate() {
         match quote {
             Some(open) if byte == open => quote = None,
             Some(_) => {}
             None if byte == b'"' || byte == b'\'' => quote = Some(byte),
-            None if byte == b'>' => return start + offset + 1,
+            None if byte == b'>' => return Some(start + offset + 1),
             None => {}
         }
     }
-    html.len()
+    None
 }
 
 /// 1 つのタグの属性を読み、URL を持つ属性の値だけを書き換えて `out` に足す。
@@ -358,6 +358,29 @@ mod tests {
         assert_eq!(
             inject(html),
             format!("<header>x</header>{TAG}<body></body>")
+        );
+    }
+
+    #[test]
+    fn a_greater_than_sign_in_a_head_attribute_value_does_not_end_the_tag() {
+        let html = r#"<html><head data-title="a > b"><title>x</title></head></html>"#;
+        assert_eq!(
+            inject(html),
+            format!(r#"<html><head data-title="a > b">{TAG}<title>x</title></head></html>"#)
+        );
+    }
+
+    #[test]
+    fn an_unterminated_head_tag_falls_back_to_the_body_or_the_start() {
+        // 引用符が閉じないと、引用符の中の `>` ではタグは終わらない。
+        let html = r#"<head data-title="a > b<body></body>"#;
+        assert_eq!(
+            inject(html),
+            format!(r#"<head data-title="a > b{TAG}<body></body>"#)
+        );
+        assert_eq!(
+            inject(r#"<head lang="en""#),
+            format!(r#"{TAG}<head lang="en""#)
         );
     }
 
