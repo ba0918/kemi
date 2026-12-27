@@ -230,6 +230,8 @@ export function showMock(url) {
   live.mockReloadAsked = false;
   live.mockUnreadable = "";
   const frame = /** @type {HTMLIFrameElement} */ (shell.refMockFrame.cloneNode(false));
+  // 非表示でも挿入すると前の src を読み始め、新しいモックの読み込みと競合する。
+  frame.removeAttribute("src");
   frame.hidden = true;
   shell.refMockFrame.replaceWith(frame);
   shell.refMockFrame = frame;

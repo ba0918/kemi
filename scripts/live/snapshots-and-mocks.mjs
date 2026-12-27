@@ -248,10 +248,26 @@ export async function mocksAreAssignedShownAndKeptApart(repository) {
     await waitForSnapshot(kemi, handedSnapshot(1));
     console.log('PASS モックを外すと、最後に渡した時点のスナップショットに戻る');
 
-    await evaluate(`window.__mockReports = []; window.addEventListener('message', (event) => { if (event.data && event.data.mockReport) window.__mockReports.push(event.data); }); true`);
+    // 読み込みが終わってからでは、差し替えた枠が一度前のモックを読み始めても分からない。
+    // 新しいモックを読めるかの確認が返る前に、枠を挿入した時点の URL を検査する。
+    await evaluate(`(() => {
+      const mockFrame = () => document.querySelector('${refPane} iframe[sandbox="allow-scripts"]');
+      const previous = mockFrame();
+      const observer = new MutationObserver(() => {
+        const frame = mockFrame();
+        if (!frame || frame === previous) return;
+        window.__reloadedPreviousMock = frame.src === previous.src;
+        observer.disconnect();
+      });
+      observer.observe(previous.parentElement, { childList: true });
+      window.__mockReports = [];
+      window.addEventListener('message', (event) => { if (event.data?.mockReport) window.__mockReports.push(event.data); });
+      return true;
+    })()`);
     const messagesBefore = (await reviewJson(kemi)).messages.length;
     await assignMockByPath('mocks/script.html');
     await waitFor(`window.__mockReports.length > 0`);
+    assert.equal(await evaluate('window.__reloadedPreviousMock'), false, 'the replacement frame must not reload the previous mock');
     const report = JSON.parse(await evaluate(`JSON.stringify(window.__mockReports[0])`));
     assert.equal(report.sawToken, false, JSON.stringify(report));
     assert.equal(report.parent, 'blocked', JSON.stringify(report));
