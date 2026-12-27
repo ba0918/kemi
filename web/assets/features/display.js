@@ -290,7 +290,7 @@ export function renderFloating() {
   const focus = captureEditorFocus(dom.floating);
   const focusKey = focusKeyWithin(dom.floating);
   dom.floating.textContent = "";
-  const floating = shownComments(headerComments(state.threads.floating, state.renderedActive));
+  const floating = shownComments(headerComments(state.threads.floating, state.renderedActive ? state.rendered : null));
   const wideEditor = state.editor && state.editor.wide && !state.editor.editId ? state.editor : null;
   if (floating.length === 0 && !wideEditor) {
     dom.floating.hidden = true;

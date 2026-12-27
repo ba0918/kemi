@@ -1492,14 +1492,22 @@ test("描画表示では、折りたたみの中の行へのコメントはブ�
   const source = placeThreads(toDisplayLines(rows, "unified"), comments);
   const rendered = placeRenderedComments(blocks, comments);
   assert.deepEqual(rendered.byBlock.get(1)?.map((comment) => comment.id), ["new:10-10"]);
-  assert.deepEqual(headerComments(source.floating, true).map((comment) => comment.id), ["w"]);
+  assert.deepEqual(headerComments(source.floating, { kind: "document", blocks }).map((comment) => comment.id), ["w"]);
+});
+
+test("ブロックの札を描かない描画表示（画像）では、折りたたみの中の行へのコメントもヘッダの下に出る", () => {
+  const rows = [equal(1, "a"), { ...skip(16), from: 1, to: 17 }, equal(18, "t")];
+  const comments = [lineComment("new", 10, 10), { id: "w", side: "new", start_line: null, end_line: null }];
+  const source = placeThreads(toDisplayLines(rows, "unified"), comments);
+  const image = { kind: "image", blocks: [] };
+  assert.deepEqual(headerComments(source.floating, image).map((comment) => comment.id), ["new:10-10", "w"]);
 });
 
 test("ソース表示では、表示行に無いコメントもヘッダの下に出る", () => {
   const rows = [equal(1, "a"), { ...skip(16), from: 1, to: 17 }, equal(18, "t")];
   const comments = [lineComment("new", 10, 10), { id: "w", side: "new", start_line: null, end_line: null }];
   const source = placeThreads(toDisplayLines(rows, "unified"), comments);
-  assert.deepEqual(headerComments(source.floating, false).map((comment) => comment.id), ["new:10-10", "w"]);
+  assert.deepEqual(headerComments(source.floating, null).map((comment) => comment.id), ["new:10-10", "w"]);
 });
 
 test("ファイルの表示を空にすると、行も札も描画した文書も残らず、取得中でもない", () => {

@@ -1615,14 +1615,20 @@ export function closesAfterSave(sent, current) {
 
 /**
  * ファイルヘッダの下に同じ札で出すコメント。ソース表示では、ファイル全体のコメントと表示行に
- * 見つからない（折りたたみの中の）コメント。描画表示では行のコメントはどれもブロックの直下か
- * 文書の先頭に出る（placeRenderedComments）ので、ファイル全体のコメントだけ。
+ * 見つからない（折りたたみの中の）コメント（placeThreads の floating）。描画表示では、そのうち
+ * 描画表示が自分で描くもの（ブロックの直下と文書の先頭に置くもの）を除く。札を描かない描画
+ * （画像）では何も除かない。どのコメントも、どこかには必ず出す。
  * @param {any[]} floating ソース表示の置き場（placeThreads）の floating
- * @param {boolean} rendered 描画表示で見ているか
+ * @param {{ kind: string, blocks: RenderedBlock[] } | null} rendered 見ている描画表示。ソース表示なら null
  * @returns {any[]}
  */
 export function headerComments(floating, rendered) {
-  return rendered ? floating.filter((comment) => !hasLines(comment)) : floating;
+  if (!rendered || rendered.kind !== "document") {
+    return floating;
+  }
+  const placed = placeRenderedComments(rendered.blocks, floating);
+  const drawn = new Set([...placed.top, ...[...placed.byBlock.values()].flat()]);
+  return floating.filter((comment) => !drawn.has(comment));
 }
 
 /**
