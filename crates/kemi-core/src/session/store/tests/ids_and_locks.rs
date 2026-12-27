@@ -237,3 +237,52 @@ fn running_ids_are_the_sessions_whose_lock_is_held() {
     assert_eq!(store.running_ids().unwrap(), vec![running.to_string()]);
     drop(held);
 }
+
+/// `<from>.session` を `<to>.session` の名前で置く。手で置き直したファイルの形。
+fn place_session_under_another_name(scratch: &Scratch, from: &str, to: &str) {
+    std::fs::copy(
+        session_path(&scratch.dir(), from),
+        session_path(&scratch.dir(), to),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_session_file_whose_recorded_id_differs_from_its_name_is_corrupt() {
+    // 別のセッションのファイルを別の名前で開くと、ロックしたのと違う id のファイルに書く。
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let recorded = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let renamed = "01HF7YAT00BBBBBBBBBBBBBBBB";
+    let mut held = store.create(live_info(recorded, 100)).unwrap();
+    held.save_state_at(state_with_comment(), 100).unwrap();
+    drop(held);
+    place_session_under_another_name(&scratch, recorded, renamed);
+
+    assert!(matches!(
+        store.open(renamed),
+        Err(SessionError::Corrupt { .. })
+    ));
+    assert!(matches!(
+        store.read(renamed),
+        Err(SessionError::Corrupt { .. })
+    ));
+}
+
+#[test]
+fn the_list_skips_a_session_file_whose_recorded_id_differs_from_its_name() {
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let recorded = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let mut held = store.create(live_info(recorded, 100)).unwrap();
+    held.save_state_at(state_with_comment(), 100).unwrap();
+    drop(held);
+    place_session_under_another_name(&scratch, recorded, "01HF7YAT00BBBBBBBBBBBBBBBB");
+
+    let listed = store.list().unwrap();
+
+    assert_eq!(
+        listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+        [recorded]
+    );
+}

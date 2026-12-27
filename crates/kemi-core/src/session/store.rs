@@ -871,7 +871,16 @@ pub(super) fn read_meta(path: &Path) -> Result<MetaDto<'static>, SessionError> {
             version,
         });
     }
-    MetaDto::decode(version, meta).map_err(corrupt)
+    let meta = MetaDto::decode(version, meta).map_err(corrupt)?;
+    // 名前と中の id が違うファイルを開くと、ロックした id と書き込む先の id が食い違う。
+    let named = path.file_stem().and_then(|stem| stem.to_str());
+    if named != Some(meta.id()) {
+        return Err(corrupt(format!(
+            "it records the session id {} under another name",
+            meta.id()
+        )));
+    }
+    Ok(meta)
 }
 
 #[cfg(test)]

@@ -811,6 +811,11 @@ impl MetaDto<'_> {
         (SessionInfo::from(self.info.clone()), self.state.seen.len())
     }
 
+    /// 記録された id。
+    pub(super) fn id(&self) -> &str {
+        &self.info.id
+    }
+
     pub(super) fn is_resumable(&self) -> bool {
         matches!(self.info.mode, ModeDto::Live { .. }) || matches!(self.copy, CopyMetaDto::Ready)
     }
