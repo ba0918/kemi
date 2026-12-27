@@ -227,6 +227,48 @@ async fn the_endpoint_is_owner_only_and_gone_after_the_submit() {
     assert!(!endpoint.exists());
 }
 
+/// `--live` の中継の待ち受けに失敗して起動が終わるとき、つなぎ先を残さない（R-AGENT-LINK）。
+#[test]
+fn a_live_review_that_cannot_listen_for_the_relay_leaves_no_endpoint() {
+    let dir = TempDir::new();
+    let state = TempDir::new();
+    worktree_fixture(&dir);
+    dir.write("page.html", "<p>page</p>");
+    // 待ち受けたままにして、中継が同じポートで待ち受けられないようにする。
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+
+    let output = run_command(
+        kemi_command(&dir.path, &state.path).args([
+            "--live",
+            "page.html",
+            "--live-port",
+            &port,
+            "--no-open",
+        ]),
+        None,
+    );
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.starts_with(&format!("kemi: cannot listen on 127.0.0.1:{port}: "))),
+        "{stderr}"
+    );
+    let endpoints: Vec<_> = std::fs::read_dir(endpoint_dir(&state.path))
+        .map(|entries| {
+            entries
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name.to_string_lossy().ends_with(".endpoint"))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(endpoints, Vec::<std::ffi::OsString>::new());
+    drop(taken);
+}
+
 #[test]
 fn a_stale_endpoint_without_a_running_review_is_treated_as_missing() {
     let dir = TempDir::new();

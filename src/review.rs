@@ -271,6 +271,14 @@ async fn prepare_review(
         dir: results_dir(),
         key: results_key,
     };
+    // 中継の待ち受けはつなぎ先を書く前に済ませる。失敗すると `fail` で終わり、書いた
+    // つなぎ先を消す機会が無い（R-AGENT-LINK）。
+    let (live, live_url) = match live {
+        Some(live) => start_live(cli, live, session_host(cli.bind, share_address))
+            .await
+            .unzip(),
+        None => (None, None),
+    };
     let control = ServeControl::new();
     let (agent, endpoint) = start_agent_channel(
         stored_session.map(Arc::as_ref),
@@ -282,12 +290,6 @@ async fn prepare_review(
     if cli.explanation.is_some() && agent.is_none() {
         fail("initial explanation requires a persistent session and agent endpoint");
     }
-    let (live, live_url) = match live {
-        Some(live) => start_live(cli, live, session_host(cli.bind, share_address))
-            .await
-            .unzip(),
-        None => (None, None),
-    };
     let running = RunningFile::prepare(stored_session.map(Arc::as_ref), &url, live_url.as_deref());
     let notices = Arc::new(notice::StderrNotices::holding());
     let announcement = Announcement {
