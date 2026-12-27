@@ -3,12 +3,15 @@ use super::*;
 #[cfg(target_os = "linux")]
 #[path = "../../../../tests/support/inotify.rs"]
 mod inotify;
+#[path = "../../../../tests/support/watcher.rs"]
+mod watcher;
 
 struct SseStream {
     #[cfg(target_os = "linux")]
     _slot: tokio::sync::SemaphorePermit<'static>,
     stream: tokio::net::TcpStream,
     buffer: String,
+    notices: Arc<RecordingNotices>,
 }
 
 impl SseStream {
@@ -31,6 +34,7 @@ impl SseStream {
             _slot: slot,
             stream,
             buffer: String::new(),
+            notices: server.notices.clone(),
         };
         let mut chunk = [0u8; 2048];
         let read = tokio::time::timeout(WAIT_LIMIT, sse.stream.read(&mut chunk))
@@ -95,6 +99,7 @@ impl SseStream {
     async fn until_watched(&mut self, mut touch: impl FnMut(u32)) {
         let deadline = Instant::now() + WAIT_LIMIT;
         for round in 1.. {
+            self.fail_if_unwatched();
             touch(round);
             if self.next_update(Duration::from_secs(2)).await {
                 if round > 1 {
@@ -103,10 +108,22 @@ impl SseStream {
                 return;
             }
             if Instant::now() >= deadline {
+                self.fail_if_unwatched();
                 #[cfg(target_os = "linux")]
                 inotify::report_timeout(std::process::id());
                 panic!("no update event within {WAIT_LIMIT:?}");
             }
+        }
+    }
+
+    /// サーバが監視を作れなかったと知らせていたら、その知らせで落とす。
+    fn fail_if_unwatched(&self) {
+        let notices = self.notices.notices.lock().unwrap();
+        if let Some(notice) = notices
+            .iter()
+            .find(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
+        {
+            watcher::fail_unavailable(&format!("{notice:?}"));
         }
     }
 

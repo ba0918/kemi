@@ -3,6 +3,11 @@ use super::*;
 #[cfg(target_os = "linux")]
 #[path = "../support/inotify.rs"]
 mod inotify;
+#[path = "../support/watcher.rs"]
+mod watcher;
+
+/// kemi が監視を作れなかったときの stderr の行の頭。文言は `src/notice.rs` のテストが固定する。
+const UNAVAILABLE_LINE: &str = "kemi: cannot watch for changes";
 
 // ---- 見張りの通知（R-LIVE） ----
 
@@ -14,6 +19,8 @@ struct Updates {
     pid: u32,
     response: reqwest::Response,
     buffer: String,
+    /// kemi の stderr に届いた分。
+    stderr: process::Received,
 }
 
 impl Updates {
@@ -30,6 +37,7 @@ impl Updates {
             pid: kemi.child.id(),
             response,
             buffer: String::new(),
+            stderr: kemi.stderr.received(),
         };
         (kemi, updates)
     }
@@ -65,15 +73,28 @@ impl Updates {
     /// 裏で進むので、登録の前の書き込みは取りこぼしうる。届いたら、続く通知が静まるまで待つ。
     async fn after_repeating(&mut self, mut change: impl FnMut(usize)) -> bool {
         for attempt in 0..30 {
+            self.fail_if_unwatched();
             change(attempt);
             if self.count(std::time::Duration::from_millis(1000)).await > 0 {
                 self.settle(std::time::Duration::from_millis(800)).await;
                 return true;
             }
         }
+        self.fail_if_unwatched();
         #[cfg(target_os = "linux")]
         inotify::report_timeout(self.pid);
         false
+    }
+
+    /// kemi が監視を作れなかったと stderr に出していたら、その行で落とす。
+    fn fail_if_unwatched(&self) {
+        let stderr = self.stderr.text();
+        if let Some(line) = stderr
+            .lines()
+            .find(|line| line.starts_with(UNAVAILABLE_LINE))
+        {
+            watcher::fail_unavailable(line);
+        }
     }
 
     /// `quiet` のあいだ `update` が届かなくなるまで待つ。通知が止まらない退行でテストが

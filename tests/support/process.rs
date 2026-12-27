@@ -3,23 +3,38 @@
 use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
 use std::process::{Child, ExitStatus};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 pub struct CapturedPipe {
     reader: BufReader<Chunks>,
+    received: Received,
+}
+
+/// パイプに届いた出力の写し。読み進めた位置とは関係なく、届いた分をすべて持つ。
+#[derive(Clone, Default)]
+pub struct Received(Arc<Mutex<Vec<u8>>>);
+
+impl Received {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
 }
 
 impl CapturedPipe {
     pub fn new(mut pipe: impl Read + Send + 'static) -> Self {
         let (sender, receiver) = mpsc::channel();
+        let received = Received::default();
+        let copy = received.clone();
         std::thread::spawn(move || {
             let mut buffer = [0; 8192];
             loop {
                 match pipe.read(&mut buffer) {
                     Ok(0) => return,
                     Ok(read) => {
+                        copy.0.lock().unwrap().extend_from_slice(&buffer[..read]);
                         if sender.send(Ok(buffer[..read].to_vec())).is_err() {
                             return;
                         }
@@ -37,7 +52,13 @@ impl CapturedPipe {
                 receiver,
                 current: Cursor::new(Vec::new()),
             }),
+            received,
         }
+    }
+
+    /// 届いた出力の写し。待たずに、これまでに届いた分を見られる。
+    pub fn received(&self) -> Received {
+        self.received.clone()
     }
 }
 
