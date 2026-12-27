@@ -77,6 +77,8 @@ jobs:
         run: npx tsc -p web --noEmit
       - name: Pure logic tests
         run: node --test web
+      - name: Browser check helper tests
+        run: node --test scripts/lib/cdp.test.mjs
 
   skill:
     name: Skill
