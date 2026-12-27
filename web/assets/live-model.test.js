@@ -13,6 +13,7 @@ import {
   emptyDraft,
   strayRefs,
   imageUnsavedNotice,
+  inlinedSheet,
   mockStarts,
   removePlace,
   undoPlace,
@@ -766,4 +767,12 @@ test("a snapshot is kept only when the page and the width at the end of copying 
   assert.equal(samePageView(start, { page: "/detail", width: 390 }), false);
   assert.equal(samePageView(start, { page: "/list?tab=b", width: 390 }), false);
   assert.equal(samePageView(start, { page: "/list?tab=a", width: 768 }), false);
+});
+
+test("an inlined stylesheet keeps the media it applies to, and a disabled one is not inlined", () => {
+  assert.deepEqual(inlinedSheet({ media: "print", disabled: false }), { media: "print" });
+  assert.deepEqual(inlinedSheet({ media: "screen and (min-width: 900px)", disabled: false }), { media: "screen and (min-width: 900px)" });
+  assert.deepEqual(inlinedSheet({ media: "", disabled: false }), { media: null });
+  // 無効にしたシートや選ばれていない代わりのシートは、ページに効いていないので写さない。
+  assert.equal(inlinedSheet({ media: "", disabled: true }), null);
 });

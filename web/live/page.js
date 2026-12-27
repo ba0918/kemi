@@ -1148,11 +1148,23 @@
   }
 
   /**
+   * スタイルシートを写しの <style> に埋め込むときの扱い。web/assets/live-model.js の inlinedSheet の写し
+   * （このファイルはモジュールを import できない。一致は web/live/page.test.js が確認する）。
+   * @param {{ media: string, disabled: boolean }} sheet
+   * @returns {{ media: string | null } | null}
+   */
+  function inlinedSheet(sheet) {
+    return sheet.disabled ? null : { media: sheet.media || null };
+  }
+
+  /**
    * @param {Document} owner
    * @param {string} css
+   * @param {string | null} media 元のシートが効く media（無ければ null）
    */
-  function styleElement(owner, css) {
+  function styleElement(owner, css, media) {
     const style = owner.createElement('style');
+    if (media !== null) style.setAttribute('media', media);
     style.textContent = css;
     return style;
   }
@@ -1182,8 +1194,11 @@
       const rel = (original.getAttribute('rel') ?? '').toLowerCase().split(/\s+/);
       const sheet = /** @type {HTMLLinkElement} */ (original).sheet;
       if (rel.includes('stylesheet') && sheet) {
+        // 効く media は写しに移す（落とすと media="print" の規則が画面にも効く）。無効のシートは写さない。
+        const inlined = inlinedSheet({ media: sheet.media.mediaText, disabled: sheet.disabled });
+        if (inlined === null) return null;
         const css = await sheetCss(sheet, sheet.href ?? location.href, resources);
-        if (css !== null) return styleElement(owner, css);
+        if (css !== null) return styleElement(owner, css, inlined.media);
         // 規則を読めない別のオリジンの CSS は、元の URL を指したまま残す。中継を通らないので、
         // スナップショットの枠からも読める。
         if (sheet.href) copy.setAttribute('href', sheet.href);
@@ -1193,6 +1208,8 @@
     if (tag === 'style') {
       // 中身の文字列ではなく今の規則から写す。insertRule などで足した規則は文字列に出ない。
       const sheet = /** @type {HTMLStyleElement} */ (original).sheet;
+      // media の属性は写しの要素に残っている。スクリプトで無効にしたシートは写さない。
+      if (sheet && inlinedSheet({ media: sheet.media.mediaText, disabled: sheet.disabled }) === null) return null;
       const css = sheet ? await sheetCss(sheet, document.baseURI, resources) : null;
       copy.textContent = css ?? await inlineCss(original.textContent ?? '', document.baseURI, resources);
       return copy;
@@ -1272,7 +1289,7 @@
         if (copied) template.content.append(copied);
       }
       for (const sheet of original.shadowRoot.adoptedStyleSheets) {
-        template.content.append(styleElement(owner, (await sheetCss(sheet, document.baseURI, resources)) ?? ''));
+        template.content.append(styleElement(owner, (await sheetCss(sheet, document.baseURI, resources)) ?? '', null));
       }
       copy.prepend(template);
     }
@@ -1373,7 +1390,7 @@
     const head = root.querySelector('head');
     if (head) {
       for (const sheet of document.adoptedStyleSheets) {
-        head.append(styleElement(owner, (await sheetCss(sheet, document.baseURI, resources)) ?? ''));
+        head.append(styleElement(owner, (await sheetCss(sheet, document.baseURI, resources)) ?? '', null));
       }
     }
     return { owner, root, head, failure: resources.failure };

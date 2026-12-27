@@ -322,6 +322,17 @@ export function samePageView(start, end) {
 }
 
 /**
+ * スタイルシートを写しの <style> に埋め込むときの扱い（live.md の R-PAGE-SNAPSHOT）。元のシートが効く media を
+ * 写しの media の属性に移し（無ければ付けない）、無効のシート（disabled や、選ばれていない代わりのシート）は
+ * ページに効いていないので写さない（null）。web/live/page.js に同じ関数の写しがある（一致は web/live/page.test.js が確認する）。
+ * @param {{ media: string, disabled: boolean }} sheet media は元のシートの media の文字列（無ければ空）
+ * @returns {{ media: string | null } | null}
+ */
+export function inlinedSheet(sheet) {
+  return sheet.disabled ? null : { media: sheet.media || null };
+}
+
+/**
  * 比べる相手がスナップショットのとき、その枠と空いた所に何を出すか（live.md の R-PAGE-SNAPSHOT）。枠を出すのは、選んで
  * いるスナップショットの中身が枠に入っているときだけ。読み込んでいる間は前のものを新しいものとして見せず、取り寄せ
  * られなかったときは枠の代わりにそのことを出す。

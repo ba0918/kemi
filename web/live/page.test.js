@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { samePageView } from "../assets/live-model.js";
+import { inlinedSheet, samePageView } from "../assets/live-model.js";
 
 const page = readFileSync(new URL("./page.js", import.meta.url), "utf8");
 
@@ -19,4 +19,5 @@ function assertCopied(fn) {
 
 test("page.js has the same pure functions as live-model.js", () => {
   assertCopied(samePageView);
+  assertCopied(inlinedSheet);
 });
