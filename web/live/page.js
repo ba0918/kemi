@@ -80,8 +80,8 @@
     }
     if (message.type !== 'capture') return;
     try {
-      const { html, description } = await captureSnapshot();
-      post({ type: 'captured', id: message.id, path: location.pathname + location.search, html, description });
+      const { path, html, description } = await captureSnapshot();
+      post({ type: 'captured', id: message.id, path, html, description });
     } catch (error) {
       post({ type: 'captured', id: message.id, error: String(error) });
     }
@@ -1319,17 +1319,34 @@
     }
   }
 
+  /**
+   * スナップショットを写し終えたときのページと表示幅が、写し始めたときと同じか。web/assets/live-model.js の samePageView の写し
+   * （このファイルはモジュールを import できない。一致は web/live/page.test.js が確認する）。
+   * @param {{ page: string, width: number }} start
+   * @param {{ page: string, width: number }} end
+   */
+  function samePageView(start, end) {
+    return start.page === end.page && start.width === end.width;
+  }
+
   async function captureSnapshot() {
     // 写す途中で読み込みを待つ間にページが変わることがあるので、記述は写し始める前の DOM から作り、
     // 写しの要素とは並びではなく元の要素で結ぶ（写す途中で足された要素は記述に無く、目印も付かない）。
+    // 待つ間に SPA の中で移ったり表示幅が変わったりしたら、写しは前後の DOM が混ざるので記録しない。保存先のパスと
+    // base は写し始めたときのものを使う。
+    const start = { page: location.pathname + location.search, width: innerWidth };
+    const href = location.href;
     const page = describePage();
     const description = packForUpload(page.description);
     const indices = new Map(page.elements.map((element, index) => [element, index]));
     const { owner, root, head } = await copyDocument(indices);
+    if (!samePageView(start, { page: location.pathname + location.search, width: innerWidth })) {
+      throw new Error('the page could not be copied');
+    }
     if (head) {
       // 埋め込めなかった相対の参照は、中継のオリジンに解く（読めなくても形は崩れない）。
       const base = owner.createElement('base');
-      base.setAttribute('href', location.href);
+      base.setAttribute('href', href);
       head.prepend(base);
     }
     const doctype = document.doctype ? `<!doctype ${document.doctype.name}>` : '';
@@ -1341,7 +1358,7 @@
       meta.setAttribute('content', map);
       head.prepend(meta);
     }
-    return { html: doctype + root.outerHTML, description: await description };
+    return { path: start.page, html: doctype + root.outerHTML, description: await description };
   }
 
   /**

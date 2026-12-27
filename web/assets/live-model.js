@@ -311,6 +311,17 @@ export function chooseReference({ snapshots, mock, page, width, chosen }) {
 }
 
 /**
+ * スナップショットを写し終えたときのページ（パスとクエリ）と表示幅が、写し始めたときと同じか（live.md の R-PAGE-SNAPSHOT）。
+ * 写す間は読み込みを待つので、その間に SPA の中で移ったり幅が変わったりすると、写しは前後の DOM が混ざる。
+ * web/live/page.js に同じ関数の写しがある（page.js はモジュールを import できない。一致は web/live/page.test.js が確認する）。
+ * @param {{ page: string, width: number }} start
+ * @param {{ page: string, width: number }} end
+ */
+export function samePageView(start, end) {
+  return start.page === end.page && start.width === end.width;
+}
+
+/**
  * 比べる相手がスナップショットのとき、その枠と空いた所に何を出すか（live.md の R-PAGE-SNAPSHOT）。枠を出すのは、選んで
  * いるスナップショットの中身が枠に入っているときだけ。読み込んでいる間は前のものを新しいものとして見せず、取り寄せ
  * られなかったときは枠の代わりにそのことを出す。

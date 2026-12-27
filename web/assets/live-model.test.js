@@ -30,6 +30,7 @@ import {
   pageKey,
   parseWidth,
   placeSets,
+  samePageView,
   revealRemoved,
   revealScrollLeft,
   shiftedPlacement,
@@ -756,4 +757,13 @@ test("the snapshot pane shows a snapshot only once that snapshot is in the frame
     text: "The snapshot could not be loaded.",
   });
   assert.deepEqual(snapshotPane({ selected: "b", framed: "", unloadable: true }).frame, false);
+});
+
+test("a snapshot is kept only when the page and the width at the end of copying are those at the start", () => {
+  const start = { page: "/list?tab=a", width: 390 };
+  assert.equal(samePageView(start, { page: "/list?tab=a", width: 390 }), true);
+  // 写す間に SPA の中で移ったり（クエリだけの違いも別のページ）、表示幅が変わったりしたら、写しは混ざっている。
+  assert.equal(samePageView(start, { page: "/detail", width: 390 }), false);
+  assert.equal(samePageView(start, { page: "/list?tab=b", width: 390 }), false);
+  assert.equal(samePageView(start, { page: "/list?tab=a", width: 768 }), false);
 });
