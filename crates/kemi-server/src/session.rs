@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use kemi_core::domain::review::FileEntry;
 use kemi_core::session::SessionState;
 
 use crate::{AppState, Notice};
@@ -29,6 +30,15 @@ impl Session {
     /// 保存する状態の写し。
     pub(crate) fn snapshot(&self) -> SessionState {
         self.state.clone()
+    }
+
+    /// ファイルを畳むか。明示の設定が無ければ、ノイズのファイルを畳む（R-VIEW）。
+    pub(crate) fn collapsed(&self, file: &FileEntry) -> bool {
+        self.state
+            .collapsed
+            .get(&file.id)
+            .copied()
+            .unwrap_or(file.noise)
     }
 }
 

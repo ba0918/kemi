@@ -96,11 +96,7 @@ fn file_json(file: &FileEntry, session: &Session, source: &dyn ReviewSource) -> 
         "note": file.note,
         "noise": file.noise,
         "seen": session.state.seen.contains(&file.id),
-        "collapsed": session.state
-            .collapsed
-            .get(&file.id)
-            .copied()
-            .unwrap_or(file.noise),
+        "collapsed": session.collapsed(file),
         "old_present": known.old_present,
         "new_present": known.new_present,
         "old_lines": known.old_lines,

@@ -218,6 +218,24 @@ async fn seen_state_kept_on_server() {
     assert_eq!(review["groups"][0]["files"][1]["seen"], false);
 }
 
+/// 畳むかを明示していないノイズのファイルでは、api/state も api/review と同じく畳んだ扱いを返す。
+#[tokio::test]
+async fn state_answers_the_same_collapsed_default_as_review_for_a_noise_file() {
+    let server = TestServer::start().await;
+
+    let response = server
+        .post("api/state", json!({"file_id": "f2", "seen": true}))
+        .await;
+    assert_eq!(response.status(), 200);
+    let state: Value = response.json().await.unwrap();
+
+    let review: Value = server.get("api/review").await.json().await.unwrap();
+    let file = &review["groups"][0]["files"][2];
+    assert_eq!(file["id"], "f2");
+    assert_eq!(file["collapsed"], true);
+    assert_eq!(state["collapsed"], file["collapsed"]);
+}
+
 #[tokio::test]
 async fn an_agent_request_with_an_origin_is_forbidden() {
     let server = AgentServer::start().await;

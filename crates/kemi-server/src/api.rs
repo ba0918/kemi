@@ -661,7 +661,7 @@ async fn state_api(
 
 /// ファイルの見た・折りたたみを書き換え、書き換えた後の状態を返す。保存はしない。
 fn mark_file(state: &AppState, request: &StateRequest) -> Result<Value, ApiError> {
-    find_file(state, &request.file_id)?;
+    let (file, _) = find_file(state, &request.file_id)?;
     let mut session = state.session.lock().expect("session poisoned");
     if let Some(seen) = request.seen {
         if seen {
@@ -679,11 +679,7 @@ fn mark_file(state: &AppState, request: &StateRequest) -> Result<Value, ApiError
     Ok(json!({
         "id": request.file_id,
         "seen": session.state.seen.contains(&request.file_id),
-        "collapsed": session.state
-            .collapsed
-            .get(&request.file_id)
-            .copied()
-            .unwrap_or(false),
+        "collapsed": session.collapsed(&file),
     }))
 }
 
