@@ -262,6 +262,14 @@ async fn run_servers(
 
     let agent = AgentLink::new((params.clock)(), &initial_state.channel.events);
     let watchers = watch::Watchers::new(params.watcher);
+    // 見張りを作れたかを、最初に開くページから伝えられるよう、状態を組み立てる前に作る（R-LIVE）。
+    let code_watch = watch::start(
+        sources.watch_paths(),
+        sources.work_tree(),
+        events.clone(),
+        params.notices.clone(),
+        watchers.clone(),
+    );
     let state = Arc::new(AppState {
         sources,
         initial_review: Mutex::new(initial_review),
@@ -297,6 +305,7 @@ async fn run_servers(
             submit_state: Mutex::new(SubmitState::Open),
         },
         live: live.as_ref().map(|(_, info, _)| info.clone()),
+        watcher_unavailable: code_watch.unavailable(),
         clock: params.clock,
         current_lines: Mutex::new(None),
     });
@@ -305,14 +314,6 @@ async fn run_servers(
         let _ = agent.control.state.set(Arc::downgrade(&state));
         agent.control.ready.notify_waiters();
     }
-    let _watch = watch::start(
-        state.sources.watch_paths(),
-        state.sources.work_tree(),
-        state.events.clone(),
-        state.notices.clone(),
-        watchers.clone(),
-    );
-
     let app = api::router(state.clone());
     let page = axum::serve(listener, app).with_graceful_shutdown(stopping(&state));
     let mut servers: Vec<ServerFuture> = vec![Box::pin(page.into_future())];

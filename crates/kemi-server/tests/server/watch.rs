@@ -121,7 +121,7 @@ impl SseStream {
         let notices = self.notices.notices.lock().unwrap();
         if let Some(notice) = notices
             .iter()
-            .find(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
+            .find(|notice| matches!(notice, Notice::ChangesNotWatched { .. }))
         {
             watcher::fail_unavailable(&format!("{notice:?}"));
         }
@@ -297,7 +297,7 @@ fn changes_not_watched(notices: &RecordingNotices) -> usize {
         .lock()
         .unwrap()
         .iter()
-        .filter(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
+        .filter(|notice| matches!(notice, Notice::ChangesNotWatched { .. }))
         .count()
 }
 
@@ -329,6 +329,54 @@ async fn a_watcher_that_cannot_be_created_is_reported_once_and_the_review_still_
     server.finish().await;
 
     assert_eq!(changes_not_watched(&notices), 1);
+}
+
+/// 一覧に出ているパス。
+fn review_paths(review: &Value) -> Vec<String> {
+    review["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["files"].as_array().unwrap())
+        .map(|file| file["path"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn without_a_watcher_the_page_is_told_and_a_refetch_still_reads_the_work_tree() {
+    let (repo, source) = changed_worktree();
+    let server = TestServer::launch(Launch {
+        watcher: refused_watcher(),
+        ..Launch::new(source)
+    })
+    .await;
+
+    let review: Value = server.get("api/review").await.json().await.unwrap();
+    assert_eq!(review["watcher_unavailable"], true);
+    assert_eq!(review_paths(&review), ["a.txt"]);
+
+    repo.write("b.txt", "added during the review\n");
+    let refreshed: Value = server
+        .get("api/review?refresh=1")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(refreshed["watcher_unavailable"], true);
+    assert_eq!(review_paths(&refreshed), ["a.txt", "b.txt"]);
+}
+
+#[tokio::test]
+async fn with_a_watcher_the_page_is_not_told_it_is_unwatched() {
+    let (_repo, source) = changed_worktree();
+    let server = TestServer::launch(Launch {
+        watcher: silent_watcher(),
+        ..Launch::new(source)
+    })
+    .await;
+
+    let review: Value = server.get("api/review").await.json().await.unwrap();
+    assert_eq!(review["watcher_unavailable"], false);
 }
 
 #[tokio::test]

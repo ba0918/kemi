@@ -188,12 +188,15 @@ struct Announcement {
     live: Option<String>,
     /// 自動で開くときの URL。`0.0.0.0` で待つときも手元の loopback（R-SERVE）。
     browser: Option<String>,
+    /// サーバからの知らせ。起動の行を出すまで溜めておく（R-LIVE）。
+    notices: Arc<notice::StderrNotices>,
 }
 
 impl Announcement {
     /// 行を `kemi: <url>` → 公開の警告 → 結果の保存先 → `kemi: review <id>` →
-    /// `kemi: live <url>` の順に出してから、ブラウザを開く（R-PAGE-MODE）。起動時の説明が
-    /// あると出すのは説明を保存した後になる（R-EXPLANATION-CLI）が、順は同じにする。
+    /// `kemi: live <url>` の順に出し、溜めていたサーバからの知らせを出してから、ブラウザを開く
+    /// （R-PAGE-MODE、R-LIVE）。起動時の説明があると出すのは説明を保存した後になる
+    /// （R-EXPLANATION-CLI）が、順は同じにする。
     fn announce(&self) {
         eprintln!("{}", report::url_line(&self.url));
         if let Some(warning) = &self.warning {
@@ -212,6 +215,7 @@ impl Announcement {
         if let Some(url) = &self.live {
             eprintln!("{}", report::live_line(url));
         }
+        self.notices.release();
         if let Some(url) = &self.browser {
             open_browser(url);
         }
@@ -285,6 +289,7 @@ async fn prepare_review(
         None => (None, None),
     };
     let running = RunningFile::prepare(stored_session.map(Arc::as_ref), &url, live_url.as_deref());
+    let notices = Arc::new(notice::StderrNotices::holding());
     let announcement = Announcement {
         url,
         warning,
@@ -292,6 +297,7 @@ async fn prepare_review(
         review: endpoint.as_ref().map(|endpoint| endpoint.id.clone()),
         live: live_url,
         browser: browser_url,
+        notices: notices.clone(),
     };
 
     let params = ServeParams {
@@ -302,7 +308,7 @@ async fn prepare_review(
         session: stored_session
             .cloned()
             .map(|session| session as Arc<dyn SessionSink>),
-        notices: Arc::new(notice::StderrNotices),
+        notices: notices.clone(),
         share_address,
         agent,
         live,
@@ -360,7 +366,10 @@ pub(crate) async fn run_review(
             biased;
             joined = &mut serving => Some(match joined {
                 Ok(outcome) => Ending::Stopped(outcome),
-                Err(_) => fail("initial explanation could not start the review"),
+                Err(_) => {
+                    announcement.notices.release();
+                    fail("initial explanation could not start the review")
+                }
             }),
             () = interrupts.recv() => Some(Ending::Interrupted),
             () = control.ready() => match published.publish_endpoint() {
@@ -375,6 +384,8 @@ pub(crate) async fn run_review(
     } else {
         None
     };
+    // URL の行を出す前に終わったときも、溜めた知らせは捨てずに終わり方の行より前に出す。
+    announcement.notices.release();
     let ending = match ending {
         Some(ending) => ending,
         None => tokio::select! {

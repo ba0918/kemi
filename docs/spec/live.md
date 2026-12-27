@@ -65,6 +65,7 @@
   （[R-INPUT-6](input.md#r-input-6-その他の入出力)）と `kemi: review <id>`
   （[R-AGENT-CLI](agent-channel.md#r-agent-cli-kemi-wait-と-kemi-reply)）も出す。この 3 行は契約とする。
   順は `kemi: <url>` → 公開時の警告 → 結果の保存先 → `kemi: review <id>` → `kemi: live <url>`。
+  見張りを作れなかった警告（[R-LIVE](serve.md#r-live-ライブリロード)）は、この後に出す。
   `<ファイル>` で起動したときも `kemi: live <url>` を出す（kemi が配るページの URL）。
 - `<ファイル>` で起動したレビューでは、ページの URL のパスは配れる範囲の根からの相対パスになる
   （例: `/docs/design/mock.html`）。画面の題、復元の一覧のモードの列、submit の JSON の

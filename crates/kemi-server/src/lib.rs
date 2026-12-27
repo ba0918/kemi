@@ -179,16 +179,30 @@ pub enum Notice {
     /// worktree の作業ツリー全体を見張れず、起動時の差分のファイルだけを見張る形に落とした。
     /// レビューの間に 1 回だけ出す（R-LIVE）。
     WorkTreeNotWatched(WatchFallback),
-    /// OS の見張りそのものを作れず、レビューの間の変更はページに届かない。コードの見方と
-    /// `--live <ファイル>` のページの見方の両方で作れなくても、レビューの間に 1 回だけ出す（R-LIVE）。
-    ChangesNotWatched(WatcherUnavailable),
+    /// OS の見張りそのものを作れなかった。コードの見方と `--live <ファイル>` のページの見方の
+    /// 両方で作れなくても、レビューの間に 1 回だけ出す（R-LIVE）。`view` は最初に作れなかった見方で、
+    /// コードの見方の見張りを先に作るので、両方作れないときはコードの見方になる。
+    ChangesNotWatched {
+        view: WatchedView,
+        reason: WatcherUnavailable,
+    },
+}
+
+/// 見張りを作れなかった見方（R-LIVE）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchedView {
+    /// コードの見方。ページは更新バッジを `Check for changes` として出し続ける。
+    Code,
+    /// `--live <ファイル>` のページの見方。保存してもページを読み込み直さない。
+    Page,
 }
 
 /// OS の見張りを作れなかった理由（R-LIVE）。
 #[derive(Debug)]
 pub enum WatcherUnavailable {
-    /// inotify のインスタンスを作れなかった（EMFILE）。ユーザーごとのインスタンスの数の上限か、
-    /// プロセスが開けるファイルの数の上限に当たっている。どちらかは誤りからは分からない。
+    /// inotify のインスタンスを作れなかった（EMFILE）。ユーザーごとのインスタンスの数の上限
+    /// （user namespace ごとの上限を含む）か、プロセスが開けるファイルの数の上限に当たっている。
+    /// どれかは誤りからは分からない。
     #[cfg(target_os = "linux")]
     InotifyInstances,
     /// そのほかの理由。OS の誤りの文言。
@@ -501,6 +515,9 @@ pub(crate) struct AppState {
     pub(crate) stopping: Stopping,
     /// `--live` の中継の情報。トークンの URL で cookie を入れ、`api/review` に添える。
     pub live: Option<Arc<live::LiveInfo>>,
+    /// コードの見方の OS の見張りを作れなかった。`api/review` に添え、ページは更新バッジを出し続ける
+    /// （R-LIVE）。起動時に決まり、変わらない。
+    pub(crate) watcher_unavailable: bool,
     pub(crate) clock: Clock,
     /// `api/lines` が最後に並べたファイルの 1 列の差分。読んだ内容が同じなら並べ直さない。
     pub(crate) current_lines: Mutex<Option<api::CurrentLinesMemo>>,

@@ -24,7 +24,9 @@ use kemi_core::source::work_tree::WorkTree;
 use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::broadcast;
 
-use crate::{CreateWatcher, Event, Notice, NoticeSink, WatchFallback, WatcherUnavailable};
+use crate::{
+    CreateWatcher, Event, Notice, NoticeSink, WatchFallback, WatchedView, WatcherUnavailable,
+};
 
 /// 短期間の複数書き込みを 1 回の通知にまとめる debounce 値（D6）。
 const DEBOUNCE: Duration = Duration::from_millis(500);
@@ -67,9 +69,10 @@ impl Watchers {
         }
     }
 
-    /// 見張りを作る。作れなければ、まだ知らせていなければ知らせて None を返す。
+    /// `view` の見張りを作る。作れなければ、まだ知らせていなければ知らせて None を返す。
     fn create(
         &self,
+        view: WatchedView,
         handler: crate::WatchHandler,
         notices: &dyn NoticeSink,
     ) -> Option<Box<dyn Watcher + Send>> {
@@ -77,7 +80,10 @@ impl Watchers {
             Ok(watcher) => Some(watcher),
             Err(error) => {
                 if !self.told.swap(true, Ordering::SeqCst) {
-                    notices.notify(Notice::ChangesNotWatched(unavailable(&error)));
+                    notices.notify(Notice::ChangesNotWatched {
+                        view,
+                        reason: unavailable(&error),
+                    });
                 }
                 None
             }
@@ -100,30 +106,49 @@ fn unavailable(error: &notify::Error) -> WatcherUnavailable {
     WatcherUnavailable::Failed(error.to_string())
 }
 
+/// コードの見方の見張り（R-LIVE）。
+pub(crate) enum CodeWatch {
+    /// 見張るものが無い（復元したレビューなど）。
+    Nothing,
+    /// 見張っている。落とすと見張りをやめる。
+    Watching(#[expect(dead_code, reason = "落とすまで見張りを続けるために持つだけ")] WatchTask),
+    /// OS の見張りを作れなかった。ページは更新バッジを出し続ける。
+    Unavailable,
+}
+
+impl CodeWatch {
+    pub(crate) fn unavailable(&self) -> bool {
+        match self {
+            CodeWatch::Unavailable => true,
+            CodeWatch::Nothing | CodeWatch::Watching(_) => false,
+        }
+    }
+}
+
 /// 新側の供給元を見張り、変われば `Event::Update` を送る。`tree` があれば作業ツリー全体を
 /// 見張り、見張れなければ `paths`（起動時の差分のファイル）だけに落として `notices` に 1 回
-/// 知らせる。見張りそのものを作れなければ何も見張らない（知らせは `watchers` が出す）。登録は
-/// 別スレッドで行い、起動の応答を待たせない。
+/// 知らせる。見張りそのものを作れなければ何も見張らない（知らせは `watchers` が出す）。
+/// 見張りはここで作り、作れたかを返す。登録は別スレッドで行い、起動の応答を待たせない。
 pub(crate) fn start(
     paths: Vec<PathBuf>,
     tree: Option<WorkTree>,
     events: broadcast::Sender<Event>,
     notices: Arc<dyn NoticeSink>,
     watchers: Watchers,
-) -> Option<WatchTask> {
+) -> CodeWatch {
     if paths.is_empty() && tree.is_none() {
-        return None;
+        return CodeWatch::Nothing;
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     let events_sender = sender.clone();
+    let handler = Box::new(move |event| {
+        let _ = events_sender.send(WatchMessage::Changed(event));
+    });
+    // 作れたかは最初の `api/review` の応答に載せるので、登録と違ってスレッドの外で待つ。
+    let Some(mut watcher) = watchers.create(WatchedView::Code, handler, notices.as_ref()) else {
+        return CodeWatch::Unavailable;
+    };
     let thread = std::thread::spawn(move || {
-        let handler = Box::new(move |event| {
-            let _ = events_sender.send(WatchMessage::Changed(event));
-        });
-        let Some(mut watcher) = watchers.create(handler, notices.as_ref()) else {
-            return;
-        };
-
         let mut files: HashSet<PathBuf> = HashSet::new();
         let mut diff = DiffWatch::default();
         for path in paths {
@@ -220,7 +245,7 @@ pub(crate) fn start(
             }
         }
     });
-    Some(WatchTask {
+    CodeWatch::Watching(WatchTask {
         sender,
         thread: Some(thread),
     })
@@ -297,7 +322,8 @@ pub(crate) fn start_served(
         let handler = Box::new(move |event| {
             let _ = events.send(WatchMessage::Changed(event));
         });
-        let Some(mut watcher) = watchers.create(handler, notices.as_ref()) else {
+        let Some(mut watcher) = watchers.create(WatchedView::Page, handler, notices.as_ref())
+        else {
             return;
         };
         let root = canonical(root);

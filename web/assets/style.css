@@ -3059,7 +3059,7 @@ body:not([data-review-view="code"]) #nav {
     font-size: 0;
   }
   #update-badge:after {
-    content: "Update";
+    content: attr(data-short);
     font-size: 12px;
   }
 }

@@ -20,7 +20,7 @@ use kemi_core::session::{FilesWrite, PageSnapshot, SessionError, SessionState, S
 use kemi_core::source::{FileContent, ReviewSource, SourceError};
 use kemi_server::{
     Asset, Assets, LiveParams, LiveTarget, Notice, NoticeSink, ServeParams, SessionSink,
-    StoredSession, serve,
+    StoredSession, WatchedView, serve,
 };
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -2039,15 +2039,30 @@ impl ReviewSource for WatchingSource {
     }
 }
 
-#[tokio::test]
-async fn a_live_file_review_without_watchers_reports_it_once() {
-    let root = Scratch::new("no-watcher");
+/// 作る `index` 回目（0 から）の見張りだけを断り、ほかは作れて何も届けない見張りにする。
+fn refusing_only(index: u64) -> kemi_server::CreateWatcher {
+    let made = Arc::new(AtomicU64::new(0));
+    Arc::new(move |_| {
+        if made.fetch_add(1, Ordering::SeqCst) == index {
+            Err(notify::Error::generic("no watcher in this test"))
+        } else {
+            Ok(Box::new(notify::NullWatcher))
+        }
+    })
+}
+
+/// `watcher` で `--live index.html` を起動し、`api/review` の `watcher_unavailable` と、止めた後の
+/// 見張りを作れなかった知らせが指す見方を返す。
+async fn live_file_watch_state(
+    watcher: kemi_server::CreateWatcher,
+) -> (serde_json::Value, Vec<WatchedView>) {
+    let root = Scratch::new("one-watcher");
     root.write("index.html", "<!doctype html><title>page</title>");
     let notices = Arc::new(RecordingNotices::default());
     let mut running = start_live(LiveLaunch {
         source: Arc::new(WatchingSource(root.0.join("index.html"))),
         notices: notices.clone(),
-        watcher: Arc::new(|_| Err(notify::Error::generic("no watcher in this test"))),
+        watcher,
         ..LiveLaunch::new(
             LiveTarget::File {
                 path: "index.html".to_string(),
@@ -2057,17 +2072,48 @@ async fn a_live_file_review_without_watchers_reports_it_once() {
     })
     .await;
     assert_eq!(open_as_page(&running, "/index.html").await.status(), 200);
+    let review = get_review_json(&running, "api/review").await;
 
     // 止めると両方の見張りのスレッドを回収するので、その後は知らせが出揃っている。
     running.task.abort();
     let _ = (&mut running.task).await;
-
     let unwatched = notices
         .0
         .lock()
         .unwrap()
         .iter()
-        .filter(|notice| matches!(notice, Notice::ChangesNotWatched(_)))
-        .count();
-    assert_eq!(unwatched, 1);
+        .filter_map(|notice| {
+            if let Notice::ChangesNotWatched { view, .. } = notice {
+                Some(*view)
+            } else {
+                None
+            }
+        })
+        .collect();
+    (review["watcher_unavailable"].clone(), unwatched)
+}
+
+#[tokio::test]
+async fn a_live_file_review_whose_code_view_is_unwatched_tells_the_page() {
+    // コードの見方の見張りは、ページの見方の見張りより先に作る。
+    let (unavailable, notices) = live_file_watch_state(refusing_only(0)).await;
+    assert_eq!(unavailable, true);
+    assert_eq!(notices, [WatchedView::Code]);
+}
+
+#[tokio::test]
+async fn a_live_file_review_whose_page_view_alone_is_unwatched_does_not_tell_the_page() {
+    let (unavailable, notices) = live_file_watch_state(refusing_only(1)).await;
+    assert_eq!(unavailable, false);
+    assert_eq!(notices, [WatchedView::Page]);
+}
+
+#[tokio::test]
+async fn a_live_file_review_without_watchers_reports_the_code_view() {
+    let (unavailable, notices) = live_file_watch_state(Arc::new(|_| {
+        Err(notify::Error::generic("no watcher in this test"))
+    }))
+    .await;
+    assert_eq!(unavailable, true);
+    assert_eq!(notices, [WatchedView::Code]);
 }

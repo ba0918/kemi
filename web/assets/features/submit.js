@@ -7,7 +7,7 @@ import { submitSummary, unhandedNotice } from "../model.js";
 import { renderDiff, renderFloating } from "./display.js";
 import { renderFileHeader } from "../views/file-header.js";
 import { renderConversation } from "../views/conversation.js";
-import { renderSubmitButtons } from "../views/header.js";
+import { renderSubmitButtons, renderUpdateBadge } from "../views/header.js";
 import { openModal, showCompletion, showOverlay, submitConfirmBody } from "../views/overlay.js";
 
 /**
@@ -49,6 +49,7 @@ async function submitReview(verdict) {
     state.selection = null;
     state.editor = null;
     renderSubmitButtons();
+    renderUpdateBadge();
     renderConversation();
     renderDiff();
     renderFloating();

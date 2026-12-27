@@ -457,6 +457,7 @@ async fn review(
         };
         body["agent"] = agent_json(&state);
         body["live"] = state.live.as_ref().map_or(Value::Null, |live| live.json());
+        body["watcher_unavailable"] = json!(state.watcher_unavailable);
         // ページへのコメントの始め方の案内を出すかは、画面がこれで決める（live.md の R-PAGE-COMMENT）。
         if let Some(live) = body["live"].as_object_mut() {
             if let Some(reason) = code_error {

@@ -1,13 +1,67 @@
 //! サーバからの知らせを stderr の 1 行にする。ライブラリは出力せず、書き方はここで決める。
 
-use kemi_server::{Notice, NoticeSink, WatchFallback, WatcherUnavailable};
+use std::sync::Mutex;
 
-/// 知らせを stderr に書く。
-pub struct StderrNotices;
+use kemi_server::{Notice, NoticeSink, WatchFallback, WatchedView, WatcherUnavailable};
+
+/// 知らせを stderr に書く。起動の行（`kemi: <url>` から `kemi: live <url>` まで）を出し終えるまでは
+/// 溜め、[`StderrNotices::release`] でまとめて書く（R-LIVE）。起動時の説明があると URL の行は
+/// サーバが動き出した後に出るので、その間の知らせが URL の行より前に出ないようにする。
+pub struct StderrNotices(HeldLines);
+
+impl StderrNotices {
+    /// 起動の行を出すまで溜める。
+    pub fn holding() -> Self {
+        StderrNotices(HeldLines::holding(Box::new(|line| eprintln!("{line}"))))
+    }
+
+    /// 溜めた知らせを書き、以後はすぐ書く。2 回目からは何もしない。
+    pub fn release(&self) {
+        self.0.release();
+    }
+}
 
 impl NoticeSink for StderrNotices {
     fn notify(&self, notice: Notice) {
-        eprintln!("{}", notice_line(&notice));
+        self.0.write(notice_line(&notice));
+    }
+}
+
+/// 放すまで行を溜め、放した後はすぐ書く。
+struct HeldLines {
+    write: Box<dyn Fn(&str) + Send + Sync>,
+    /// 放すまでの行。放したら None。書くのもこのロックの中で行い、溜めた行より後の行が先に出ない
+    /// ようにする。ほかのロックを取らない末端のロック。
+    held: Mutex<Option<Vec<String>>>,
+}
+
+impl HeldLines {
+    fn holding(write: Box<dyn Fn(&str) + Send + Sync>) -> Self {
+        HeldLines {
+            write,
+            held: Mutex::new(Some(Vec::new())),
+        }
+    }
+
+    fn write(&self, line: String) {
+        let mut held = self
+            .held
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match held.as_mut() {
+            Some(lines) => lines.push(line),
+            None => (self.write)(&line),
+        }
+    }
+
+    fn release(&self) {
+        let mut held = self
+            .held
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for line in held.take().into_iter().flatten() {
+            (self.write)(&line);
+        }
     }
 }
 
@@ -49,17 +103,23 @@ pub fn notice_line(notice: &Notice) -> String {
             };
             format!("kemi: watching only the files in the starting diff for updates: {reason}")
         }
-        Notice::ChangesNotWatched(unavailable) => {
-            let reason = match unavailable {
+        Notice::ChangesNotWatched { view, reason } => {
+            let reason = match reason {
                 #[cfg(target_os = "linux")]
                 WatcherUnavailable::InotifyInstances => "no inotify instance is left \
-                     (fs.inotify.max_user_instances, or the open file limit)"
+                     (fs.inotify.max_user_instances or user.max_inotify_instances, \
+                     or the open file limit)"
                     .to_string(),
                 WatcherUnavailable::Failed(reason) => reason.clone(),
             };
-            format!(
-                "kemi: cannot watch for changes, so changes made during the review will not show up on the page: {reason}"
-            )
+            let missed = match view {
+                WatchedView::Code => {
+                    "changes made during the review are not detected automatically; \
+                     press Check for changes on the page to load them"
+                }
+                WatchedView::Page => "the page view will not reload when a file is saved",
+            };
+            format!("kemi: cannot watch for changes, so {missed}: {reason}")
         }
     }
 }
@@ -67,6 +127,7 @@ pub fn notice_line(notice: &Notice) -> String {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
 
     use kemi_core::session::SessionError;
     use kemi_server::ResultSaveError;
@@ -104,23 +165,74 @@ mod tests {
 
     // e2e の監視の検査は、見張りを作れなかったことをこの行の頭で見分ける。
     #[test]
-    fn a_watcher_that_cannot_be_created_is_reported_with_what_the_page_misses() {
-        let notice = Notice::ChangesNotWatched(WatcherUnavailable::Failed("refused".to_string()));
+    fn an_unwatched_code_view_is_reported_with_how_to_load_changes() {
+        let notice = Notice::ChangesNotWatched {
+            view: WatchedView::Code,
+            reason: WatcherUnavailable::Failed("refused".to_string()),
+        };
         assert_eq!(
             notice_line(&notice),
-            "kemi: cannot watch for changes, so changes made during the review will not show up on the page: refused"
+            "kemi: cannot watch for changes, so changes made during the review are not detected automatically; press Check for changes on the page to load them: refused"
+        );
+    }
+
+    #[test]
+    fn an_unwatched_page_view_alone_is_reported_without_the_button() {
+        let notice = Notice::ChangesNotWatched {
+            view: WatchedView::Page,
+            reason: WatcherUnavailable::Failed("refused".to_string()),
+        };
+        assert_eq!(
+            notice_line(&notice),
+            "kemi: cannot watch for changes, so the page view will not reload when a file is saved: refused"
         );
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_inotify_instance_limit_is_named_by_its_setting() {
-        let notice = Notice::ChangesNotWatched(WatcherUnavailable::InotifyInstances);
+    fn the_inotify_instance_limit_is_named_by_its_settings() {
+        let notice = Notice::ChangesNotWatched {
+            view: WatchedView::Code,
+            reason: WatcherUnavailable::InotifyInstances,
+        };
         assert_eq!(
             notice_line(&notice),
-            "kemi: cannot watch for changes, so changes made during the review will not show up on the page: \
-             no inotify instance is left (fs.inotify.max_user_instances, or the open file limit)"
+            "kemi: cannot watch for changes, so changes made during the review are not detected automatically; press Check for changes on the page to load them: \
+             no inotify instance is left (fs.inotify.max_user_instances or user.max_inotify_instances, or the open file limit)"
         );
+    }
+
+    /// 書いた行を覚える `HeldLines`。
+    fn recording() -> (Arc<Mutex<Vec<String>>>, HeldLines) {
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let sink = written.clone();
+        let lines = HeldLines::holding(Box::new(move |line: &str| {
+            sink.lock().unwrap().push(line.to_string());
+        }));
+        (written, lines)
+    }
+
+    #[test]
+    fn lines_before_the_release_wait_and_are_written_in_order_on_release() {
+        let (written, lines) = recording();
+        lines.write("first".to_string());
+        lines.write("second".to_string());
+        assert!(written.lock().unwrap().is_empty());
+
+        lines.release();
+        assert_eq!(*written.lock().unwrap(), ["first", "second"]);
+    }
+
+    #[test]
+    fn lines_after_the_release_are_written_at_once_and_a_second_release_writes_nothing() {
+        let (written, lines) = recording();
+        lines.write("held".to_string());
+        lines.release();
+        lines.write("after".to_string());
+        assert_eq!(*written.lock().unwrap(), ["held", "after"]);
+
+        lines.release();
+        assert_eq!(*written.lock().unwrap(), ["held", "after"]);
     }
 
     #[test]

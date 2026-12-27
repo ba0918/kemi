@@ -48,6 +48,7 @@ import {
   unitSwitchTarget,
   originJumpTarget,
   seenProgress,
+  updateBadgeView,
   rulerMarks,
   commentedLines,
   threadContextLines,
@@ -998,6 +999,39 @@ test("seen_progress_counts_seen_files_and_marks_done", () => {
   });
   assert.deepEqual(seenProgress([file("a", 1, 0, { seen: true })]), { seen: 1, total: 1, done: true });
   assert.deepEqual(seenProgress([]), { seen: 0, total: 0, done: false });
+});
+
+test("見張れているときの更新バッジは、更新の通知が来たときだけ Update available で出る", () => {
+  const watched = { watcherUnavailable: false, refreshing: false, submitted: false };
+  assert.deepEqual(updateBadgeView({ ...watched, updateAvailable: false }), {
+    hidden: true,
+    label: "Update available",
+    short: "Update",
+    title: "",
+  });
+  assert.deepEqual(updateBadgeView({ ...watched, updateAvailable: true }), {
+    hidden: false,
+    label: "Update available",
+    short: "Update",
+    title: "",
+  });
+});
+
+test("見張れないときの更新バッジは、通知が無くても Check for changes で出続け、理由を title に持つ", () => {
+  const unwatched = { watcherUnavailable: true, updateAvailable: false, refreshing: false, submitted: false };
+  assert.deepEqual(updateBadgeView(unwatched), {
+    hidden: false,
+    label: "Check for changes",
+    short: "Check",
+    title: "kemi cannot watch for changes here. Press to load the latest changes.",
+  });
+  assert.equal(updateBadgeView({ ...unwatched, updateAvailable: true }).hidden, false);
+});
+
+test("見張れないときの更新バッジは、再取得の間と submit の後は隠れる", () => {
+  const unwatched = { watcherUnavailable: true, updateAvailable: false, refreshing: false, submitted: false };
+  assert.equal(updateBadgeView({ ...unwatched, refreshing: true }).hidden, true);
+  assert.equal(updateBadgeView({ ...unwatched, submitted: true }).hidden, true);
 });
 
 test("ruler_marks_place_changes_and_comments_by_position_and_merge_per_pixel", () => {

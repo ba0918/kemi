@@ -5,7 +5,7 @@
 import { actions } from "../actions.js";
 import { button, dom, el, focusKeyWithin, restoreFocusKey, textEl } from "../dom.js";
 import { currentUnit, displayMode, displayWrap, state } from "../state.js";
-import { countLabel, metaItems, seenProgress, unitLabel, unitSwitchOrder } from "../model.js";
+import { countLabel, metaItems, seenProgress, unitLabel, unitSwitchOrder, updateBadgeView } from "../model.js";
 
 export function renderHeader() {
   const review = state.review;
@@ -37,6 +37,7 @@ export function renderHeader() {
   }
   renderUnitSwitch();
   renderProgress();
+  renderUpdateBadge();
   dom.commentCount.textContent = String(state.allComments.length);
   dom.btnComments.setAttribute(
     "aria-label",
@@ -109,8 +110,18 @@ export function renderProgress() {
   dom.finishSummary.textContent = `${dom.progressText.textContent} · Comments ${state.allComments.length}`;
 }
 
+/** 更新バッジ。見張れないサーバでは、再取得の入口として出し続ける（serve.md の R-LIVE）。 */
 export function renderUpdateBadge() {
-  dom.updateBadge.hidden = !state.updateAvailable;
+  const badge = updateBadgeView({
+    updateAvailable: state.updateAvailable,
+    watcherUnavailable: state.review?.watcher_unavailable === true,
+    refreshing: state.refreshing,
+    submitted: state.submitted,
+  });
+  dom.updateBadge.hidden = badge.hidden;
+  dom.updateBadge.textContent = badge.label;
+  dom.updateBadge.dataset.short = badge.short;
+  dom.updateBadge.title = badge.title;
 }
 
 /** 送信後は承認と変更要求のボタンを押せなくする（R-SUBMIT）。 */

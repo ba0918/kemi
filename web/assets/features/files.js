@@ -123,6 +123,7 @@ export async function refresh() {
     return;
   }
   state.updateAvailable = false;
+  state.refreshing = true;
   renderUpdateBadge();
   const scrollTop = dom.viewport.scrollTop;
   // 取得中の展開応答が、新しいレビューで消えたキャッシュへ古い行を戻さないようにする。
@@ -132,7 +133,12 @@ export async function refresh() {
   state.renderCache.clear();
   // 取得中の古い単位の応答が、新しいレビューの控えに入らないよう入れ物ごと替える。
   state.reviews = new Map();
-  applyReview(await readReview(true, currentUnit()), true);
+  try {
+    applyReview(await readReview(true, currentUnit()), true);
+  } finally {
+    state.refreshing = false;
+    renderUpdateBadge();
+  }
   // 取得待ちのスクロールで、古い内容の幅計測に消費されないよう到着後に破棄する。
   invalidateHorizontalWidth();
   const current = currentEntry();

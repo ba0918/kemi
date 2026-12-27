@@ -1134,6 +1134,25 @@ export function seenProgress(files) {
 }
 
 /**
+ * 更新バッジの出し方（serve.md の R-LIVE）。サーバが見張りを作れなかったときは、更新の通知が届かないので、
+ * 再取得の入口として出し続ける。再取得の間は押せても新しいことが無いので隠し、submit の後は再取得しない
+ * ので隠す。見張れているときは、更新の通知が来たときだけ出す。`short` は狭い幅で文言の代わりに出す短い形。
+ * @param {{ updateAvailable: boolean, watcherUnavailable: boolean, refreshing: boolean, submitted: boolean }} input
+ * @returns {{ hidden: boolean, label: string, short: string, title: string }}
+ */
+export function updateBadgeView({ updateAvailable, watcherUnavailable, refreshing, submitted }) {
+  if (!watcherUnavailable) {
+    return { hidden: !updateAvailable, label: "Update available", short: "Update", title: "" };
+  }
+  return {
+    hidden: refreshing || submitted,
+    label: "Check for changes",
+    short: "Check",
+    title: "kemi cannot watch for changes here. Press to load the latest changes.",
+  };
+}
+
+/**
  * 行コメントの範囲に入る表示行（行番号の欄の左端にコメントの色の線を付ける行）。
  * @param {DisplayLine[]} display
  * @param {any[]} comments
