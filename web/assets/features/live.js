@@ -32,6 +32,7 @@ import {
   refreshChanges,
   refreshChangesAndTree,
   renderMarks,
+  renderSnapshotPane,
   setChanges,
   showSnapshot,
 } from "./live/changes.js";
@@ -632,12 +633,12 @@ function renderReference() {
   const snapshot = reference.snapshot;
   shell.refPane.dataset.reference = "snapshot";
   shell.refPane.dataset.snapshot = snapshot.id;
-  shell.refEmpty.hidden = true;
-  shell.refFrame.hidden = false;
-  if (live.shownSnapshot !== snapshot.id) {
+  // 枠に中身が入るまでは、取りに行く（取り寄せられなかったものは showSnapshot が次のきっかけまで取りに行かない）。
+  if (live.shownSnapshot !== snapshot.id || live.framedSnapshot !== snapshot.id) {
     live.shownSnapshot = snapshot.id;
     void showSnapshot(snapshot.id);
   }
+  renderSnapshotPane();
 }
 
 /**

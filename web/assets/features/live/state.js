@@ -92,6 +92,8 @@ export const live = {
   shownSnapshot: "",
   /** 比べる相手の枠に今入れている中身（スナップショットの id と、印を付けた消えた要素の番号）。 */
   shownFrame: "",
+  /** 比べる相手の枠に今中身が入っているスナップショット（shownFrame の id）。選び直して読み込んでいる間は shownSnapshot と違う。 */
+  framedSnapshot: "",
   /** @type {Map<string, boolean>} スナップショットが要素の対応を持つか（id → 持つか）。枠に出したときに分かる。 */
   mapped: new Map(),
   /** @type {Map<string, { path: string, url: string }>} ページごとのモックの割り当て */

@@ -3,7 +3,7 @@
 // 記述を比べ、ページのツリーの下に一覧を出し、見る対象の側と比べる相手の側（消えた要素）に印を付ける。
 
 import { changesByElement, diffDescriptions, marksOf, sameChanges, unpackDescription } from "../../live-diff.js";
-import { buildPageTree, pageKey, referenceName } from "../../live-model.js";
+import { buildPageTree, pageKey, referenceName, snapshotPane } from "../../live-model.js";
 import { state } from "../../state.js";
 import { renderChanges, renderPageTree } from "../../views/live-changes.js";
 import { ask } from "./channel.js";
@@ -315,6 +315,24 @@ export function renderTree() {
 }
 
 /**
+ * 比べる相手がスナップショットのとき、枠を出すか、空いた所に取り寄せられなかったことを出すか（live-model.js の snapshotPane）。
+ */
+export function renderSnapshotPane() {
+  if (!shell || live.shownSnapshot === "") {
+    return;
+  }
+  const pane = snapshotPane({
+    selected: live.shownSnapshot,
+    framed: live.framedSnapshot,
+    unloadable: live.unloadable.has(live.shownSnapshot),
+  });
+  shell.refFrame.hidden = !pane.frame;
+  shell.refEmpty.hidden = pane.text === "";
+  shell.refEmptyText.textContent = pane.text;
+  shell.refRecordButton.hidden = true;
+}
+
+/**
  * スナップショットの中身を、スクリプトを止めた枠に出す。消えた要素の印は中身に足して描く。
  * 枠を作り直すとその中のスクロールは先頭に戻るので、作り直すのは出すスナップショットか、印を付ける
  * 消えた要素の組が変わったときだけにする（動いているページの側の印だけが変わったときは作り直さない）。
@@ -324,13 +342,26 @@ export async function showSnapshot(id) {
   if (!shell) {
     return;
   }
-  const html = await loadSnapshot(id);
+  // 取り寄せられなかったものは、次のきっかけ（forgetFailures）まで取りに行かない。
+  if (live.unloadable.has(id)) {
+    renderSnapshotPane();
+    return;
+  }
+  let html;
+  try {
+    html = await loadSnapshot(id);
+  } catch {
+    live.unloadable.add(id);
+    renderSnapshotPane();
+    return;
+  }
   const removed = removedMarksOf(id);
   const key = `${id} ${removed.join(",")}`;
   if (live.shownSnapshot !== id || live.shownFrame === key) {
     return;
   }
   live.shownFrame = key;
+  live.framedSnapshot = id;
   // 同じ中身の srcdoc を入れ直しても読み込み直されないことがあるので、枠ごと作り直す。印が無くても通すのは、
   // ページが添えた要素の対応の <meta> を外すため（残すと head の先頭の子になり、head を前提にしたセレクタが変わる）。
   const frame = /** @type {HTMLIFrameElement} */ (shell.refFrame.cloneNode(false));
@@ -338,6 +369,7 @@ export async function showSnapshot(id) {
   frame.srcdoc = marked.html;
   shell.refFrame.replaceWith(frame);
   shell.refFrame = frame;
+  renderSnapshotPane();
   layoutFrames();
   if (live.mapped.get(id) !== marked.mapped) {
     // 一覧は対応の有無が分かる前に描いていることがあるので、印を付けられないことを出し直す。

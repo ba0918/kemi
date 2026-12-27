@@ -34,6 +34,7 @@ import {
   revealScrollLeft,
   shiftedPlacement,
   snapshotLabel,
+  snapshotPane,
   startSnapshotDue,
   snapshotOptions,
   strokePoints,
@@ -744,4 +745,15 @@ test("the mock is read again when its conditions change, when reloading is asked
   assert.equal(mockStarts({ key, visible: false }, { key, visible: true }, false), true);
   assert.equal(mockStarts({ key, visible: true }, { key, visible: false }, false), false);
   assert.equal(mockStarts({ key, visible: false }, { key, visible: false }, false), false);
+});
+
+test("the snapshot pane shows a snapshot only once that snapshot is in the frame, and says so when it could not be loaded", () => {
+  assert.deepEqual(snapshotPane({ selected: "b", framed: "b", unloadable: false }), { frame: true, text: "" });
+  // 選び直したものを読み込んでいる間は、前のスナップショットを新しいものとして見せない。
+  assert.deepEqual(snapshotPane({ selected: "b", framed: "a", unloadable: false }), { frame: false, text: "" });
+  assert.deepEqual(snapshotPane({ selected: "b", framed: "a", unloadable: true }), {
+    frame: false,
+    text: "The snapshot could not be loaded.",
+  });
+  assert.deepEqual(snapshotPane({ selected: "b", framed: "", unloadable: true }).frame, false);
 });

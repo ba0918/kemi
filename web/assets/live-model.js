@@ -311,6 +311,21 @@ export function chooseReference({ snapshots, mock, page, width, chosen }) {
 }
 
 /**
+ * 比べる相手がスナップショットのとき、その枠と空いた所に何を出すか（live.md の R-PAGE-SNAPSHOT）。枠を出すのは、選んで
+ * いるスナップショットの中身が枠に入っているときだけ。読み込んでいる間は前のものを新しいものとして見せず、取り寄せ
+ * られなかったときは枠の代わりにそのことを出す。
+ * @param {{ selected: string, framed: string, unloadable: boolean }} input
+ *   selected は選んでいるスナップショット、framed は今枠に入っているもの（無ければ空）、unloadable は selected を取り寄せられなかったか
+ * @returns {{ frame: boolean, text: string }} text は空いた所に出す文（出さなければ空）
+ */
+export function snapshotPane({ selected, framed, unloadable }) {
+  if (framed === selected) {
+    return { frame: true, text: "" };
+  }
+  return { frame: false, text: unloadable ? "The snapshot could not be loaded." : "" };
+}
+
+/**
  * モックを出し始めるか（live-compare.md の R-PAGE-MOCK）。条件（ページ・表示幅・見比べ方・URL）が変わったとき、
  * 読み直す操作を押したとき、比べる相手の側が隠れていた状態から見える状態になったとき（狭い画面で比べる相手の
  * 1 枚に切り替えたとき）に読む。隠れるときは読まない。
