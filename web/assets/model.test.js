@@ -63,6 +63,8 @@ import {
   displayRowKey,
   placeRenderedComments,
   headerComments,
+  clearedFileView,
+  commentableBlock,
   renderedStops,
   tapSelection,
   shownLineNumbers,
@@ -1495,6 +1497,56 @@ test("ソース表示では、表示行に無いコメントもヘッダの下�
   const comments = [lineComment("new", 10, 10), { id: "w", side: "new", start_line: null, end_line: null }];
   const source = placeThreads(toDisplayLines(rows, "unified"), comments);
   assert.deepEqual(headerComments(source.floating, false).map((comment) => comment.id), ["new:10-10", "w"]);
+});
+
+test("ファイルの表示を空にすると、行も札も描画した文書も残らず、取得中でもない", () => {
+  const view = clearedFileView();
+  assert.deepEqual(view.rows, []);
+  assert.deepEqual(view.display, []);
+  assert.equal(view.displayFileId, null);
+  assert.equal(view.threads.byLine.size, 0);
+  assert.deepEqual(view.threads.floating, []);
+  assert.equal(view.rendered, null);
+  assert.equal(view.renderedActive, false);
+  assert.equal(view.renderedThreads.byBlock.size, 0);
+  assert.deepEqual(view.renderedThreads.top, []);
+  assert.deepEqual(view.renderedThreads.floating, []);
+  assert.deepEqual(view.renderedStops, []);
+  assert.equal(view.renderInfo, null);
+  assert.equal(view.renderLoading, false);
+  assert.equal(view.renderFailure, null);
+  assert.equal(view.binary, false);
+  assert.equal(view.loading, false);
+  assert.deepEqual(view.stops, []);
+  assert.equal(view.commented.size, 0);
+  assert.equal(view.skipRanges.size, 0);
+});
+
+test("ファイルの表示を空にすると入力欄と選択は閉じ、残すと指定したものが残る", () => {
+  const editor = { fileId: "f" };
+  const selection = { fileId: "f" };
+  const closed = clearedFileView();
+  assert.equal(closed.editor, null);
+  assert.equal(closed.selection, null);
+  const kept = clearedFileView({ editor, selection });
+  assert.equal(kept.editor, editor);
+  assert.equal(kept.selection, selection);
+});
+
+test("ファイルの表示を空にした状態は呼ぶたびに別の入れ物になる", () => {
+  const first = clearedFileView();
+  const second = clearedFileView();
+  assert.notEqual(first.threads.byLine, second.threads.byLine);
+  assert.notEqual(first.rows, second.rows);
+});
+
+test("描画表示のブロックの入力欄は、ファイルか描画の取得中と送信後には開けない", () => {
+  const rendered = { blocks: [block("new", 1, 2, "added")] };
+  assert.deepEqual(commentableBlock(rendered, 0, { submitted: false, loading: false }), rendered.blocks[0]);
+  assert.equal(commentableBlock(rendered, 0, { submitted: false, loading: true }), null);
+  assert.equal(commentableBlock(rendered, 0, { submitted: true, loading: false }), null);
+  assert.equal(commentableBlock(rendered, 1, { submitted: false, loading: false }), null);
+  assert.equal(commentableBlock(null, 0, { submitted: false, loading: false }), null);
 });
 
 test("r は描画表示とソース表示の切り替え", () => {

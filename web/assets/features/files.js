@@ -16,6 +16,7 @@ import {
   state,
 } from "../state.js";
 import {
+  clearedFileView,
   filterAndSortFiles,
   nextHighlightOverride,
   treeOrder,
@@ -33,6 +34,7 @@ import {
 } from "./display.js";
 import { applyPendingJump, revealInTree } from "./navigation.js";
 import { renderConversation } from "../views/conversation.js";
+import { renderRendered } from "../views/rendered.js";
 import { renderFileHeader, renderGroupHeader, renderNotice } from "../views/file-header.js";
 import {
   renderHeader,
@@ -151,11 +153,7 @@ export async function refresh() {
   renderHeader();
   renderTree();
   if (!keep && state.visible.length === 0) {
-    state.current = null;
-    renderGroupHeader();
-    renderFileHeader();
-    renderNotice();
-    renderConversation();
+    showNoFile();
     actions.reloadThreadLines();
     return;
   }
@@ -168,6 +166,37 @@ export async function refresh() {
   scheduleRender();
   // 表示中のファイルを読み終えてから。開いているスレッドが同じファイルなら読み直さずに済む。
   actions.reloadThreadLines();
+}
+
+/**
+ * ファイルの表示（行、札、描画表示、取得中の印）を空にする。入力欄と選択は keepEditor のときだけ残す。
+ * 描き直しは呼ぶ側。
+ * @param {boolean} [keepEditor]
+ */
+function clearFileView(keepEditor = false) {
+  Object.assign(
+    state,
+    clearedFileView(keepEditor ? { editor: state.editor, selection: state.selection } : null),
+  );
+  resetHeights();
+}
+
+/**
+ * 表示できるファイルが無くなった（再取得や単位の切り替えで 0 件になった）。ファイル未選択に戻し、
+ * 前のファイルの差分・札・描画した文書を消す。ツリーは呼ぶ側が描き直す。
+ */
+export function showNoFile() {
+  state.current = null;
+  // 取得中の前のファイルの応答で、空にした表示を上書きさせない。
+  state.selectGeneration += 1;
+  clearFileView();
+  renderGroupHeader();
+  renderFileHeader();
+  renderNotice();
+  renderFloating();
+  renderDiff();
+  renderRendered();
+  renderConversation();
 }
 
 /**
@@ -196,16 +225,20 @@ export async function selectEntry(entry, options = { scrollTop: true }) {
   }
   // 狭い画面では、ファイルを選ぶと引き出しを閉じる（R-NARROW）。
   actions.closeDrawer();
+  const sameFile = state.current !== null && state.current.file.id === entry.file.id;
   // テーマや構文ハイライトの切り替えは同じファイルを読み直すだけ。読んでいた位置を残す。
-  const anchor =
-    !options.scrollTop && state.current && state.current.file.id === entry.file.id
-      ? captureAnchor()
-      : null;
+  const anchor = !options.scrollTop && sameFile ? captureAnchor() : null;
   state.current = entry;
   state.landing = null;
   const key = fileCacheKey(entry);
   state.cacheKey = key;
   const generation = ++state.selectGeneration;
+  if (!sameFile) {
+    // 前のファイルの描画した文書と札を、取得を待つ間も失敗した後も残さない。残すと、その文書の
+    // `+` が新しいファイルと前の文書の行を組み合わせた入力欄を開く。
+    clearFileView(options.keepEditor);
+    renderRendered();
+  }
   if (!state.cache.has(key)) {
     // ヘッダは取得を待たずに新しいファイルへ切り替え、取得中は操作できなくする。
     state.loading = true;

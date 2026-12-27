@@ -5,10 +5,7 @@ import * as api from "../api.js";
 import { actions } from "../actions.js";
 import { currentEntry, currentUnit, flatten, state } from "../state.js";
 import { unitLabel, unitSwitchTarget } from "../model.js";
-import { renderDiff } from "./display.js";
-import { applyReview, jumpToEntry, readReview } from "./files.js";
-import { renderConversation } from "../views/conversation.js";
-import { renderFileHeader, renderGroupHeader, renderNotice } from "../views/file-header.js";
+import { applyReview, jumpToEntry, readReview, showNoFile } from "./files.js";
 import { renderHeader, renderUnitSwitch } from "../views/header.js";
 import { openModal, showOverlay, showToast } from "../views/overlay.js";
 import { renderTree } from "../views/tree.js";
@@ -73,13 +70,8 @@ export async function switchUnit(unit, jump) {
   }
   renderHeader();
   if (index < 0) {
-    state.current = null;
+    showNoFile();
     renderTree();
-    renderGroupHeader();
-    renderFileHeader();
-    renderNotice();
-    renderDiff();
-    renderConversation();
     return;
   }
   const entry = state.entries[index];

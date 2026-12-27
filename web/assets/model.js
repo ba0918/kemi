@@ -1540,6 +1540,47 @@ export function placeRenderedComments(blocks, comments) {
 }
 
 /**
+ * ファイルを表示していない形の、ファイルの表示の状態。呼ぶたびに新しい入れ物を返す。
+ * @param {{ editor: any, selection: any } | null} [keep] 残す入力欄と選択。省略すると閉じる
+ */
+export function clearedFileView(keep = null) {
+  return {
+    rows: [],
+    display: [],
+    displayFileId: null,
+    threads: { byLine: new Map(), floating: [] },
+    commented: new Set(),
+    stops: [],
+    skipRanges: new Map(),
+    binary: false,
+    loading: false,
+    renderInfo: null,
+    rendered: null,
+    renderedActive: false,
+    renderLoading: false,
+    renderFailure: null,
+    renderedThreads: { byBlock: new Map(), top: [], floating: [] },
+    renderedStops: [],
+    editor: keep ? keep.editor : null,
+    selection: keep ? keep.selection : null,
+  };
+}
+
+/**
+ * 描画表示のブロックの `+` で入力欄を開く対象のブロック。開けなければ null。
+ * @param {{ blocks: RenderedBlock[] } | null} rendered
+ * @param {number} index
+ * @param {{ submitted: boolean, loading: boolean }} status loading はファイルか描画の取得中
+ * @returns {RenderedBlock | null}
+ */
+export function commentableBlock(rendered, index, status) {
+  if (!rendered || status.submitted || status.loading) {
+    return null;
+  }
+  return rendered.blocks[index] ?? null;
+}
+
+/**
  * ファイルヘッダの下に同じ札で出すコメント。ソース表示では、ファイル全体のコメントと表示行に
  * 見つからない（折りたたみの中の）コメント。描画表示では行のコメントはどれもブロックの直下か
  * 文書の先頭に出る（placeRenderedComments）ので、ファイル全体のコメントだけ。

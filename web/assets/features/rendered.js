@@ -14,7 +14,7 @@ import {
   state,
 } from "../state.js";
 import { loadDraft } from "../storage.js";
-import { collapseDefault, draftKey, placeRenderedComments, renderedStops } from "../model.js";
+import { collapseDefault, commentableBlock, draftKey, placeRenderedComments, renderedStops } from "../model.js";
 import { renderDiff, renderFloating } from "./display.js";
 import { renderFileHeader, renderNotice } from "../views/file-header.js";
 import { renderRendered } from "../views/rendered.js";
@@ -144,11 +144,12 @@ export function setRendered(entry, rendered) {
 export function openBlockEditor(index) {
   const entry = currentEntry();
   const rendered = state.rendered;
-  if (!entry || !rendered || state.submitted) {
-    return;
-  }
-  const block = rendered.blocks[index];
-  if (!block) {
+  // ファイルか描画の取得中は、表示中の文書が選んだファイルのものとは限らない。
+  const block = commentableBlock(rendered, index, {
+    submitted: state.submitted,
+    loading: state.loading || state.renderLoading,
+  });
+  if (!entry || !rendered || !block) {
     return;
   }
   const lines = block.side === "new" ? rendered.newLines : rendered.oldLines;
