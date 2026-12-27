@@ -218,6 +218,7 @@ async fn start_live(launch: LiveLaunch) -> Running {
         notices: launch.notices,
         share_address: None,
         agent: launch.agent,
+        control: kemi_server::ServeControl::new(),
         live: Some(LiveParams {
             listener: live_listener,
             target: launch.target,
@@ -1617,7 +1618,6 @@ async fn resumed_code_failure_case(update_explanation: bool) {
             listener: agent_listener,
             token: "agent-token".into(),
             review: id.clone(),
-            control: kemi_server::ServeControl::new(),
         }),
         code_view: true,
         ..LiveLaunch::new(
@@ -1960,7 +1960,6 @@ async fn a_reply_with_variants_or_applied_is_refused_as_not_supported_yet_in_a_l
             listener: agent_listener,
             token: "agent-token".into(),
             review: "01K5LIVE".into(),
-            control: kemi_server::ServeControl::new(),
         }),
         ..LiveLaunch::new(
             LiveTarget::Url {

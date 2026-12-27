@@ -560,6 +560,49 @@ async fn suspend_after_submit_returns_the_committed_document() {
     }
 }
 
+/// エージェント用のリスナーが無いレビューでも、確定した submit は保留にしない（R-SUBMIT）。
+#[tokio::test]
+async fn suspend_after_submit_without_an_agent_channel_returns_the_committed_document() {
+    let (release, receiver) = std::sync::mpsc::channel();
+    let gate = Arc::new(GenerationGate {
+        entered: tokio::sync::Notify::new(),
+        release: Mutex::new(receiver),
+    });
+    let source = Arc::new(GatedContentSource {
+        inner: Arc::new(FakeSource::new()),
+        gate: gate.clone(),
+        blocked: AtomicBool::new(true),
+    });
+    let sink = Arc::new(RecordingSink::default());
+    sink.copy_already_saved.store(true, Ordering::SeqCst);
+    let server = TestServer::start_with_session(source, sink).await;
+    // 別のファイル取得が処理中なら、submit の応答後も serve は接続の終了を待つ。
+    let url = format!("{}api/file/f1", server.url);
+    let reading = tokio::spawn(async move { http().get(url).send().await.unwrap() });
+    tokio::time::timeout(WAIT_LIMIT, gate.entered.notified())
+        .await
+        .expect("file request did not reach the source");
+
+    let response = server
+        .post("api/submit", json!({"verdict": "approved"}))
+        .await;
+    assert_eq!(response.status(), 200);
+    let submitted: Value = response.json().await.unwrap();
+    assert!(!server.task.is_finished());
+
+    let outcome = server.control.suspend();
+    release.send(()).unwrap();
+    let kemi_server::SuspendOutcome::Submitted { document, .. } = outcome else {
+        panic!("suspend discarded the committed submit");
+    };
+    assert_eq!(document, submitted["result"]);
+    tokio::time::timeout(WAIT_LIMIT, reading)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(server.finish().await, document);
+}
+
 #[tokio::test]
 async fn suspend_before_submit_returns_suspended_without_a_waiter() {
     let mut server = AgentServer::start().await;

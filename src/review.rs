@@ -35,7 +35,6 @@ use crate::results::{ResultStore, endpoints_dir, results_dir, results_unset_reas
 /// 警告だけで、今どおり submit だけでやりとりする。`defer` では書くのを呼び出し側に任せる。
 async fn start_agent_channel(
     stored_session: Option<&StoredSession>,
-    control: &ServeControl,
     defer: bool,
 ) -> Option<(AgentParams, EndpointFile)> {
     let id = stored_session?.review_id()?;
@@ -83,7 +82,6 @@ async fn start_agent_channel(
             listener,
             token,
             review: id.clone(),
-            control: control.clone(),
         },
         endpoint_file,
     ))
@@ -280,13 +278,10 @@ async fn prepare_review(
         None => (None, None),
     };
     let control = ServeControl::new();
-    let (agent, endpoint) = start_agent_channel(
-        stored_session.map(Arc::as_ref),
-        &control,
-        cli.explanation.is_some(),
-    )
-    .await
-    .unzip();
+    let (agent, endpoint) =
+        start_agent_channel(stored_session.map(Arc::as_ref), cli.explanation.is_some())
+            .await
+            .unzip();
     if cli.explanation.is_some() && agent.is_none() {
         fail("initial explanation requires a persistent session and agent endpoint");
     }
@@ -313,6 +308,7 @@ async fn prepare_review(
         notices: notices.clone(),
         share_address,
         agent,
+        control: control.clone(),
         live,
         initial_explanation,
         clock: kemi_server::system_clock(),

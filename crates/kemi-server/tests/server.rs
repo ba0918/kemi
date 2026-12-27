@@ -333,6 +333,8 @@ struct TestServer {
     origin: String,
     port: u16,
     notices: Arc<RecordingNotices>,
+    /// 起動側の入口。エージェント用のリスナーが無くても保留を頼める。
+    control: kemi_server::ServeControl,
     task: JoinHandle<Result<ServeOutcome, kemi_server::ServerError>>,
 }
 
@@ -345,6 +347,7 @@ struct Launch {
     session: Option<Arc<dyn SessionSink>>,
     results: Option<Arc<dyn ResultSink>>,
     agent: Option<AgentParams>,
+    control: kemi_server::ServeControl,
     initial_explanation: Option<kemi_core::domain::explanation::ExplanationDocument>,
     clock: kemi_server::Clock,
     watcher: kemi_server::CreateWatcher,
@@ -359,6 +362,7 @@ impl Launch {
             session: None,
             results: None,
             agent: None,
+            control: kemi_server::ServeControl::new(),
             initial_explanation: None,
             clock: kemi_server::system_clock(),
             watcher: kemi_server::os_watcher(),
@@ -419,6 +423,7 @@ impl TestServer {
             notices: notices.clone(),
             share_address: launch.share_address,
             agent: launch.agent,
+            control: launch.control.clone(),
             live: None,
             initial_explanation: launch.initial_explanation,
             clock: launch.clock,
@@ -430,6 +435,7 @@ impl TestServer {
             origin,
             port,
             notices,
+            control: launch.control,
             task,
         }
     }
@@ -1241,18 +1247,17 @@ impl AgentServer {
     async fn launch(launch: Launch, sink: Arc<RecordingSink>) -> Self {
         let agent_listener = bind_agent_listener().await.unwrap();
         let agent_port = agent_listener.local_addr().unwrap().port();
-        let control = kemi_server::ServeControl::new();
         let page = TestServer::launch(Launch {
             session: Some(sink.clone()),
             agent: Some(AgentParams {
                 listener: agent_listener,
                 token: "agent-secret".to_string(),
                 review: "01TESTREVIEW".to_string(),
-                control: control.clone(),
             }),
             ..launch
         })
         .await;
+        let control = page.control.clone();
         AgentServer {
             page,
             agent_port,

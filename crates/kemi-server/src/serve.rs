@@ -310,10 +310,8 @@ async fn run_servers(
         current_lines: Mutex::new(None),
     });
 
-    if let Some(agent) = &params.agent {
-        let _ = agent.control.state.set(Arc::downgrade(&state));
-        agent.control.ready.notify_waiters();
-    }
+    let _ = params.control.state.set(Arc::downgrade(&state));
+    params.control.ready.notify_waiters();
     let app = api::router(state.clone());
     let page = axum::serve(listener, app).with_graceful_shutdown(stopping(&state));
     let mut servers: Vec<ServerFuture> = vec![Box::pin(page.into_future())];

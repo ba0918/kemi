@@ -331,6 +331,8 @@ pub struct ServeParams {
     pub share_address: Option<Ipv4Addr>,
     /// エージェント用の API（agent-channel.md）。セッションの無いレビューでは `None`。
     pub agent: Option<AgentParams>,
+    /// 起動側からの入口。保留を頼むときに、確定済みの submit を見る（R-SUBMIT）。
+    pub control: ServeControl,
     /// `--live` の中継（live.md の R-PAGE-PROXY）。`--live` でなければ `None`。
     pub live: Option<LiveParams>,
     /// 起動時に入れる説明（`--explanation`）。セッションとエージェント用の API がある
@@ -351,13 +353,13 @@ pub struct AgentParams {
     /// レビューの id（`kemi wait <id>` の id）。stderr にも出していて秘密ではない。画面が
     /// 写すコマンドに使う（R-AGENT-STATE）。
     pub review: String,
-    /// 保留を待っている `kemi wait` に知らせる入口。起動側が持つ。
-    pub control: ServeControl,
 }
 
 /// 起動側からサーバへの入口。保留（SIGINT / SIGTERM）は submit や実行時エラーと違って
 /// サーバの中を通らず、起動側が serve の future を捨てて終わるので、待っている
-/// `kemi wait` に理由を返すにはここから知らせる（R-AGENT-CLI）。
+/// `kemi wait` に理由を返すにはここから知らせる（R-AGENT-CLI）。確定済みの submit を保留に
+/// しないための確認もここで行うので、エージェント用の API が無いレビューでも状態を登録する
+/// （R-SUBMIT）。
 #[derive(Clone, Default)]
 pub struct ServeControl {
     ready: Arc<tokio::sync::Notify>,
