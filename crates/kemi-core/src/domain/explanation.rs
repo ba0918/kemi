@@ -504,8 +504,9 @@ fn validate_saved_references(
         {
             return Err(reference_failure(&path, ReferenceFailure::UnitShape));
         }
-        check_code_target(&path, saved.reference, context)?;
-        check_other_side_lines(&path, saved.reference, context)?;
+        if let Some(entry) = check_code_target(&path, saved.reference, context)? {
+            check_other_side_lines(&path, saved.reference, entry)?;
+        }
     }
     Ok(())
 }
@@ -513,23 +514,13 @@ fn validate_saved_references(
 fn check_other_side_lines(
     path: &str,
     reference: &ExplanationReference,
-    context: &ReferenceContext<'_>,
+    entry: &CodeReferenceEntry,
 ) -> Result<(), ExplanationError> {
     let ExplanationReference::Code {
-        unit,
-        group_id,
-        path: target,
         side,
         end_line: Some(_),
         ..
     } = reference
-    else {
-        return Ok(());
-    };
-    let Some(entry) = context
-        .code
-        .iter()
-        .find(|e| e.unit == *unit && e.group_id == *group_id && e.path == *target)
     else {
         return Ok(());
     };
@@ -543,11 +534,11 @@ fn check_other_side_lines(
     Ok(())
 }
 /// Code 参照を、現在のメタデータの一覧で対象・片側・行の範囲まで確かめる。
-fn check_code_target(
+fn check_code_target<'a>(
     path: &str,
     reference: &ExplanationReference,
-    context: &ReferenceContext<'_>,
-) -> Result<(), ExplanationError> {
+    context: &ReferenceContext<'a>,
+) -> Result<Option<&'a CodeReferenceEntry>, ExplanationError> {
     let ExplanationReference::Code {
         unit,
         group_id,
@@ -557,7 +548,7 @@ fn check_code_target(
         end_line,
     } = reference
     else {
-        return Ok(());
+        return Ok(None);
     };
     if end_line.is_some() && unit.is_some() && *unit == context.unready {
         return Err(reference_failure(path, ReferenceFailure::NotReady));
@@ -595,7 +586,7 @@ fn check_code_target(
             return Err(reference_failure(path, ReferenceFailure::LinesOutside));
         }
     }
-    Ok(())
+    Ok(Some(entry))
 }
 pub fn validate_update(
     document: &ExplanationDocument,
