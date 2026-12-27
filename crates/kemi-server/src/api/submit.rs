@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::json::{comment_json, message_json};
-use super::{ApiError, find_file, side_lines};
+use super::{ApiError, side_lines};
 use crate::session::{blocking, delete_stored, to_completion};
 use crate::{AppState, Notice, Stop, SubmitState};
 
@@ -139,11 +139,9 @@ async fn build_submit_document(state: &Arc<AppState>, verdict: Verdict) -> Resul
             .collect()
     };
     for file_id in file_ids {
-        // 一覧から消えたファイルは内容を引けないので、全コメントを古い扱いにする。
-        if find_file(state, &file_id).is_err() {
-            refresh_outdated(state, &file_id, None);
-            continue;
-        }
+        // 一覧に無いだけでは古い扱いにしない。もう片方のグループ単位を作り終える前は、その単位の
+        // ファイルは一覧に無いが、内容の側はファイル ID から内容を読める（R-UNIT）。内容の側が
+        // その ID を知らないときだけ、内容を引けないので全コメントを古い扱いにする（None）。
         // ファイル全体の行に分けてハッシュを求めるので、行データと同じ枠で async ワーカーの外で行う。
         super::prepare_content_if_known(state.clone(), file_id, |state, file_id, content| {
             let lines = content.map(|content| (side_lines(&content.old), side_lines(&content.new)));

@@ -413,6 +413,90 @@ async fn unit_comments_both_in_submit_with_their_group_ids() {
     assert!(comments.iter().all(|comment| comment["outdated"] == false));
 }
 
+/// 復元したコミット範囲のレビューでは、もう片方の単位を作り終える前（作っていない・作れなかった）
+/// に submit しても、その単位のファイルに付けたコメントを保存した内容で確認し、`outdated` に
+/// しない（R-UNIT: 単位を切り替えても前の単位のコメントは outdated にならない）。
+#[tokio::test]
+async fn a_resumed_range_submitted_before_the_other_unit_is_built_keeps_its_comments_current() {
+    let (repo, base) = range_repo();
+    // 新しいレビューとして写しを保存し、コミットごとの単位のファイルにコメントを付ける。
+    let first_sink = Arc::new(RecordingSink::default());
+    let first = TestServer::start_with_session(
+        Arc::new(range_source(&repo, &base, "HEAD", GroupBy::File)),
+        first_sink.clone(),
+    )
+    .await;
+    let _ = first.get_json("api/review").await;
+    first.wait_unit("ready").await;
+    let per_commit = first.get_json("api/review?unit=commit").await;
+    let commented = file_in(&per_commit, 0, "a.txt")["id"].clone();
+    let response = first
+        .post(
+            "api/comment",
+            json!({
+                "op": "add", "file_id": commented, "side": "new",
+                "start_line": 1, "end_line": 1, "body": "コミットへ"
+            }),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    let copy = eventually(
+        "the frozen copy being saved",
+        async || first_sink.copies.lock().unwrap().first().cloned(),
+        Option::is_some,
+    )
+    .await
+    .unwrap();
+    let saved = first_sink.last_state();
+    first.stop();
+    let to_sha = repo.git(&["rev-parse", "HEAD"]);
+    let info = SessionInfo {
+        id: "01TESTRESUMEDRANGE".to_string(),
+        created: 1,
+        updated: 1,
+        workspace: repo.path.clone(),
+        workspace_key: "0000000000000000".to_string(),
+        mode: SessionMode::Range {
+            from: base.clone(),
+            to: "HEAD".to_string(),
+            from_sha: base.clone(),
+            to_sha,
+        },
+        title: "range".to_string(),
+        total_files: 2,
+    };
+
+    // 一覧を一度も取らない（Waiting）ときと、作るのに失敗した（Failed）ときに submit する。
+    for list_first in [false, true] {
+        let sink = Arc::new(RecordingSink::default());
+        *sink.initial.lock().unwrap() = Some(saved.clone());
+        sink.copy_already_saved.store(true, Ordering::SeqCst);
+        let resumed = TestServer::start_with_session(
+            Arc::new(UnitFailureSource {
+                inner: Arc::new(kemi_core::source::FrozenSource::new(&info, copy.clone())),
+                fail: Arc::new(AtomicBool::new(true)),
+            }),
+            sink,
+        )
+        .await;
+        if list_first {
+            let _ = resumed.get_json("api/review").await;
+            resumed.wait_unit("failed").await;
+        }
+
+        let response = resumed
+            .post("api/submit", json!({"verdict": "approved"}))
+            .await;
+        assert_eq!(response.status(), 200);
+        let document = resumed.finish().await;
+
+        let comments = document["comments"].as_array().unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0]["body"], "コミットへ");
+        assert_eq!(comments[0]["outdated"], false, "listed first: {list_first}");
+    }
+}
+
 #[tokio::test]
 async fn unit_seen_separate_per_unit() {
     let (repo, base) = range_repo();
