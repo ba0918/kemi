@@ -13,7 +13,7 @@ const binary = resolve(process.argv[2]);
 const fixture = await temporaryDirectory('kemi-chip-layout-');
 const state = await temporaryDirectory('kemi-chip-layout-state-');
 const session = `kemi-chip-layout-${process.pid}`;
-const {browser, evaluate, waitFor: wait, close} = browserSession(session);
+const {browser, click, evaluate, waitFor: wait, close} = browserSession(session);
 const lines = Array.from({length: 20}, (_, i) => `const value${i + 1} = ${i + 1};\n`).join('');
 const manifest = join(fixture, 'review.json');
 await writeFile(manifest, JSON.stringify({title: 'Comment layout', groups: [{id: 'group', title: 'Changes', diffs: [{path: 'sample.ts', old: lines, new: lines.replaceAll('const', 'let')}]}], approval: []}));
@@ -36,7 +36,7 @@ try {
     await wait(`document.querySelectorAll('#diff-content .cchip').length === 3`);
     if (width >= 720) await browser('press', mode === 'split' ? 's' : 'u');
     const open = await evaluate(`document.querySelector('#conversation').dataset.open === 'true'`);
-    if (open !== conversation) await browser('click', '#btn-comments');
+    if (open !== conversation) await click('#btn-comments');
     await wait(`document.querySelector('#conversation').dataset.open === '${conversation}'`);
     await wait(`document.fonts.status === 'loaded'`);
     const geometry = await evaluate(`Array.from(document.querySelectorAll('#diff-content .cchip')).map(chip => {
@@ -63,7 +63,7 @@ try {
   await browser('set', 'viewport', '1280', '900');
   await browser('open', url);
   await wait(`document.querySelectorAll('#diff-content .cchip').length === 3`);
-  await browser('click', `.cchip[data-id="${first.id}"]`);
+  await click(`.cchip[data-id="${first.id}"]`);
   // スレッドは本文を Markdown として描くので、段落の末尾の空白は残らない。
   await wait(`document.querySelector('#cv-thread-body')?.textContent.includes(${JSON.stringify(body.trim())}) && document.querySelector('#cv-thread-body').textContent.includes('A reply in the thread.')`);
   console.log('PASS opening the chip shows the complete comment and its reply');

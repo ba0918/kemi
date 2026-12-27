@@ -30,7 +30,7 @@ const binary = resolve(process.argv[2]);
 const scripts = dirname(fileURLToPath(import.meta.url));
 const session = `kemi-render-${process.pid}`;
 // 待ちが尽きたら、ページの状態を添えて失敗にする。
-const { browser, evaluate, waitFor, close } = browserSession(session, {
+const { browser, click, fill, evaluate, waitFor, close } = browserSession(session, {
   describe: `JSON.stringify({
       path: document.querySelector('#file-header .path')?.textContent,
       notice: document.querySelector('#notice')?.textContent,
@@ -131,12 +131,12 @@ function startKemi(dir, state, args = ['--worktree']) {
 const scrollTo = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' }); true`);
 const clickVisible = async (selector) => {
   await scrollTo(selector);
-  await browser('click', selector);
+  await click(selector);
 };
 const openBlockEditor = async (block) => {
   await scrollTo(`#rendered-doc [data-kemi-block="${block}"]`);
   await browser('hover', `#rendered-doc [data-kemi-block="${block}"]`);
-  await browser('click', '.kb-plus');
+  await click('.kb-plus');
   await waitFor(`document.querySelector('#rendered-doc .editor textarea[data-editor-field="body"]') !== null`);
 };
 
@@ -161,7 +161,7 @@ async function openGuideRendered(url) {
   await browser('open', url);
   await waitFor(`document.querySelectorAll('#tree button').length > 0`);
   await selectFile('docs/guide.md');
-  await browser('click', '#file-header .view-rendered');
+  await click('#file-header .view-rendered');
   await waitFor(renderedShown);
 }
 
@@ -192,14 +192,14 @@ try {
   await waitFor(renderedShown);
   await appendFile(join(fixture, 'docs', 'guide.md'), '\nAppended paragraph after reload.\n');
   await waitFor(`!document.querySelector('#update-badge').hidden`);
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   // 行の整列は文書が伸びると変わりうるので、数ではなく、描画表示のままで足した段落
   // （28 行目）のブロックが出ていることを見る。
   await waitFor(`${renderedShown} && document.querySelector('#rendered-doc [data-kemi-block="new:28-28"]') !== null`);
   assert.equal(await evaluate(`document.querySelector('#file-header .view-rendered').getAttribute('aria-pressed')`), 'true');
   await appendFile(join(fixture, 'docs', 'guide.md'), Array.from({ length: 10_001 }, (_, i) => `x ${i}\n`).join(''));
   await waitFor(`!document.querySelector('#update-badge').hidden`);
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   await waitFor(`document.querySelector('#rendered-doc').hidden && document.querySelectorAll('[data-kemi-row]').length > 0`);
   assert.equal(await evaluate(`document.querySelector('#file-header .view-rendered').disabled`), true);
   console.log('PASS 読み込み直しで描画表示を保ち、描画できなくなったらソース表示に戻る');
@@ -207,7 +207,7 @@ try {
   // (4) 2 列表示にしても描画表示は 1 段で、由来の行が無い。
   await writeFile(join(fixture, 'docs', 'guide.md'), NEW_GUIDE);
   await waitFor(`!document.querySelector('#update-badge').hidden`);
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   await waitFor(`${renderedShown} && document.querySelectorAll('#rendered-doc [data-kemi-block]').length === ${EXPECTED_BLOCKS.length}`);
   await browser('press', 's');
   assert.equal(await evaluate(renderedShown), true);
@@ -306,7 +306,7 @@ try {
     : window.realFetch(input, init); true`);
   await appendFile(join(fixture, 'docs', 'table.md'), '\nAppended while rendering.\n');
   await waitFor(`!document.querySelector('#update-badge').hidden`);
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   await waitFor(`window.heldRenders.length > 0 && /Rendering/.test(document.querySelector('#notice').textContent)`);
   await evaluate(`Array.from(document.querySelectorAll('#tree button')).find(b => b.textContent.includes('big.md')).click(); true`);
   await waitFor(`${at('docs/big.md')} && document.querySelectorAll('[data-kemi-row]').length > 0`);
@@ -374,12 +374,12 @@ try {
     await evaluate(`document.querySelector('#rendered-doc .kb-quote').textContent`),
     'Intro paragraph with *emphasis* and a [link](https://example.com) now.',
   );
-  await browser('fill', '#rendered-doc .editor textarea[data-editor-field="body"]', 'from the new block');
+  await fill('#rendered-doc .editor textarea[data-editor-field="body"]', 'from the new block');
   await clickVisible('#rendered-doc .editor button[type="submit"]');
   await waitFor(`document.querySelector('#comment-count').textContent === '1'`);
   await openBlockEditor('old:16-16');
   assert.equal(await evaluate(`document.querySelector('#rendered-doc .editor .suggestion-row')`), null);
-  await browser('fill', '#rendered-doc .editor textarea[data-editor-field="body"]', 'from the deleted row');
+  await fill('#rendered-doc .editor textarea[data-editor-field="body"]', 'from the deleted row');
   await clickVisible('#rendered-doc .editor button[type="submit"]');
   await waitFor(`document.querySelector('#comment-count').textContent === '2'`);
   assert.ok(
@@ -387,10 +387,10 @@ try {
     `re-rendering keeps at most one mouseleave listener on #rendered-doc: ${await evaluate('window.__kemiLeaveListeners')}`,
   );
   console.log('PASS 描画表示を描き直しても、離れたときに + を隠すリスナーは溜まらない');
-  await browser('click', '#btn-finish');
-  await browser('click', '#btn-approve');
+  await click('#btn-finish');
+  await click('#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
-  await browser('click', '#modal-ok');
+  await click('#modal-ok');
   const { code, stdout } = await kemi.exited;
   assert.equal(code, 0);
   const result = JSON.parse(stdout);

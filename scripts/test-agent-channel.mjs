@@ -39,7 +39,7 @@ if (!process.argv[2]) {
 const binary = resolve(process.argv[2]);
 const session = `kemi-agent-${process.pid}`;
 // 待ちが尽きたら、ページの状態を添えて失敗にする。
-const { browser, evaluate, waitFor, close } = browserSession(session, {
+const { browser, click, fill, evaluate, waitFor, close } = browserSession(session, {
   describe: `JSON.stringify({
       status: document.querySelector('#agent-status')?.dataset.kemiAgentState,
       conversation: document.querySelector('#conversation')?.dataset.open,
@@ -159,9 +159,9 @@ try {
   assert.equal(await evaluate(panelClosed), true);
   assert.equal(await evaluate(`${visible('#rail-hand')} && document.querySelector('#rail-hand').disabled`), true, 'the folded rail shows Hand to agent, not pressable');
   assert.equal(await evaluate(visible('#rail-hand-note')), false, 'the note leaves the review unobstructed');
-  await browser('click', '#rail-hand-info');
+  await click('#rail-hand-info');
   await waitFor(`${visible('#rail-hand-note')} && document.querySelector('#rail-hand-note .hand-command')?.textContent === ${JSON.stringify(`kemi wait ${kemi.id}`)}`);
-  await browser('click', '#rail-hand-note .hand-copy');
+  await click('#rail-hand-note .hand-copy');
   await waitFor(`window.__kemiCopied.length === 1`);
   assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(window.__kemiCopied)`)), [`kemi wait ${kemi.id}`]);
   await browser('press', 'Escape');
@@ -177,11 +177,11 @@ try {
   assert.equal(await evaluate(visible('#cv-reply-text')), true);
   assert.equal(await evaluate(visible('#cv-thread-head .cv-resolve')), true);
   // 解決すると札は解決済みの印つきで 1 行に縮み、取り消すと戻る。
-  await browser('click', '#cv-thread-head .cv-resolve');
+  await click('#cv-thread-head .cv-resolve');
   await waitFor(`${chipC1}?.classList.contains('folded') && ${chipC1}.querySelector('.t-resolved-mark') !== null`);
-  await browser('click', '#cv-thread-head .cv-resolve');
+  await click('#cv-thread-head .cv-resolve');
   await waitFor(`${chipC1} !== null && !${chipC1}.classList.contains('folded') && ${chipC1}.querySelector('.t-resolved-mark') === null`);
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   assert.equal(await evaluate(visible('#cv-message')), true);
   console.log('PASS kemi wait を呼ぶ前から返信・解決・会話パネルと未接続の状態が出て、「Hand to agent」は押せないまま案内とコマンドが出る。札を押すとパネルでスレッドが開き、解決できる');
@@ -200,12 +200,12 @@ try {
   await browser('reload');
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0 && ${panelOpen}`);
   assert.ok(Math.abs(await evaluate(`document.querySelector('#conversation').getBoundingClientRect().width`) - (widthBefore + 120)) <= 2, 'the width should be kept');
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await waitFor(panelClosed);
   await browser('reload');
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
   assert.equal(await evaluate(panelClosed), true, 'the folded panel should stay folded');
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(panelOpen);
   console.log('PASS 会話パネルの開閉と幅は読み込み直しても残る');
 
@@ -250,7 +250,7 @@ try {
       && frame.querySelector('.part-copy').getBoundingClientRect().right <= frame.getBoundingClientRect().right;
   })()`), true, 'コードを配色し、背景と余白でブロックを区別する');
   await evaluate(`window.__kemiCopied = []; navigator.clipboard.writeText = async (text) => { window.__kemiCopied.push(text); }; true`);
-  await browser('click', '#cv-items .part-code-frame .part-copy');
+  await click('#cv-items .part-code-frame .part-copy');
   await waitFor(`window.__kemiCopied.at(-1) === document.querySelector('#cv-items .part-code-frame code').textContent`);
   await waitFor(`document.querySelector('#cv-items .part-code-frame .part-copy').getAttribute('aria-label') === 'Copied'`);
   const lightCode = await evaluate(`document.querySelector('#cv-items .part-code-frame code').innerHTML`);
@@ -277,7 +277,7 @@ try {
   // (3) 新着と追従。差分のスクロール位置はどの場合も変わらない（R-LIVE）。
   // (3a) 会話パネルを畳んだまま kemi reply で返信が届くと、パネルは開かず、札に新着の印が付き、
   //      畳んだ帯に新着の数（新着のスレッドと、畳んでいる間に届いた発言）が出る。
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await waitFor(panelClosed);
   await evaluate(`document.querySelector('#diff-viewport').scrollTop = 30; true`);
   await waitFor(`document.querySelector('#diff-viewport').scrollTop === 30`);
@@ -321,7 +321,7 @@ try {
   );
   console.log('PASS 開いたスレッドの操作にフォーカスがあるときに返信が届いても、フォーカスは描き直した同じ操作に残る');
   // (3c) 一覧の一番下を見ているときに発言が届くと、並びが新しいものまで進む。
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   const fillers = Array.from({ length: 30 }, (_, index) => `Note ${index + 1} about the review.`);
   const filled = await agentCommand(fixture, state, ['reply', kemi.id], JSON.stringify({
@@ -342,7 +342,7 @@ try {
   await waitFor(`${agentMessage('One more thing.')} && !document.querySelector('#cv-newer').hidden`);
   assert.equal(await evaluate(`document.querySelector('#cv-items').scrollTop`), 0, 'the list must stay where it was read');
   await diffUnmoved();
-  await browser('click', '#cv-newer');
+  await click('#cv-newer');
   await waitFor(`${atBottom} && document.querySelector('#cv-newer').hidden`);
   console.log('PASS 一番下を見ているときだけ並びが新しいものについていき、上を見ているときは印が出て、差分は動かない');
   // (3e) 一覧の項目にフォーカスがあるときに別のスレッドへ返信が届いて一覧を描き直しても、フォーカスは描き直した同じ項目に残る。
@@ -365,46 +365,46 @@ try {
   await evaluate(`document.querySelector('#cv-items .cv-card[data-id="c1"]').click(); true`);
   await waitFor(`!document.querySelector('#cv-thread').hidden && document.querySelector('#cv-list').hidden && document.querySelector('#cv-thread-body .cv-comment').textContent.includes('rename this line')`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('#cv-thread-body .cv-post[data-author="agent"]')).some(p => p.textContent.includes('Renamed it.'))`), true);
-  await browser('fill', '#cv-reply-text', '**Thanks, that works.**');
-  await browser('click', '#cv-reply button[type="submit"]');
+  await fill('#cv-reply-text', '**Thanks, that works.**');
+  await click('#cv-reply button[type="submit"]');
   await waitFor(`Array.from(document.querySelectorAll('#cv-thread-body .cv-post[data-author="reviewer"]')).some(p => p.textContent.includes('Thanks, that works.')) && document.querySelector('#cv-reply-text').value === ''`);
   await waitFor(`Array.from(document.querySelectorAll('#cv-thread-body .cv-post[data-author="reviewer"] strong')).some(p => p.textContent === 'Thanks, that works.')`);
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   console.log('PASS 一覧の項目からスレッドを開き、返信を書くとスレッドに出る');
 
   // (4b) 「This file」で絞り込んだまま別のファイルを選ぶと、一覧はそのファイルのスレッドに変わる。
   const cards = `Array.from(document.querySelectorAll('#cv-items .cv-card')).map(c => c.dataset.id).sort().join(',')`;
-  await browser('click', '#cv-filter button[data-filter="file"]');
+  await click('#cv-filter button[data-filter="file"]');
   await waitFor(`${cards} === 'c1,c2'`);
   await selectFile('b.txt');
   await waitFor(`${cards} === ''`);
   await selectFile('a.txt');
   await waitFor(`${cards} === 'c1,c2'`);
-  await browser('click', '#cv-filter button[data-filter="all"]');
+  await click('#cv-filter button[data-filter="all"]');
   console.log('PASS 「This file」の絞り込みは、選んだファイルに合わせて変わる');
 
   // (5) 幅 390px でも、会話パネルを画面いっぱいのシートで開いて閉じられる。
   await browser('set', 'viewport', '390', '844');
   await waitFor(`getComputedStyle(document.querySelector('#tree')).position === 'fixed' && ${panelClosed}`);
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(panelOpen);
   const sheet = await evaluate(`JSON.stringify(document.querySelector('#conversation').getBoundingClientRect())`).then(JSON.parse);
   assert.deepEqual([sheet.left, sheet.top, sheet.width, sheet.height].map(Math.round), [0, 0, 390, 844]);
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await waitFor(panelClosed);
   await browser('set', 'viewport', '1280', '800');
   await waitFor(`getComputedStyle(document.querySelector('#tree')).position !== 'fixed' && ${panelOpen}`);
   console.log('PASS 幅 390px でも会話パネルのシートを開いて閉じられる');
 
   // (6) 未渡しを残して submit を押すと、確認に件数が出て、submit の JSON にそのコメントが入る。
-  await browser('click', '#btn-finish');
-  await browser('click', '#btn-approve');
+  await click('#btn-finish');
+  await click('#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden && document.querySelector('#unhanded-notice') !== null`);
   const notice = await evaluate(`document.querySelector('#unhanded-notice').textContent`);
   // 渡していないのは、画面で付けた 2 つのコメントと (4a) の返信。
   assert.match(notice, /\b3\b/);
-  await browser('click', '#modal-ok');
+  await click('#modal-ok');
   const { code, stdout } = await kemi.exited;
   assert.equal(code, 0);
   const result = JSON.parse(stdout);
@@ -433,12 +433,12 @@ try {
   const vanished = `${card}?.querySelector('.cv-unit.vanished') !== null`;
   await browser('open', rangeKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(`${panelOpen} && ${card} !== null`);
   assert.equal(await evaluate(vanished), false);
   await range.git('commit', '-q', '--amend', '-m', 'second, rewritten');
   await waitFor(`!document.querySelector('#update-badge').hidden`);
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   await waitFor(vanished);
   await browser('reload');
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0 && ${panelOpen}`);
@@ -469,9 +469,9 @@ try {
   await browser('open', fileKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
   await selectFile('a.txt');
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(panelOpen);
-  await browser('click', '#cv-filter button[data-filter="file"]');
+  await click('#cv-filter button[data-filter="file"]');
   const list = `document.querySelector('#cv-items')`;
   await waitFor(`${list}.querySelectorAll('.cv-card').length === 20 && ${list}.scrollHeight > ${list}.clientHeight + 100`);
   await evaluate(`${list}.scrollTop = 0; true`);
@@ -496,16 +496,16 @@ try {
   // 表示色の明暗を切り替えて行を読み直しても、開いたままのスレッドの対象の行の前後が見える。
   // 描き直した後の並びだと分かるよう、切り替える前の並びに印を付けておく。
   await evaluate(`document.querySelector('#cv-thread-body .cv-context').dataset.before = '1'; true`);
-  await browser('click', '#btn-view');
-  await browser('click', '#btn-theme');
+  await click('#btn-view');
+  await click('#btn-theme');
   await browser('press', 'Escape');
-  await browser('click', '#btn-view');
-  await browser('click', '#btn-theme');
+  await click('#btn-view');
+  await click('#btn-theme');
   await browser('press', 'Escape');
   await waitFor(`document.documentElement.dataset.theme === 'dark'`);
   const freshLines = `Array.from(document.querySelectorAll('#cv-thread-body .cv-context:not([data-before]) .cv-line'))`;
   await waitFor(`${freshLines}.some(l => l.textContent === 'line 2') && ${freshLines}.some(l => l.textContent === 'line 4')`);
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   console.log('PASS まだ読んでいないファイルのスレッドを開いても、表示色を切り替えても、対象の行の前後が見える');
 
@@ -514,7 +514,7 @@ try {
   await browser('reload');
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0 && ${panelOpen}`);
   await selectFile('a.txt');
-  await browser('click', '#cv-filter button[data-filter="file"]');
+  await click('#cv-filter button[data-filter="file"]');
   await waitFor(`${list}.querySelectorAll('.cv-card').length === 20 && ${list}.scrollHeight > ${list}.clientHeight + 100`);
   await evaluate(`${list}.scrollTop = 0; true`);
   await waitFor(`${list}.scrollTop === 0`);
@@ -569,7 +569,7 @@ try {
   await browser('set', 'viewport', '1280', '800');
   await browser('open', handKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#cv-rail');
+  await click('#cv-rail');
   await waitFor(`${panelOpen} && ${statusIs('not-connected')}`);
   const first = waitOnce(30);
   await waitFor(statusIs('waiting'));
@@ -621,10 +621,10 @@ try {
 
   const opened = `(document.querySelector('#cv-thread-body [data-kemi-hand-line]')?.dataset.kemiHandLine ?? null)`;
   await evaluate(`document.querySelector('#cv-items .cv-card[data-id="c4"]').scrollIntoView({block:'center'}); true`);
-  await browser('click', '#cv-items .cv-card[data-id="c4"]');
+  await click('#cv-items .cv-card[data-id="c4"]');
   await waitFor(`${threadOpen('fourth thread')} && ${opened} === 'pending'`);
   console.log('PASS 開いたスレッドの末尾にも、そのスレッドの行が出る');
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   const fourth = waitOnce(30);
   assert.equal((await fourth).code, 0);
@@ -659,11 +659,11 @@ try {
   const pressable = `(${visible('#rail-hand')} && !document.querySelector('#rail-hand').disabled) || (${visible('#btn-hand')} && !document.querySelector('#btn-hand').disabled)`;
   assert.equal(await evaluate(`${visible('#rail-hand')} || ${visible('#btn-hand')}`), true, 'Hand to agent is shown');
   assert.equal(await evaluate(pressable), false, 'Hand to agent cannot be pressed');
-  await browser('click', '#btn-finish');
-  await browser('click', '#btn-approve');
+  await click('#btn-finish');
+  await click('#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
   assert.equal(await evaluate(`document.querySelector('#unhanded-notice') === null`), true, 'no unhanded count without kemi wait');
-  await browser('click', '#modal-ok');
+  await click('#modal-ok');
   const { code, stdout } = await quietKemi.exited;
   assert.equal(code, 0);
   assert.equal(JSON.parse(stdout).comments[0].body, 'never handed');
@@ -685,7 +685,7 @@ try {
   await browser('open', alone.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
   await waitFor(`${visible('#rail-hand')} && document.querySelector('#rail-hand').disabled`);
-  await browser('click', '#rail-hand-info');
+  await click('#rail-hand-info');
   await waitFor(visible('#rail-hand-note'));
   assert.equal(await evaluate(`document.querySelector('#rail-hand-note .hand-command') === null`), true, 'no command to copy');
   console.log('PASS エージェントがつながれないレビューでも「Hand to agent」は押せないまま出て、写すコマンドは無く、つながれないことを言う');
@@ -706,9 +706,9 @@ try {
   await browser('set', 'viewport', '1280', '800');
   await browser('open', newsKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#cv-rail');
+  await click('#cv-rail');
   await waitFor(`${panelOpen} && document.querySelector('#cv-items .cv-card[data-id="c1"]') !== null`);
-  await browser('click', '#cv-items .cv-card[data-id="c1"]');
+  await click('#cv-items .cv-card[data-id="c1"]');
   await waitFor(threadOpen('first thread'));
   assert.equal(await evaluate(visible('#cv-other-new')), false);
   assert.equal(await evaluate(visible('#cv-head-unread')), false);
@@ -718,7 +718,7 @@ try {
   await waitFor(visible('#cv-head-unread'));
   assert.equal(await evaluate(threadOpen('first thread')), true, 'the open thread stays open');
   console.log('PASS c1 を開いている間に c2 に返信が届くと、開いているスレッドの上に c2 の知らせと、パネルの見出しに新着の数が出る');
-  await browser('click', '#cv-other-new');
+  await click('#cv-other-new');
   await waitFor(`${threadOpen('second thread')} && !${visible('#cv-other-new')} && !${visible('#cv-head-unread')}`);
   console.log('PASS 知らせを押すと c2 のスレッドが開く');
 } finally {
@@ -741,11 +741,11 @@ try {
   await browser('open', phoneKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0 && ${panelClosed}`);
   assert.equal(await evaluate(visible('#btn-hand')), false);
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(`${visible('#btn-hand')} && document.querySelector('#btn-hand').disabled`);
   const waiting = agentCommand(phoneFixture, phoneState, ['wait', phoneKemi.id, '--timeout', '30']);
   await waitFor(`${statusIs('waiting')} && !document.querySelector('#btn-hand').disabled`);
-  await browser('click', '#btn-hand');
+  await click('#btn-hand');
   const waited = await waiting;
   assert.equal(waited.code, 0, waited.stderr);
   const handed = JSON.parse(waited.stdout).events.filter((event) => event.type === 'handed');
@@ -785,11 +785,11 @@ try {
   await waitFor(`document.querySelector('#file-header .path')?.textContent === 'a.txt' && document.querySelectorAll('[data-kemi-row]').length > 0`);
   await browser('press', 'n');
   await waitFor(`document.querySelector('#file-header .path')?.textContent === 'c.txt' && document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#cv-rail');
+  await click('#cv-rail');
   await waitFor(`${panelOpen} && document.querySelector('#cv-items .cv-card[data-id="c1"]') !== null`);
-  await browser('click', '#cv-items .cv-card[data-id="c1"]');
+  await click('#cv-items .cv-card[data-id="c1"]');
   await waitFor(threadOpen('whole b'));
-  await browser('click', '#cv-thread-head .cv-resolve');
+  await click('#cv-thread-head .cv-resolve');
   await waitFor(`document.querySelector('#cv-thread-head .cv-resolve')?.textContent === 'Reopen'`);
   await selectFile('b.txt');
   const wholeChip = `document.querySelector('#floating-threads .cchip[data-id="c1"]')`;
@@ -840,9 +840,9 @@ try {
   await browser('set', 'viewport', '1280', '800');
   await browser('open', sendKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#cv-rail');
+  await click('#cv-rail');
   await waitFor(`${panelOpen} && document.querySelector('#cv-items .cv-card[data-id="c1"]') !== null`);
-  await browser('click', '#cv-items .cv-card[data-id="c1"]');
+  await click('#cv-items .cv-card[data-id="c1"]');
   await waitFor(threadOpen('reply twice'));
   // 返信（api/comment の reply）と発言（api/message）の POST を、release するまで止める。
   await evaluate(`window.unwrappedFetch ??= window.fetch; window.held = []; window.fetch = (input, init) => { const body = (() => { try { return JSON.parse(init?.body); } catch { return null; } })(); if ((String(input).includes('api/comment') && body?.op === 'reply') || String(input).includes('api/message')) { return new Promise((release) => window.held.push(release)).then(() => window.unwrappedFetch(input, init)); } return window.unwrappedFetch(input, init); }; true`);
@@ -863,7 +863,7 @@ try {
   assert.deepEqual({ held: replies, replied, field: await evaluate(`document.querySelector('#cv-reply-text').value`) }, { held: 1, replied: 1, field: 'sent once and more' }, 'one reply is sent and the text typed while sending stays');
   console.log('PASS 返信を送っている間にもう一度送っても 1 回だけ送り、送っている間に書き足した文字は欄に残る');
   // 全体への発言の欄も同じ。
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   const messages = await sendTwiceAndAdd('#cv-message', 'said once', 'said once and more');
   await waitFor(`Array.from(document.querySelectorAll('#cv-items .cv-msg')).some(m => m.textContent.includes('said once'))`);
@@ -885,13 +885,13 @@ try {
   await browser('set', 'viewport', '1280', '800');
   await browser('open', lateKemi.url);
   await waitFor(`document.querySelectorAll('[data-kemi-row]').length > 0`);
-  await browser('click', '#cv-rail');
+  await click('#cv-rail');
   await waitFor(panelOpen);
   // 読み直し（refresh=1）の api/review は、サーバが返した後、release するまでページに渡さない。
   await evaluate(`window.unwrappedFetch ??= window.fetch; window.fetch = async (input, init) => { const response = await window.unwrappedFetch(input, init); if (String(input).includes('api/review') && String(input).includes('refresh=1')) { window.refreshAnswered = true; await new Promise((release) => { window.releaseRefresh = release; }); } return response; }; true`);
   await writeFile(join(lateFixture, 'b.txt'), ['changed again\n', ...LINES(5).slice(1)].join(''));
   await waitFor(visible('#update-badge'));
-  await browser('click', '#update-badge');
+  await click('#update-badge');
   await waitFor(`window.refreshAnswered === true && typeof window.releaseRefresh === 'function'`);
   const said = await agentCommand(lateFixture, lateState, ['reply', lateKemi.id], JSON.stringify({ writes: [{ type: 'message', body: 'Arrived while refreshing.' }] }));
   assert.equal(said.code, 0, said.stderr);

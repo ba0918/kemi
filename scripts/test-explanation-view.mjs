@@ -28,7 +28,7 @@ let root = await temporaryDirectory('kemi-parts-');
 /** kemi の状態（セッションと結果）の置き場所。レビューするリポジトリの外に置き、節ごとに作り直す。 */
 let state = await temporaryDirectory('kemi-parts-state-');
 const session = `kemi-parts-${process.pid}`;
-const { browser, evaluate: evaluateCode, waitFor: wait, close } = browserSession(session);
+const { browser, click, evaluate: evaluateCode, waitFor: wait, close } = browserSession(session);
 const evaluate = async code => {
   if (code.includes('await import')) {
     code=`(async()=>{${/;\s*true\s*$/.test(code) ? code.replace(/;\s*true\s*$/, ';return true;') : `return (${code});`}})()`;
@@ -319,8 +319,8 @@ if (runs('--navigation')) try {
   const setTheme = async name => {
     for (let attempt = 0; attempt < 6; attempt++) {
       if ((await evaluate(`document.querySelector('#btn-theme').title`)).startsWith(`Theme: ${name} `)) return;
-      await browser('click', '#btn-view');
-      await browser('click', '#btn-theme');
+      await click('#btn-view');
+      await click('#btn-theme');
       await browser('press', 'Escape');
     }
     throw new Error(`theme ${name} not reached`);
@@ -622,9 +622,9 @@ if (runs('--live-navigation')) {
     for(const view of ['Page','Explanation','Code','Explanation']) {
       await browser('find','role','button','click','--name',view,...(view==='Code'?[]:['--exact']));
       assert.equal(await evaluate(`${visibleHand}.length`),0,`${view} leaves the page clear`);
-      await browser('click','#btn-comments');
+      await click('#btn-comments');
       assert.equal(await evaluate(`${visibleHand}.length`),1);
-      await browser('click','#cv-close');
+      await click('#cv-close');
     }
     await selectText(`document.querySelector('[data-explanation-block="question"] .part-markdown p').firstChild`, 0, 7);
     await browser('press','c');
@@ -633,7 +633,7 @@ if (runs('--live-navigation')) {
     await wait(`document.body.textContent.includes('A question to hand from Explanation')`);
     const handId=(await readdir(join(state,'kemi','sessions'))).find(name=>name.endsWith('.endpoint') && name.slice(0,-9)!==id).slice(0,-9);
     const waiting=cli('wait',handId,'--timeout','30');
-    await browser('click','#btn-comments');
+    await click('#btn-comments');
     await wait(`${visibleHand}.some(e=>!e.disabled)`);
     await browser('find','role','button','click','--name','Hand to agent');
     const handed=JSON.parse(await waiting).events.filter(e=>e.type==='handed').flatMap(e=>e.comments.map(c=>c.comment));
@@ -679,7 +679,7 @@ if (runs('--live-navigation')) {
     await postJson(running.url,'api/comment',{op:'add_page',page:{url:'/',width:1280,places:[{n:1,kind:'element',points:[],elements:[{selector:'h1',text:'/',rect:{x:0,y:0,w:300,h:40}}]}]},body:'On the page heading'});
     await browser('reload');
     await wait(`document.body.dataset.reviewView==='explanation' && document.body.textContent.includes('Read while the code changes')`);
-    await browser('click','#cv-rail');
+    await click('#cv-rail');
     await wait(`!!Array.from(document.querySelectorAll('#cv-items button')).find(e=>e.textContent.includes('On the page heading'))`);
     await evaluate(`Array.from(document.querySelectorAll('#cv-items button')).find(e=>e.textContent.includes('On the page heading')).click();true`);
     await wait(`!document.querySelector('#cv-thread').hidden`);

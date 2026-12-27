@@ -15,7 +15,7 @@ const binary = resolve(process.argv[2]);
 const fixture = await temporaryDirectory('kemi-interactions-');
 const state = await temporaryDirectory('kemi-interactions-state-');
 const session = `kemi-interactions-${process.pid}`;
-const {browser, evaluate, waitFor: wait, close} = browserSession(session);
+const {browser, click, evaluate, waitFor: wait, close} = browserSession(session);
 const lines = Array.from({length: 20}, (_, i) => `const value${i + 1} = ${i + 1};\n`).join('');
 const manifest = join(fixture, 'review.json');
 await writeFile(manifest, JSON.stringify({title: 'Interactions', groups: [{id: 'group', title: 'Changes', diffs: [{path: 'sample.ts', old: lines, new: lines.replaceAll('const', 'let')}, {path: 'src/a/one.ts', old: 'a\n', new: 'b\n'}, {path: 'src/a/two.ts', old: 'a\n', new: 'c\n'}, {path: 'src/b/three.ts', old: 'a\n', new: 'd\n'}]}], approval: []}));
@@ -41,7 +41,7 @@ try {
   assert.equal(hovered, before, `the code of a hovered row stays in place (before ${before}, hovered ${hovered})`);
   console.log('PASS hovering a row shows the comment button without moving its code');
 
-  await browser('click', `.cchip[data-id="${plain.id}"]`);
+  await click(`.cchip[data-id="${plain.id}"]`);
   await wait(`Array.from(document.querySelectorAll('#cv-thread-head button')).some(b => b.textContent === 'Edit')`);
   await evaluate(`Array.from(document.querySelectorAll('#cv-thread-head button')).find(b => b.textContent === 'Edit').click()`);
   await wait(`document.querySelector('#diff-content .editor textarea[data-editor-field="suggestion"]')`);
@@ -54,9 +54,9 @@ try {
   // ほかの理由で操作できなくしてある要素は、ダイアログを閉じても操作できなくしたまま残す。
   await evaluate(`document.querySelector('#overlay').inert = true; true`);
   assert.equal(await evaluate(`document.querySelector('#btn-changes').checkVisibility()`), false);
-  await browser('click', '#btn-finish');
+  await click('#btn-finish');
   assert.equal(await evaluate(`document.querySelector('#btn-approve').checkVisibility() && document.querySelector('#modal').hidden`), true);
-  await browser('click', '#btn-changes');
+  await click('#btn-changes');
   await wait(`!document.querySelector('#modal').hidden`);
   assert.equal(await evaluate(`document.activeElement?.id`), 'modal-cancel', 'opening the dialog focuses its safe choice');
   for (let i = 0; i < 4; i += 1) {
@@ -89,10 +89,10 @@ try {
   const helpClose = await evaluate(closeOf('#modal-close'));
   uniform(helpClose, 'key list');
   assert.ok(helpClose.right < 24 && helpClose.top < 24, `the × sits at the top right (${JSON.stringify(helpClose)})`);
-  await browser('click', '#modal-close');
+  await click('#modal-close');
   await wait(`document.querySelector('#modal').hidden`);
-  await browser('click', '#btn-finish');
-  await browser('click', '#btn-changes');
+  await click('#btn-finish');
+  await click('#btn-changes');
   await wait(`!document.querySelector('#modal').hidden`);
   const confirm = await evaluate(`({ok: document.querySelector('#modal-ok').checkVisibility(), back: document.querySelector('#modal-cancel').textContent, focus: document.activeElement?.id})`);
   assert.deepEqual(confirm, {ok: true, back: 'Back', focus: 'modal-cancel'}, 'a confirmation keeps Back and its action below, and focuses Back');
@@ -100,10 +100,10 @@ try {
   await browser('mouse', 'move', '4', '4'); await browser('mouse', 'down'); await browser('mouse', 'up');
   await wait(`document.querySelector('#modal').hidden`);
   assert.equal(await evaluate(`document.activeElement?.id`), 'btn-finish', 'the backdrop closes the dialog and returns the focus');
-  if (await evaluate(`document.querySelector('#conversation').dataset.open !== 'true'`)) await browser('click', '#btn-comments');
+  if (await evaluate(`document.querySelector('#conversation').dataset.open !== 'true'`)) await click('#btn-comments');
   await wait(`document.querySelector('#conversation').dataset.open === 'true'`);
   uniform(await evaluate(closeOf('#cv-close')), 'conversation panel');
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await wait(`document.querySelector('#conversation').dataset.open !== 'true'`);
   // 知らせも同じ × で、Escape と背景で閉じる。知らせや別の画面が開いている間は ? で一覧を重ねない。
   await evaluate(`import('./assets/views/overlay.js').then(m => { m.showOverlay('Reference unavailable', 'detail'); return true; })`);

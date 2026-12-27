@@ -34,7 +34,7 @@ const binary = resolve(process.argv[2]);
 const scripts = dirname(fileURLToPath(import.meta.url));
 const session = `kemi-narrow-${process.pid}`;
 // 待ちが尽きたら、ページの状態を添えて失敗にする。
-const { browser, evaluate, waitFor, close } = browserSession(session, {
+const { browser, click, fill, evaluate, waitFor, close } = browserSession(session, {
   describe: `JSON.stringify({
       width: window.innerWidth,
       path: document.querySelector('#file-header .path')?.textContent,
@@ -135,10 +135,10 @@ const sheetClosed = `document.querySelector('#conversation').dataset.open === 'f
 
 /** 「…」のメニューを開いて Comments を切り替え、メニューを閉じる。切り替え後の押された状態を返す。 */
 async function toggleComments() {
-  await browser('click', '#btn-more');
+  await click('#btn-more');
   await waitFor(menuOpen);
   const before = await evaluate(`document.querySelector('#menu-comments').getAttribute('aria-pressed')`);
-  await browser('click', '#menu-comments');
+  await click('#menu-comments');
   await waitFor(`document.querySelector('#menu-comments').getAttribute('aria-pressed') !== ${JSON.stringify(before)}`);
   await browser('press', 'Escape');
   await waitFor(`!(${menuOpen})`);
@@ -184,12 +184,12 @@ try {
   await browser('hover', `#diff-content .row .num.selected`);
   await evaluate(`document.querySelector('#diff-content .row:has(.num.selected) .line-add-btn').click(); true`);
   await waitFor(`document.querySelector('#diff-content .editor textarea[data-editor-field="body"]') !== null`);
-  await browser('fill', '#diff-content .editor textarea[data-editor-field="body"]', 'wide range comment');
-  await browser('click', '#diff-content .editor button[type="submit"]');
+  await fill('#diff-content .editor textarea[data-editor-field="body"]', 'wide range comment');
+  await click('#diff-content .editor button[type="submit"]');
   await waitFor(`document.querySelector('#comment-count').textContent === '1'`);
   // 広い画面で会話パネルを開いておく（開閉は表示の好みとして覚える）。狭い画面のシートは
   // これに関わらず閉じて始まる。
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(`document.querySelector('#conversation').dataset.open === 'true'`);
 
   // 幅を 390px にすると、再読込なしに狭い画面になる（matchMedia の change が届く）。
@@ -203,12 +203,12 @@ try {
   const mainBox = await rect('#main');
   assert.equal(Math.round(mainBox.left), 0);
   assert.equal(Math.round(mainBox.width), 390);
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(`${drawerOpen} && document.querySelector('#tree').getBoundingClientRect().left === 0`);
   assert.equal(await evaluate(`document.querySelectorAll('#tree button').length`), wideTreeCount);
   await selectFile(LONG_PATH);
   await waitFor(drawerClosed);
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   // 開く動きが終わってから幅を測る。
   await waitFor(`${drawerOpen} && document.querySelector('#tree').getBoundingClientRect().right >= 329`);
   const drawerBox = await rect('#tree');
@@ -242,7 +242,7 @@ try {
   console.log('PASS 390px で読み込むと会話パネルのシートは閉じて始まる');
 
   // (4) ファイルヘッダは 2 行で、長いパスは先頭が省略記号で切れて末尾が見える。
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile(LONG_PATH);
   await waitFor(drawerClosed);
@@ -267,7 +267,7 @@ try {
   console.log('PASS 390px のファイルヘッダは 2 行で、長いパスは先頭が省略記号で切れる');
 
   // (5) 札と入力欄の左端が本文の左端と一致し、画像が上下に並ぶ。
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile('src/dir0/file0.txt');
   await waitFor(`${drawerClosed} && ${notLoading} && document.querySelector('#diff-content .chip-row .cchip') !== null`);
@@ -283,7 +283,7 @@ try {
   assert.ok(editorBox.right <= 390, `the editor should fit: ${JSON.stringify(editorBox)}`);
   await browser('press', 'Escape');
   await waitFor(`!(${editorOpen})`);
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile('art/photo.png');
   await waitFor(`${drawerClosed} && document.querySelectorAll('#rendered-doc .kb-image').length === 2`);
@@ -291,7 +291,7 @@ try {
   console.log('PASS 390px の札と入力欄は本文の左端から始まり、画像は上下に並ぶ');
 
   // (6) n でファイルをまたいでも引き出しは開かない。
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile(LONG_PATH);
   await waitFor(drawerClosed);
@@ -340,12 +340,12 @@ try {
     return true;
   })()`);
   await waitFor(`document.querySelector('#diff-content .editor textarea[data-editor-field="body"]') !== null`);
-  await browser('fill', '#diff-content .editor textarea[data-editor-field="body"]', 'kept draft');
+  await fill('#diff-content .editor textarea[data-editor-field="body"]', 'kept draft');
   const selectedBefore = await evaluate(`Array.from(document.querySelectorAll('#diff-content .num.selected')).map(n => n.textContent).join(',')`);
   assert.equal(selectedBefore, '17');
   const topBefore = await topRow();
   assert.ok(topBefore, 'no top row');
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await browser('set', 'viewport', ...WIDE);
   await waitFor(`${wideApplied} && ${drawerClosed}`);
@@ -378,7 +378,7 @@ try {
   // (10) 「…」を押すと折返し・重要のみ・変更量順・テーマの操作がこの順で、その後に吹き出しの
   //      切り替えが、それぞれ空でない文字ラベル付きに出る。文言は契約ではないので見ない
   //      （吹き出しの切り替えの文言は (19) で見る）。
-  await browser('click', '#btn-more');
+  await click('#btn-more');
   await waitFor(menuOpen);
   const menuItems = await evaluate(`Array.from(document.querySelectorAll('#view-menu button')).map(b => ({ id: b.id, label: b.textContent.trim() }))`);
   assert.deepEqual(menuItems.map(item => item.id), ['menu-wrap', 'menu-focus', 'menu-sort', 'menu-theme', 'menu-comments', 'menu-details']);
@@ -395,7 +395,7 @@ try {
   await waitFor(`(() => { const bar = document.querySelector('#progress .bar'); return bar === null || getComputedStyle(bar).display === 'none' || bar.getClientRects().length === 0; })()`);
   assert.equal(await isShown('#progress-text'), true);
   assert.match(await evaluate(`document.querySelector('#progress-text').textContent`), /^Seen \d+ \/ \d+$/);
-  await browser('click', '#btn-finish');
+  await click('#btn-finish');
   assert.equal(await isShown('#btn-approve'), true);
   assert.equal(await isShown('#btn-changes'), true);
   assert.equal(await evaluate(`document.querySelector('#btn-approve').textContent.trim()`), 'Approve');
@@ -407,8 +407,8 @@ try {
   console.log('PASS 320px では見たの進捗が数字だけになり、送信ボタンの文言は変わらない');
 
   // (12) title のシートと会話パネルのシートが開いて閉じる。
-  await browser('click', '#btn-more');
-  await browser('click', '#menu-details');
+  await click('#btn-more');
+  await click('#menu-details');
   await waitFor(`document.querySelector('#title-sheet').matches(':popover-open')`);
   const sheetBox = await rect('#title-sheet');
   assert.deepEqual([sheetBox.left, sheetBox.top, sheetBox.width, sheetBox.height].map(Math.round), [0, 0, 390, 844]);
@@ -418,20 +418,20 @@ try {
   for (const id of ['#sheet-close', '#cv-close']) {
     assert.equal(await evaluate(`(() => { const c = document.querySelector('${id}'); return c.classList.contains('dialog-close') && c.getAttribute('aria-label') === 'Close' && !!c.querySelector('svg') && c.textContent.trim() === ''; })()`), true, `${id} is the shared ×`);
   }
-  await browser('click', '#sheet-close');
+  await click('#sheet-close');
   await waitFor(`!document.querySelector('#title-sheet').matches(':popover-open')`);
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(`document.querySelector('#conversation').dataset.open === 'true'`);
   const listBox = await rect('#conversation');
   assert.deepEqual([listBox.left, listBox.top, listBox.width, listBox.height].map(Math.round), [0, 0, 390, 844]);
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await waitFor(`document.querySelector('#conversation').dataset.open === 'false'`);
   console.log('PASS title のシートと会話パネルのシートが開いて閉じる');
 
   // (13) 1280px では View に subtitle と meta が出て、狭い画面専用の操作が見えない。
   await browser('set', 'viewport', ...WIDE);
   await waitFor(wideApplied);
-  await browser('click', '#btn-view');
+  await click('#btn-view');
   assert.equal(await isShown('#review-meta'), true);
   assert.ok(await evaluate(`document.querySelectorAll('#review-meta span').length`) > 0);
   assert.equal(await evaluate(`document.querySelector('#review-subtitle').hidden || getComputedStyle(document.querySelector('#review-subtitle')).display !== 'none'`), true);
@@ -495,7 +495,7 @@ try {
   await tap(newNumber(6));
   await tap(`${shownPlus}[0]`);
   await waitFor(editorOpen);
-  await browser('fill', '#diff-content .editor textarea[data-editor-field="body"]', 'narrow comment');
+  await fill('#diff-content .editor textarea[data-editor-field="body"]', 'narrow comment');
   await evaluate(`document.querySelector('#diff-content .editor button[type="submit"]').click(); true`);
   await waitFor(`document.querySelector('#comment-count').textContent === '2' && !(${editorOpen})`);
   // 広い画面で付けたコメントと、いま付けたものの札。
@@ -505,9 +505,9 @@ try {
   await waitFor(`${sheetOpen} && !document.querySelector('#cv-thread').hidden && document.querySelector('#cv-thread-body .cv-comment').textContent.includes('narrow comment')`);
   const threadSheet = await rect('#conversation');
   assert.deepEqual([threadSheet.left, threadSheet.top, threadSheet.width, threadSheet.height].map(Math.round), [0, 0, 390, 844]);
-  await browser('click', '#cv-close');
+  await click('#cv-close');
   await waitFor(sheetClosed);
-  await browser('click', '#btn-more');
+  await click('#btn-more');
   await waitFor(menuOpen);
   assert.equal(await evaluate(`document.querySelector('#menu-comments').textContent.trim()`), 'Comments');
   assert.equal(await evaluate(`document.querySelector('#menu-comments').getAttribute('aria-pressed')`), 'true');
@@ -526,18 +526,18 @@ try {
 
   // (20) シートのスレッドからその行へ移ると、シートが閉じて、そのファイルのその行が見える。
   //      札を隠している間も同じで、戻すと札が出る。
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile(LONG_PATH);
   await waitFor(drawerClosed);
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(sheetOpen);
   // シートは最後に開いていたスレッド（(19) で開いたもの）のまま開く。一覧へ戻ってから選ぶ。
-  await browser('click', '#cv-thread-head .cv-back');
+  await click('#cv-thread-head .cv-back');
   await waitFor(`!document.querySelector('#cv-list').hidden`);
   await evaluate(`Array.from(document.querySelectorAll('#cv-items .cv-card')).find(b => b.querySelector('.cv-first')?.textContent === 'narrow comment').click(); true`);
   await waitFor(`!document.querySelector('#cv-thread').hidden && document.querySelector('#cv-thread-body .cv-comment').textContent.includes('narrow comment')`);
-  await browser('click', '#cv-thread-head .cv-go');
+  await click('#cv-thread-head .cv-go');
   const lineInView = `(() => {
     const number = ${newNumber(6)};
     if (!number) return false;
@@ -554,7 +554,7 @@ try {
 
   // (21) シートを開いたまま幅をまたぐと、再読込なしに配置が切り替わってシートは閉じる。
   //      広い画面では覚えている会話パネルの開閉（開いた列）に戻り、狭い画面へ戻ってもシートは閉じたまま。
-  await browser('click', '#btn-comments');
+  await click('#btn-comments');
   await waitFor(sheetOpen);
   await browser('set', 'viewport', ...WIDE);
   await waitFor(`${wideApplied} && getComputedStyle(document.querySelector('#conversation')).position !== 'fixed'`);
@@ -566,11 +566,11 @@ try {
   console.log('PASS シートを開いたまま幅をまたぐとシートは閉じ、広い画面では右の列に戻る');
 
   // (16) 390px の描画表示では、ブロックのタップで `+` が出る。
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile('docs/note.md');
   await waitFor(drawerClosed);
-  await browser('click', '#file-header .view-rendered');
+  await click('#file-header .view-rendered');
   await waitFor(`!document.querySelector('#rendered-doc').hidden && document.querySelectorAll('#rendered-doc [data-kemi-block]').length > 0`);
   assert.equal(await evaluate(`document.querySelector('#rendered-doc .kb-plus').hidden`), true);
   await tap(`document.querySelectorAll('#rendered-doc [data-kemi-block]')[1]`);
@@ -578,7 +578,7 @@ try {
   const plusBox = await rect('#rendered-doc .kb-plus');
   const blockBox = await evaluate(`JSON.stringify(document.querySelectorAll('#rendered-doc [data-kemi-block]')[1].getBoundingClientRect())`).then(JSON.parse);
   assert.ok(Math.abs(plusBox.top - blockBox.top) < 4, `plus should sit at the block: ${plusBox.top} vs ${blockBox.top}`);
-  await browser('click', '#rendered-doc .kb-plus');
+  await click('#rendered-doc .kb-plus');
   await waitFor(`document.querySelector('#rendered-doc .editor textarea[data-editor-field="body"]') !== null`);
   console.log('PASS 390px の描画表示ではブロックのタップで + が出る');
 } finally {
@@ -592,7 +592,7 @@ try {
   await browser('set', 'viewport', ...NARROW);
   await browser('open', kemi.url);
   await waitFor(`document.querySelectorAll('#tree button').length > 0 && ${narrowApplied}`);
-  await browser('click', '#btn-tree');
+  await click('#btn-tree');
   await waitFor(drawerOpen);
   await selectFile('src/dir0/file0.txt');
   await waitFor(`${drawerClosed} && document.querySelectorAll('[data-kemi-row]').length > 0`);
@@ -612,14 +612,14 @@ try {
   assert.deepEqual(await plusRows(), ['3']);
   await tap(`${shownPlus}[0]`);
   await waitFor(editorOpen);
-  await browser('fill', '#diff-content .editor textarea[data-editor-field="body"]', 'tapped range comment');
+  await fill('#diff-content .editor textarea[data-editor-field="body"]', 'tapped range comment');
   await evaluate(`document.querySelector('#diff-content .editor button[type="submit"]').click(); true`);
   await waitFor(`document.querySelector('#comment-count').textContent === '1'`);
   assert.deepEqual(await selectedNumbers(), []);
-  await browser('click', '#btn-finish');
-  await browser('click', '#btn-approve');
+  await click('#btn-finish');
+  await click('#btn-approve');
   await waitFor(`!document.querySelector('#modal').hidden`);
-  await browser('click', '#modal-ok');
+  await click('#modal-ok');
   const { code, stdout } = await kemi.exited;
   assert.equal(code, 0);
   const result = JSON.parse(stdout);

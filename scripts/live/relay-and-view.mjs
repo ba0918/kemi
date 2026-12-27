@@ -11,6 +11,8 @@ import { postJson } from '../lib/kemi.mjs';
 import { pixelAt } from '../lib/png.mjs';
 import {
   browser,
+  click,
+  fill,
   evaluate,
   waitFor,
   startDevServer,
@@ -139,38 +141,38 @@ export async function pageViewShowsFramedPagesWidthsAndNarrowScreens(repository)
     console.log('PASS X-Frame-Options: DENY と frame-ancestors \'none\' を返すページがレビュー画面の中に出て、書き換えの表示が出る');
 
     for (const width of ['319', '3841']) {
-      await browser('fill', '.lv-width-input', width);
+      await fill('.lv-width-input', width);
       await browser('press', 'Enter');
       await waitFor(`${visible('.lv-width-error')} && document.querySelector('.lv-width-error').textContent.includes('320') && document.querySelector('.lv-width-error').textContent.includes('3840')`);
       assert.equal(await evaluate(`document.querySelector('.lv-widths button[aria-pressed="true"]')?.dataset.width`), '390', `${width} must not be taken`);
     }
-    await browser('fill', '.lv-width-input', '1024');
+    await fill('.lv-width-input', '1024');
     await browser('press', 'Enter');
     await waitFor(`!${visible('.lv-width-error')} && document.querySelector('#live-stage .lv-pane[data-side="live"] .lv-frame').style.width === '1024px'`);
     console.log('PASS 表示幅に 319 と 3841 を入れると受け付けられず範囲が出て、範囲の中の数字は受け付ける');
 
     // Enter を押さずに欄から離れても効き、効いた後も欄に今の幅が残る。プリセットの幅ならそのボタンが選ばれる。
-    await browser('fill', '.lv-width-input', '1000');
-    await browser('click', '.lv-widths .lv-label');
+    await fill('.lv-width-input', '1000');
+    await click('.lv-widths .lv-label');
     await waitFor(`document.querySelector('#live-stage .lv-pane[data-side="live"] .lv-frame').style.width === '1000px' && document.querySelector('.lv-width-input').value === '1000' && document.querySelector('.lv-widths button[aria-pressed="true"]') === null`);
-    await browser('fill', '.lv-width-input', '390');
-    await browser('click', '.lv-widths .lv-label');
+    await fill('.lv-width-input', '390');
+    await click('.lv-widths .lv-label');
     await waitFor(`document.querySelector('#live-stage .lv-pane[data-side="live"] .lv-frame').style.width === '390px' && document.querySelector('.lv-widths button[aria-pressed="true"]')?.dataset.width === '390'`);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     console.log('PASS 表示幅の欄に 1000 を入れて離れると 1000 で描かれ欄に 1000 が残り、390 を入れると 390 のボタンが選ばれる');
 
     await browser('set', 'viewport', '390', '800');
     await waitFor(`${visible('.lv-side')} && ${visible('#live-stage .lv-pane[data-side="live"]')} && !${visible('#live-stage .lv-pane[data-side="ref"]')}`);
     // 幅をまたいだ直後は帯の並びが動くので、落ち着いてから押す。
     await new Promise((done) => setTimeout(done, 500));
-    await browser('click', '.lv-side button[data-side="ref"]');
+    await click('.lv-side button[data-side="ref"]');
     await waitFor(`${visible('#live-stage .lv-pane[data-side="ref"]')} && !${visible('#live-stage .lv-pane[data-side="live"]')}`);
-    await browser('click', '.lv-side button[data-side="live"]');
+    await click('.lv-side button[data-side="live"]');
     await waitFor(visible('#live-stage .lv-pane[data-side="live"]'));
     await waitFor(`getComputedStyle(document.querySelector('#page-tree')).visibility === 'hidden'`);
-    await browser('click', '#btn-tree');
+    await click('#btn-tree');
     await waitFor(`document.querySelector('#page-tree').dataset.drawer === 'open' && getComputedStyle(document.querySelector('#page-tree')).visibility === 'visible' && document.querySelector('#page-tree').getBoundingClientRect().x === 0`);
-    await browser('click', '#page-tree .lv-page-open');
+    await click('#page-tree .lv-page-open');
     await waitFor(`document.querySelector('#page-tree').dataset.drawer === undefined`);
     console.log('PASS 幅 390px では動いているページと比べる相手を 1 枚ずつ切り替えて見て、ページのツリーは引き出しに入る');
   });
@@ -198,14 +200,14 @@ export async function modeTabsSwitchTheTopbar(repository) {
     const files = (await reviewJson(kemi)).groups.flatMap((group) => group.files).length;
     assert.ok(files > 0);
     await waitFor(`document.querySelector('.topbar .lv-view button[data-view="code"]').textContent.includes(${JSON.stringify(String(files))})`);
-    await browser('click', '.lv-widths button[data-width="768"]');
+    await click('.lv-widths button[data-width="768"]');
     await waitFor(`document.querySelector('${top}').textContent.includes('768')`);
     console.log('PASS ページの見方の上部バーに、コード用の操作と数が見えず、ページの URL・表示幅・エージェントの状態が見え、コードのタブに変更ファイルの数が出る');
 
-    await browser('click', '.topbar .lv-view button[data-view="code"]');
+    await click('.topbar .lv-view button[data-view="code"]');
     await waitFor(`document.body.dataset.liveView === 'code' && ${codeTopbarShown(true)} && !${visible(top)}`);
     assert.equal(await evaluate(visible('#live-band')), false, 'the code view shows no page-view controls');
-    await browser('click', '.topbar .lv-view button[data-view="page"]');
+    await click('.topbar .lv-view button[data-view="page"]');
     await waitFor(`document.body.dataset.liveView === 'page' && ${codeTopbarShown(false)}`);
     console.log('PASS コードのタブを押すとコード用の操作と数が見えてページの見方の操作の帯は見えず、ページのタブで戻る');
 
@@ -219,7 +221,7 @@ export async function modeTabsSwitchTheTopbar(repository) {
 
     await writeFile(join(repository, 'a.txt'), 'one\nTWO\nthree from the agent\n');
     await waitFor(visible('#update-badge'));
-    await browser('click', '#update-badge');
+    await click('#update-badge');
     await waitFor(`document.body.dataset.liveView === 'code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some((row) => row.textContent.includes('three from the agent'))`);
     console.log('PASS ページの見方の間に作業ツリーを変えると更新バッジが出て、押すとコードの見方に切り替わり差分が新しくなる');
   });
@@ -233,11 +235,11 @@ export async function outsideGitFilePages() {
   await withLiveReview({ repository: dir, args: ['--live', 'index.html'] }, async ({ kemi }) => {
     await browser('open', kemi.url);
     await waitFor(`document.querySelector('#live-stage .lv-pane[data-side="live"] .lv-bar-label')?.textContent.includes('/index.html')`);
-    await browser('click', '.lv-view button[data-view="code"]');
+    await click('.lv-view button[data-view="code"]');
     await waitFor(visible('#live-no-code'));
     console.log('PASS git の外で起動すると、コードの見方の代わりに理由が出る');
 
-    await browser('click', '.lv-view button[data-view="page"]');
+    await click('.lv-view button[data-view="page"]');
     await waitFor(visible('#page-tree'));
     await chooseTool('interact');
     await clickInPane(livePane, 100, 100);
@@ -258,11 +260,11 @@ export async function handingFromTheCodeViewOutsideGit() {
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot, `${changeList}?.dataset.main === '0'`);
     await postJson(kemi.url, 'api/message', { body: 'please look' });
-    await browser('click', '.lv-view button[data-view="code"]');
+    await click('.lv-view button[data-view="code"]');
     await waitFor(`${visible('#live-no-code')} && !${visible('#live-stage')}`);
     await handInThePage(kemi, dir, state);
     await waitForOption(kemi, handedSnapshot(1));
-    await browser('click', '.lv-view button[data-view="page"]');
+    await click('.lv-view button[data-view="page"]');
     await chooseReference(kemi, handedSnapshot(1));
     await waitFor(`${changeList} !== null`);
     const counts = `${changeList}.dataset.main + '/' + ${changeList}.dataset.shifted`;
@@ -291,7 +293,7 @@ export async function handingFromTheExplanationView(repository) {
     await handInThePage(kemi, repository, state);
     await waitForOption(kemi, handedSnapshot(1));
     assert.equal(await evaluate(`document.body.dataset.reviewView`), 'explanation', 'handing keeps the explanation view');
-    await browser('click', '.lv-view button[data-view="page"]');
+    await click('.lv-view button[data-view="page"]');
     await waitFor(`document.body.dataset.reviewView === 'page' && ${visible('#live-stage')}`);
     const counts = `${changeList}.dataset.main + '/' + ${changeList}.dataset.shifted`;
     const against = {};
@@ -319,14 +321,14 @@ export async function measuringInTheNarrowReferenceSideShowsNothing(repository) 
     await browser('open', kemi.url);
     await snapshotTaken(kemi, startSnapshot);
     await waitFor(`document.body.dataset.reviewView === 'explanation'`);
-    await browser('click', '.lv-view button[data-view="page"]');
+    await click('.lv-view button[data-view="page"]');
     await waitFor(`document.body.dataset.reviewView === 'page' && ${visible('#live-stage')}`);
     // 見比べ方の切り替えは広い画面にしか無い。重ねて透かすを選んでから狭くし、比べる相手の側に切り替える。
     await chooseCompare('overlay');
     await browser('set', 'viewport', '390', '800');
     await waitFor(`${visible('.lv-side')} && ${visible(livePane)} && !${visible(refPane)}`);
     await settled('.lv-side button[data-side="ref"]');
-    await browser('click', '.lv-side button[data-side="ref"]');
+    await click('.lv-side button[data-side="ref"]');
     await waitFor(`${visible(`${refPane} .lv-bar`)} && !${visible(livePane)}`);
     // 並べ始めた時点で、舞台とその中の要素のうち、箱があって見えるものを書き留める。
     await evaluate(`(() => {
@@ -342,14 +344,14 @@ export async function measuringInTheNarrowReferenceSideShowsNothing(repository) 
       return true;
     })()`);
     for (const [view, n] of [['explanation', 1], ['code', 2]]) {
-      await browser('click', `.lv-view button[data-review-view="${view}"]`);
+      await click(`.lv-view button[data-review-view="${view}"]`);
       await waitFor(`document.body.dataset.reviewView === '${view}' && !${visible('#live-stage')}`);
       await postJson(kemi.url, 'api/message', { body: `please look from the ${view} view` });
       const waiting = startWaiting(kemi, repository, state);
-      await browser('click', '#btn-comments');
+      await click('#btn-comments');
       await waitFor(`${visible('#btn-hand')} && !document.querySelector('#btn-hand').disabled`);
-      await browser('click', '#btn-hand');
-      await browser('click', '#cv-close');
+      await click('#btn-hand');
+      await click('#cv-close');
       assert.equal((await waiting).code, 0, 'kemi wait returns what was handed');
       await waitForOption(kemi, handedSnapshot(n));
     }
@@ -382,8 +384,8 @@ export async function pageSurroundingsMatchTheReviewWithoutRepaintingThePage(rep
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
     for (let count = 0; count < 3 && await evaluate('document.documentElement.dataset.theme') !== 'dark'; count++) {
-      await browser('click', '#btn-view');
-      await browser('click', '#btn-theme');
+      await click('#btn-view');
+      await click('#btn-theme');
       await browser('press', 'Escape');
     }
     const layout = await evaluate(`(() => {
@@ -423,20 +425,20 @@ export async function narrowToolsAndConversation(repository) {
     }
     const bar = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('.lv-toolbar').getBoundingClientRect())`));
     assert.ok(bar.bottom > 844 - 80 && bar.bottom <= 844, `the tools float at the bottom: ${JSON.stringify(bar)}`);
-    await browser('click', '#btn-comments');
+    await click('#btn-comments');
     await waitFor(visible('#btn-hand'));
     const commands = `Array.from(document.querySelectorAll('.hand-command')).filter((item) => item.getClientRects().length > 0).map((item) => item.textContent)`;
     assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${commands})`)), [`kemi wait ${kemi.id}`], 'the command to copy is shown beside the Hand to agent');
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('.hand-copy')).filter((item) => item.getClientRects().length > 0).length`), 1, 'the command can be copied');
-    await browser('click', '#cv-close');
+    await click('#cv-close');
     await chooseTool('pen');
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]'`);
     console.log('PASS 幅 320px と 390px で全ての道具を操作でき、会話から渡せる');
 
-    await browser('click', '#live-compose .lv-compose-cancel');
-    await browser('click', '.topbar .lv-view button[data-view="code"]');
+    await click('#live-compose .lv-compose-cancel');
+    await click('.topbar .lv-view button[data-view="code"]');
     await waitFor(`document.body.dataset.liveView === 'code' && !${visible('.lv-tools')}`);
   });
 }
@@ -458,15 +460,15 @@ export async function narrowPageViewFitsOneRow(repository) {
     await waitFor(`${visible(`${band} .lv-band-agent`)} && document.querySelector('${band} .lv-band-agent').dataset.kemiAgentState === document.querySelector('#agent-status').dataset.kemiAgentState`);
     assert.equal(await evaluate(visible('#progress')), false, 'the seen progress is not shown');
     assert.equal(await evaluate(`${visible('.lv-mode button[data-compare="overlay"]')} || ${visible('.lv-opacity')}`), false, 'no overlay on a narrow screen');
-    await browser('click', `${band} .lv-menu-button`);
+    await click(`${band} .lv-menu-button`);
     await waitFor(`${visible('.lv-menu .lv-compare-select')} && ${visible('.lv-menu .lv-record-now')} && ${visible('.lv-menu .lv-zoom')} && ${visible('.lv-menu .lv-mock-open')}`);
-    await browser('click', '.lv-menu .lv-zoom button[data-zoom="full"]');
+    await click('.lv-menu .lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1 && ${visible('.lv-menu')}`);
     await browser('press', 'Escape');
     await waitFor(`!${visible('.lv-menu')}`);
     console.log('PASS 幅 390px のページの見方では、操作の帯が 1 行でエージェントの状態があり、見たの進捗と重ねて透かす操作が無く、帯のメニューに比べる相手の選択・手で取る操作・枠に合わせると等倍・モックのファイルがある');
 
-    await browser('click', '#btn-more');
+    await click('#btn-more');
     await waitFor(visible('#view-menu'));
     assert.deepEqual(
       JSON.parse(await evaluate(`JSON.stringify(Array.from(document.querySelectorAll('#view-menu .menu-item')).filter((item) => item.getClientRects().length > 0).map((item) => item.id))`)),
@@ -476,7 +478,7 @@ export async function narrowPageViewFitsOneRow(repository) {
     console.log('PASS 幅 390px のページの見方では、上部バーの「…」のメニューに表示の操作のうちテーマだけがある');
 
     await waitFor(visible('.topbar .lv-view button[data-view="code"] .lv-modetab-short'));
-    await browser('click', '.topbar .lv-view button[data-view="code"]');
+    await click('.topbar .lv-view button[data-view="code"]');
     await waitFor(`document.body.dataset.liveView === 'code' && ${visible('#btn-finish')}`);
     console.log('PASS 幅 390px で上部バーの 2 段目のタブを押すと、コードの見方に切り替わる');
   });
@@ -498,19 +500,19 @@ export async function crossingTheNarrowWidthFollowsTheShownPage(repository) {
     await browser('open', kemi.url);
     await waitFor(`${visible(livePane)} && document.querySelector('#live-stage').dataset.compare === 'now' && document.querySelector('${refPane}').dataset.reference === 'snapshot'`);
     const nowHeading = await evaluate(heading);
-    await browser('click', '.lv-zoom button[data-zoom="full"]');
+    await click('.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1`);
     await browser('set', 'viewport', '390', '844');
     await waitFor(`${visible('.lv-side')} && ${visible('#live-band .lv-menu-button')}`);
     // 幅をまたいだ直後は帯の並びが動くので、落ち着いてから押す。
     await new Promise((done) => setTimeout(done, 500));
-    await browser('click', '#live-band .lv-menu-button');
+    await click('#live-band .lv-menu-button');
     await waitFor(visible('.lv-menu .lv-compare-select'));
     await browser('press', 'Escape');
     await waitFor(`!${visible('.lv-menu')}`);
     console.log('PASS 等倍で見る対象だけのまま幅 390px にすると、帯のメニューに比べる相手の選択がある');
 
-    await browser('click', '.lv-side button[data-side="ref"]');
+    await click('.lv-side button[data-side="ref"]');
     await waitFor(`${visible(refPane)} && !${visible(livePane)}`);
     await waitFor(`${heading} !== '' && ${heading} !== ${JSON.stringify(nowHeading)} && document.querySelector('.lv-compare-select').selectedOptions[0].textContent.includes(${heading})`);
     await waitFor(`${refScale} === 1`);
@@ -518,7 +520,7 @@ export async function crossingTheNarrowWidthFollowsTheShownPage(repository) {
     await waitFor(`${refViewport}.scrollWidth > ${refViewport}.clientWidth && getComputedStyle(${refViewport}).overflowX !== 'hidden'`);
     console.log('PASS 幅 390px で比べる相手の 1 枚を見ると、見出しがその名前になり、その 1 枚の見出しに倍率が出て、等倍で横にスクロールできる');
 
-    await browser('click', '.lv-side button[data-side="live"]');
+    await click('.lv-side button[data-side="live"]');
     await waitFor(`${visible(livePane)} && ${heading} === ${JSON.stringify(nowHeading)}`);
     await browser('set', 'viewport', '1280', '900');
     await waitFor(`!${visible('.lv-side')} && !${visible('.lv-compare-select')} && !${visible(refPane)}`);

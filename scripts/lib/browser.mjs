@@ -12,9 +12,15 @@ const run = promisify(execFile);
  * agent-browser に渡す環境変数。agent-browser 0.45.1 は click・fill・press などの後、各 iframe の中でスクロールが
  * 止まるのを待つ（上限 3 秒）。その待ちはタイマーで進むので、隠れた別オリジンの枠（`--live` のモックの枠など）では
  * Chrome がタイマーを約 1 秒単位にスロットリングし、操作のたびに約 2 秒待つ。スロットリングを止めてこの待ちをなくす。
- * スクリプトを止めた隠れた枠（`sandbox=""` のスナップショットの枠）での約 3.5 秒の待ちは、この設定では消えない。
+ * スクリプトを止めた隠れた枠（`sandbox=""` のスナップショットの枠）での約 3.5 秒の待ちは、この設定では消えない
+ * （click と fill は下の `click`・`fill` で避ける）。
+ * 呼び出し側が AGENT_BROWSER_ARGS を決めていれば、その後ろに足す（agent-browser は改行で区切った引数を受け付ける）。
+ * KEMI_BROWSER_THROTTLE_TIMERS=1 のときは足さず、Chrome の通常のタイマーで走らせる。
  */
-const environment = { ...process.env, AGENT_BROWSER_ARGS: '--disable-background-timer-throttling' };
+const timerArgs = process.env.KEMI_BROWSER_THROTTLE_TIMERS === '1' ? [] : ['--disable-background-timer-throttling'];
+const callerArgs = process.env.AGENT_BROWSER_ARGS ? [process.env.AGENT_BROWSER_ARGS] : [];
+const browserArgs = [...callerArgs, ...timerArgs].join('\n');
+const environment = browserArgs === '' ? process.env : { ...process.env, AGENT_BROWSER_ARGS: browserArgs };
 
 /** 使ってから閉じていないセッション。検査がどこで落ちても、プロセスが終わるときに閉じる（ブラウザも止まる）。 */
 const opened = new Set();
@@ -40,6 +46,21 @@ export function browserSession(session, { timeout, describe } = {}) {
     assert.equal(result.success, true, JSON.stringify(result));
     return result.data;
   };
+  /*
+   * click・fill の代わりに `find first <selector> click|fill` を使う。agent-browser 0.45.1 の click・fill は、押した後に
+   * ページのすべての枠でスクロールが止まるのを待つ。`--live` のレビュー画面の、スクリプトを止めた隠れた枠
+   * （`sandbox=""` のスナップショットの枠）はその待ちを進めないので、1 回の操作が期限の約 3.5 秒かかる。
+   * `find first` は同じ本物の入力（見える位置へのスクロール、見えない・無効・覆われた要素なら失敗、最初に当たった要素）
+   * をして、この待ちをせずに返る（計測で 3558 ms が 149 ms）。待たないのは `find` の内部の操作が待つ操作の一覧に
+   * 無いためで、文書にある約束ではない。後の版でこの待ちが戻るか `find first` が無くなったら、ここを
+   * `browser('click', selector)`・`browser('fill', selector, text)` に戻す。遅くなるだけで、検査はそのまま通る。
+   * `find` は押している間だけ要素に data-agent-browser-located を付け、返る前に外す。
+   * 受け取るのは CSS のセレクタだけ。スナップショットの参照（@e1）や role・text での指定は browser に直接渡す。
+   */
+  /** @param {string} selector */
+  const click = (selector) => browser('find', 'first', selector, 'click');
+  /** @param {string} selector @param {string} text */
+  const fill = (selector, text) => browser('find', 'first', selector, 'fill', text);
   /** ページの中で式を評価する（引用符の扱いに困らないよう base64 で渡す）。 */
   const evaluate = async (code) => (await browser('eval', '-b', Buffer.from(code).toString('base64'))).result;
   /** 式が真になるのを待つ。 */
@@ -59,7 +80,7 @@ export function browserSession(session, { timeout, describe } = {}) {
     await run('agent-browser', ['--session', session, 'close']).catch(() => {});
     opened.delete(session);
   };
-  return { browser, evaluate, waitFor, close };
+  return { browser, click, fill, evaluate, waitFor, close };
 }
 
 /**

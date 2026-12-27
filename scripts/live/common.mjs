@@ -21,7 +21,7 @@ if (!process.argv[2]) {
 const binary = resolve(process.argv[2]);
 const session = `kemi-live-${process.pid}`;
 // 待ちが尽きたら、ページの状態を添えて失敗にする。
-export const { browser, evaluate, waitFor, close } = browserSession(session, {
+export const { browser, click, fill, evaluate, waitFor, close } = browserSession(session, {
   timeout: 15000,
   describe: `JSON.stringify({ url: location.href, view: document.body?.dataset.liveView, side: document.querySelector('#live-stage')?.dataset.side, compare: document.querySelector('#live-stage')?.dataset.compare, notice: document.querySelector('.lv-band-notice')?.textContent, text: document.body?.innerText.slice(0, 400) })`,
 });
@@ -109,7 +109,7 @@ export function startWaiting(kemi, dir, state) {
 export async function pressHand() {
   const button = `(${visible('#rail-hand')} ? document.querySelector('#rail-hand') : ${visible('#btn-hand')} ? document.querySelector('#btn-hand') : null)`;
   await waitFor(`${button} !== null && !${button}.disabled`);
-  await evaluate(`${button}.id`).then((id) => browser('click', `#${id}`));
+  await evaluate(`${button}.id`).then((id) => click(`#${id}`));
 }
 
 /**
@@ -134,7 +134,7 @@ export async function clickUncovered(selector) {
   if (covered !== null) {
     console.log(`NOTE ${selector} was covered at its click point and was clicked after ${Math.round(performance.now() - started)} ms: ${covered}`);
   }
-  await browser('click', selector);
+  await click(selector);
 }
 
 export function stop(kemi) {
@@ -308,8 +308,10 @@ export async function clickInPane(pane, x, y) {
 
 /**
  * レビュー画面の要素の真ん中をポインタで押し、押した直後に戻る。点滅して消える光（ページの GLOW_FLASH、2.8 秒）を
- * 押した後の画像で見るときに使う。agent-browser の click は、押してから戻るまでに約 3.5 秒かかることがあり、
- * 戻ったときには光が消えている。真ん中に別の要素が重なっていれば、押されるのはその要素になる。
+ * 押した後の画像で見るときに使う。agent-browser 0.45.1 の click は、押してから戻るまでに約 3.5 秒かかり、戻った
+ * ときには光が消えている。`click`（`find first`）はその待ちをしないが、`--live` の検査の 1 回の通しで 399 回の
+ * うち最も遅いものが 2952 ms かかり、光の 2.8 秒に収まるとは言えない。mouse の move・down・up は待たずに戻る。
+ * 真ん中に別の要素が重なっていれば、押されるのはその要素になる。
  */
 export async function pressNow(selector) {
   const { x, y } = await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: 'nearest' }); const r = element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -330,21 +332,21 @@ export async function openMockPanel() {
 /** モックのパネルのパスの欄にパスを入れて割り当てる。 */
 export async function assignMockByPath(path) {
   await openMockPanel();
-  await browser('fill', `${mockPanel} .lv-mock-path`, path);
-  await browser('click', `${mockPanel} .lv-mock-path-assign`);
+  await fill(`${mockPanel} .lv-mock-path`, path);
+  await click(`${mockPanel} .lv-mock-path-assign`);
 }
 
 /** 見えているモックのメニューの操作（読み直す・外す）を押す。 */
 export async function chooseFromMockMenu(item) {
   await evaluate(`(() => { const button = Array.from(document.querySelectorAll('.lv-mock-menu-button')).find((element) => element.getClientRects().length > 0); button.click(); return true; })()`);
   await waitFor(visible(`.lv-mock-menu .${item}`));
-  await browser('click', `.lv-mock-menu .${item}`);
+  await click(`.lv-mock-menu .${item}`);
 }
 
 /** 見比べ方を切り替え、舞台がその見比べ方になるのを待つ。 */
 export async function chooseCompare(mode) {
   await waitFor(visible(`.lv-mode button[data-compare="${mode}"]`));
-  await browser('click', `.lv-mode button[data-compare="${mode}"]`);
+  await click(`.lv-mode button[data-compare="${mode}"]`);
   await waitFor(`document.querySelector('#live-stage').dataset.compare === '${mode}'`);
 }
 
@@ -394,7 +396,7 @@ export const draftNumbers = `JSON.stringify(Array.from(document.querySelectorAll
 
 /** 道具を選ぶ。 */
 export async function chooseTool(tool) {
-  await browser('click', `.lv-tools button[data-tool="${tool}"]`);
+  await click(`.lv-tools button[data-tool="${tool}"]`);
   await waitFor(`document.querySelector('.lv-tools button[data-tool="${tool}"]').getAttribute('aria-pressed') === 'true'`);
 }
 
@@ -452,7 +454,7 @@ export const isGlow = ([r, g, b]) => r < 95 && g < 110 && b > 140 && b - r > 60;
 
 /** 書いたページへのコメントを保存し、書く欄が空くのを待つ。 */
 export async function savePageCommentInThePage(body) {
-  await browser('fill', '#live-compose .lv-compose-body', body);
-  await browser('click', '#live-compose .lv-compose-save');
+  await fill('#live-compose .lv-compose-body', body);
+  await click('#live-compose .lv-compose-save');
   await waitFor(`${draftNumbers} === '[]'`);
 }

@@ -11,6 +11,8 @@ import { getJson, postJson } from '../lib/kemi.mjs';
 import { comparePixels, countPixels, crop, decodePng, pixelAt } from '../lib/png.mjs';
 import {
   browser,
+  click,
+  fill,
   evaluate,
   waitFor,
   startDevServer,
@@ -97,7 +99,7 @@ export async function toolsAndTheHintStartTheFirstComment(repository) {
     await waitFor(`${draftNumbers} === '[1]' && ${visible(compose)}`);
     console.log('PASS 開いた直後の道具は要素で、案内が出ていて、ページを押すと場所が置かれる');
 
-    await browser('click', `${compose} .lv-compose-cancel`);
+    await click(`${compose} .lv-compose-cancel`);
     await waitFor(`!${visible(compose)}`);
     for (const tool of ['arrow', 'pen', 'interact', 'element']) {
       // 書く欄は道具を押された状態にする描き直しで一緒に描く（chooseTool がその状態を待つ）。
@@ -122,10 +124,10 @@ export async function toolsAndTheHintStartTheFirstComment(repository) {
   await withLiveReview({ repository, page: 'tall.html' }, async ({ kemi: tall }) => {
     await browser('open', tall.url);
     await waitFor(`document.querySelector('${livePane} .lv-notice').hidden && ${visible('.lv-tools')}`);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`${liveScale} < 1`);
     assert.equal(await evaluate(`document.querySelector('.lv-tools button[aria-pressed="true"]')?.dataset.tool`), 'element');
-    await browser('click', '.lv-zoom button[data-zoom="full"]');
+    await click('.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1`);
     const viewport = `document.querySelector('${livePane} .lv-viewport')`;
     const height = await evaluate(`Math.floor(${viewport}.getBoundingClientRect().height)`);
@@ -175,7 +177,7 @@ export async function closingTheComposeBoxRestoresTheFrame(repository) {
       if (close === 'save') {
         await savePageCommentInThePage('another comment');
       } else {
-        await browser('click', `${compose} .lv-compose-cancel`);
+        await click(`${compose} .lv-compose-cancel`);
       }
       await waitFor(`!${visible(compose)}`);
       await eventually(sameHeight(before), async () => `after ${close}, the frame is as high as before the box opened: ${await evaluate(liveFrameHeight)} for ${before}`);
@@ -196,7 +198,7 @@ export async function foldedHandNoteLeavesTheComposeControlsClickable(repository
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]' && !document.querySelector('#rail-hand-note').hidden`);
-    await browser('click', '#rail-hand-info');
+    await click('#rail-hand-info');
     await waitFor(visible('#rail-hand-note'));
     const layout = await evaluate(`(() => {
       const note = document.querySelector('#rail-hand-note').getBoundingClientRect();
@@ -208,9 +210,9 @@ export async function foldedHandNoteLeavesTheComposeControlsClickable(repository
     })()`);
     assert.ok(layout.noteBottom <= layout.composeTop, `the folded hand note must stay above the compose box: ${JSON.stringify(layout)}`);
     assert.ok(layout.removeUncovered, 'the remove control can receive pointer input');
-    await browser('click', '#rail-hand-note .hand-copy');
+    await click('#rail-hand-note .hand-copy');
     await waitFor(`document.querySelector('#rail-hand-note .hand-copy').textContent === 'Copied'`);
-    await browser('click', '#live-compose .lv-place-remove');
+    await click('#live-compose .lv-place-remove');
     await waitFor(`${draftNumbers} === '[]' && document.querySelector('#live-compose').hidden`);
     assert.equal(await evaluate(visible('#rail-hand-note')), false);
     console.log('PASS 会話を畳んだ案内はコメント欄を覆わず、コマンドを写せ、場所の×も押せる');
@@ -274,7 +276,7 @@ export async function commentImagesLookLikeThePage(repository) {
       await browser('set', 'viewport', '1280', '900');
       await browser('open', kemi.url);
       await waitForSnapshot(kemi, startSnapshot);
-      await browser('click', '.lv-widths button[data-width="390"]');
+      await click('.lv-widths button[data-width="390"]');
       await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
       await settled(`${livePane} .lv-frame`);
       const name = page.replace('.html', '');
@@ -355,8 +357,8 @@ async function unembeddedResourceMakesNoImage(repository, resource) {
     await chooseTool('element');
     await clickInPane(livePane, 40, 40);
     await waitFor(`${draftNumbers} === '[1]'`);
-    await browser('fill', '#live-compose .lv-compose-body', 'Keep the body and the place');
-    await browser('click', '#live-compose .lv-compose-save');
+    await fill('#live-compose .lv-compose-body', 'Keep the body and the place');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`document.querySelector('#live-compose').hidden`);
     const saved = (await reviewJson(kemi)).comments;
     assert.equal(saved.length, 1);
@@ -383,7 +385,7 @@ export async function commentImagesKeepTheLayoutOfTheViewport(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px' && document.querySelector('${livePane} .lv-notice').hidden`);
     // 枠の高さが、動いているページの画面の高さ（vh の 100）。
     const height = Number(await evaluate(`document.querySelector('${livePane} .lv-frame').clientHeight`));
@@ -435,7 +437,7 @@ export async function pageCommentPlacesArePutAndSaved(repository) {
     await chooseCompare('side');
     await evaluate(`window.__kemiErrors = []; addEventListener('error', (event) => window.__kemiErrors.push(String(event.message))); addEventListener('unhandledrejection', (event) => window.__kemiErrors.push(String(event.reason))); true`);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     // 「Hand to agent」は kemi wait が一度呼ばれたレビューで押せるので、先に一度渡しておく。
@@ -461,11 +463,11 @@ export async function pageCommentPlacesArePutAndSaved(repository) {
     console.log('PASS 要素・ペン・矢印で場所を置くと、1 から番号が振られ、ページの上に描かれる。並べた比べる相手の側を押しても場所は増えない');
 
     const body = `document.querySelector('#live-compose .lv-compose-body').value`;
-    await browser('fill', '#live-compose .lv-compose-body', '#1 と #3 と 3');
-    await browser('click', '#live-compose .lv-place[data-n="2"] .lv-place-remove');
+    await fill('#live-compose .lv-compose-body', '#1 と #3 と 3');
+    await click('#live-compose .lv-place[data-n="2"] .lv-place-remove');
     await waitFor(`${draftNumbers} === '[1,2]'`);
     assert.equal(await evaluate(body), '#1 と #2 と 3');
-    await browser('click', '#live-compose .lv-compose-save');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`${draftNumbers} === '[]'`);
     const answer = await handAndWait(kemi, repository, state);
     const comment = answer.events.flatMap((event) => event.comments ?? []).find((change) => change.comment.page)?.comment;
@@ -481,7 +483,7 @@ export async function pageCommentPlacesArePutAndSaved(repository) {
     assert.ok(Math.abs(head.x - 150) <= 1 && Math.abs(head.y - 250) <= 1, `the arrow ends where it was drawn: ${JSON.stringify(head)}`);
     console.log('PASS 矢印の先の要素が、矢印の先端の位置にある要素と一致する');
 
-    await browser('click', '.lv-mode button[data-compare="overlay"]');
+    await click('.lv-mode button[data-compare="overlay"]');
     await waitFor(`document.querySelector('#live-stage').dataset.compare === 'overlay'`);
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
@@ -494,17 +496,17 @@ export async function pageCommentPlacesArePutAndSaved(repository) {
     await dragInPane(livePane, [[20, 90], [260, 90], [260, 140], [20, 140], [20, 92]]);
     await waitFor(`${draftNumbers} === '[1,2]'`);
     const save = `document.querySelector('#live-compose .lv-compose-save')`;
-    await browser('fill', '#live-compose .lv-compose-body', 'see #1');
+    await fill('#live-compose .lv-compose-body', 'see #1');
     await waitFor(`!${save}.disabled`);
-    await browser('click', '#live-compose .lv-place[data-n="1"] .lv-place-remove');
+    await click('#live-compose .lv-place[data-n="1"] .lv-place-remove');
     await waitFor(`${draftNumbers} === '[1]' && ${visible('#live-compose .lv-compose-stray')} && ${save}.disabled`);
     assert.equal(await evaluate(body), 'see #1');
-    await browser('fill', '#live-compose .lv-compose-body', 'see');
+    await fill('#live-compose .lv-compose-body', 'see');
     await waitFor(`!${save}.disabled && !${visible('#live-compose .lv-compose-stray')}`);
     console.log('PASS 消した場所を指す #1 が本文にあると、その箇所が示されて保存を押せず、本文から消すと押せる');
 
     await evaluate(`(() => { const area = document.querySelector('#live-compose .lv-compose-body'); area.setSelectionRange(3, 3); return true; })()`);
-    await browser('click', '#live-compose .lv-place[data-n="1"] .lv-place-n');
+    await click('#live-compose .lv-place[data-n="1"] .lv-place-n');
     await waitFor(`${body} === 'see#1'`);
     console.log('PASS 場所の一覧の番号を押すと、本文の入力位置に #n が入る');
 
@@ -526,7 +528,7 @@ export async function penPlacesLeaveOutWhatContainsTheLine(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('pen');
@@ -600,18 +602,18 @@ export async function penGlowAndImageStayAroundTheDrawnArea(repository) {
     await clickInPane(livePane, 110, 100);
     await waitFor(`${draftNumbers} === '[1]' && window.__boundsPlace?.kind === 'element'`);
     const element = await evaluate('window.__boundsPlace.elements[0].rect');
-    await browser('click', '#live-compose .lv-place-show');
+    await click('#live-compose .lv-place-show');
     await waitFor('window.__boundsGlow !== undefined');
     const elementGlow = await evaluate('window.__boundsGlow');
     assert.equal(elementGlow.w, element.w);
     assert.equal(elementGlow.h, element.h);
-    await browser('click', '#live-compose .lv-compose-cancel');
+    await click('#live-compose .lv-compose-cancel');
 
     await evaluate('window.__boundsGlow = undefined; window.__boundsPlace = undefined; true');
     await chooseTool('arrow');
     await dragInPane(livePane, [[320, 220], [250, 160], [110, 100]]);
     await waitFor(`${draftNumbers} === '[1]' && window.__boundsPlace?.kind === 'arrow'`);
-    await browser('click', '#live-compose .lv-place-show');
+    await click('#live-compose .lv-place-show');
     await waitFor('window.__boundsGlow !== undefined');
     const arrowGlow = await evaluate('window.__boundsGlow');
     await savePageCommentInThePage('the arrow');
@@ -673,7 +675,7 @@ export async function strokePointsAreRoundedAndThinned(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     // 押す画素から文書の座標を決めるので、等倍で見る。
@@ -699,7 +701,7 @@ export async function strokePointsAreRoundedAndThinned(repository) {
       assert.equal(await evaluate(draftNumbers), JSON.stringify(Array.from({ length: n }, (_, i) => i + 1)), `a ${tool} moved 3 adds no place and one moved 4 adds one`);
     }
     console.log('PASS 矢印とペンで、描き始めから 3 だけ動かして離しても場所は増えず、ちょうど 4 動かすと 1 つ増える');
-    await browser('click', '#live-compose .lv-compose-cancel');
+    await click('#live-compose .lv-compose-cancel');
     await waitFor(`${draftNumbers} === '[]'`);
     await evaluate('window.__kemiPlaced = []; true');
 
@@ -723,7 +725,7 @@ export async function strokePointsAreRoundedAndThinned(repository) {
     const glows = {};
     for (const n of [1, 2, 3]) {
       await evaluate('window.__kemiGlowed = undefined; true');
-      await browser('click', `#live-compose .lv-place[data-n="${n}"] .lv-place-show`);
+      await click(`#live-compose .lv-place[data-n="${n}"] .lv-place-show`);
       await waitFor('window.__kemiGlowed !== undefined');
       glows[n] = await evaluate('window.__kemiGlowed');
     }
@@ -813,7 +815,7 @@ export async function placesOnTheBackgroundAreAreasOnly(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await postJson(kemi.url, 'api/message', { body: 'let me show you' });
@@ -872,7 +874,7 @@ export async function savedCommentsAreQuietMarks(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('element');
@@ -896,7 +898,7 @@ export async function savedCommentsAreQuietMarks(repository) {
     console.log('PASS 要素の道具のまま c1 の印にポインタを乗せると、レビュー画面に c1 の短い名前が出る');
 
     await clickUncovered('#cv-rail');
-    await browser('click', `.cv-card[data-id="${c1.id}"]`);
+    await click(`.cv-card[data-id="${c1.id}"]`);
     await waitFor(`document.querySelector('#conversation').dataset.open === 'true'`);
     const opened = await stageScale();
     const corner = buttonCorner.map((value) => Math.round(value * opened));
@@ -915,14 +917,14 @@ export async function draftPlacesStayAtTheirWidth(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]' && ${firstSelector} === '#button'`);
 
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px' && ${visible('#live-compose .lv-compose-back')}`);
     await settled(`${livePane} .lv-frame`);
     // 1280 では入力欄（左上の 2 段目）を押す。
@@ -933,7 +935,7 @@ export async function draftPlacesStayAtTheirWidth(repository) {
     assert.equal(await evaluate(`document.querySelector('#live-compose .lv-compose-save').disabled`), true, 'the comment is not saved at another width');
     console.log('PASS 書きかけのコメントの場所と別の表示幅では場所を足せず、保存もできない');
 
-    await browser('click', '#live-compose .lv-compose-back');
+    await click('#live-compose .lv-compose-back');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px' && !${visible('#live-compose .lv-compose-back')}`);
     await settled(`${livePane} .lv-frame`);
     await clickInPane(livePane, 40, 100);
@@ -954,14 +956,14 @@ export async function latePlacesKeepTheirWidth(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('element');
     await holdRequests('place');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${heldRequests} === 1`);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px'`);
     assert.equal(await evaluate(draftNumbers), '[]', 'the place is not added while the page has not answered');
     await releaseRequests();
@@ -982,17 +984,17 @@ export async function draftsStayWhileSaving(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '1280px'`);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1));
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]'`);
-    await browser('fill', '#live-compose .lv-compose-body', 'saved as it was');
+    await fill('#live-compose .lv-compose-body', 'saved as it was');
     // 保存の要求を、届け直すまで止める。
     await evaluate(`(() => {
       const real = window.fetch;
@@ -1002,7 +1004,7 @@ export async function draftsStayWhileSaving(repository) {
         : real(path, init);
       return true;
     })()`);
-    await browser('click', '#live-compose .lv-compose-save');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`window.__kemiHeldSaves.length === 1`);
     const locked = `JSON.stringify(['.lv-compose-undo', '.lv-compose-cancel', '.lv-place-remove'].map((selector) => document.querySelector('#live-compose ' + selector).disabled).concat(document.querySelector('#live-compose .lv-compose-body').readOnly))`;
     assert.equal(await evaluate(locked), '[true,true,true,true]', 'undo, discard, remove and the body are locked while saving');
@@ -1040,7 +1042,7 @@ export async function narrowReferenceSideSavesTheImage(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await postJson(kemi.url, 'api/message', { body: 'let me show you' });
     // 「Hand to agent」は kemi wait が一度呼ばれたレビューでだけ押せるので、先に一度渡しておく。
@@ -1053,15 +1055,15 @@ export async function narrowReferenceSideSavesTheImage(repository) {
     await waitFor(visible('.lv-side'));
     // 幅をまたいだ直後は帯の並びが動くので、落ち着いてから押す。
     await new Promise((done) => setTimeout(done, 500));
-    await browser('click', '.lv-side button[data-side="ref"]');
+    await click('.lv-side button[data-side="ref"]');
     await waitFor(`${visible(refPane)} && !${visible(livePane)}`);
     // 比べる相手の側のまま、ページのツリーから同じページを開き直す（隠れた枠でページが読み込まれ直す）。
-    await browser('click', '#btn-tree');
+    await click('#btn-tree');
     await waitFor(`document.querySelector('#page-tree').dataset.drawer === 'open' && getComputedStyle(document.querySelector('#page-tree')).visibility === 'visible' && document.querySelector('#page-tree').getBoundingClientRect().x === 0`);
-    await nextPageMessage('page', () => browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-page-open'));
+    await nextPageMessage('page', () => click('#page-tree .lv-page[data-page="/rich.html"] .lv-page-open'));
     await waitFor(`document.querySelector('#page-tree').dataset.drawer === undefined && !${visible(livePane)}`);
-    await browser('fill', '#live-compose .lv-compose-body', 'saved from the reference side');
-    await browser('click', '#live-compose .lv-compose-save');
+    await fill('#live-compose .lv-compose-body', 'saved from the reference side');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`${draftNumbers} === '[]'`, 30000);
     await browser('set', 'viewport', '1280', '900');
     const answer = await handAndWait(kemi, repository, state);
@@ -1083,7 +1085,7 @@ export async function switchingWhileSavingKeepsTheImageAroundThePlace(repository
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await keepSavedImage();
@@ -1098,15 +1100,15 @@ export async function switchingWhileSavingKeepsTheImageAroundThePlace(repository
         // 幅をまたいだ直後は書く欄の置き場所が変わるので、押す保存のボタンが動かなくなってから書いて押す。
         await settled('#live-compose .lv-compose-save');
       }
-      await browser('fill', '#live-compose .lv-compose-body', `saved after switching the ${away}`);
+      await fill('#live-compose .lv-compose-body', `saved after switching the ${away}`);
       await holdRequests('image');
-      await browser('click', '#live-compose .lv-compose-save');
+      await click('#live-compose .lv-compose-save');
       await waitFor(`${heldRequests} === 1`);
       if (away === 'view') {
-        await browser('click', '.lv-view button[data-view="code"]');
+        await click('.lv-view button[data-view="code"]');
         await waitFor(`document.body.dataset.liveView === 'code'`);
       } else {
-        await browser('click', '.lv-side button[data-side="ref"]');
+        await click('.lv-side button[data-side="ref"]');
         await waitFor(`!${visible(livePane)}`);
       }
       await releaseRequests();
@@ -1120,7 +1122,7 @@ export async function switchingWhileSavingKeepsTheImageAroundThePlace(repository
       assert.equal(image.height, Math.round(rect.h) + 96, `the image keeps the whole place after switching the ${away}: ${image.width}x${image.height}, place ${JSON.stringify(rect)}`);
       console.log(`PASS 保存している間に${away === 'view' ? 'コードの見方' : '比べる相手の側'}へ切り替えても、画像は場所の周りを写す`);
       if (away === 'view') {
-        await browser('click', '.lv-view button[data-view="page"]');
+        await click('.lv-view button[data-view="page"]');
         await waitFor(visible(livePane));
         await settled(`${livePane} .lv-frame`);
       }
@@ -1145,11 +1147,11 @@ export async function savingAndHandingKeepThePageLaidOut(repository) {
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]'`);
-    await browser('fill', '#live-compose .lv-compose-body', 'saved while handing');
+    await fill('#live-compose .lv-compose-body', 'saved while handing');
     await holdRequests('image', 'capture');
-    await browser('click', '#live-compose .lv-compose-save');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`${heldRequests} === 1`);
-    await browser('click', '.lv-view button[data-view="code"]');
+    await click('.lv-view button[data-view="code"]');
     await waitFor(`document.body.dataset.liveView === 'code'`);
     await postJson(kemi.url, 'api/message', { body: 'once more' });
     const waiting = startWaiting(kemi, repository, state);
@@ -1160,7 +1162,7 @@ export async function savingAndHandingKeepThePageLaidOut(repository) {
     await releaseRequests();
     assert.equal((await waiting).code, 0, 'kemi wait returns what was handed');
     await waitForOption(kemi, handedSnapshot(2));
-    await browser('click', '.lv-view button[data-view="page"]');
+    await click('.lv-view button[data-view="page"]');
     await chooseReference(kemi, handedSnapshot(2));
     await waitFor(`${changeList} !== null`);
     // 選び直した後に比べ直すかは記述が古いかで決まり、比べ直さないときは知らせが無いので、間を置いてから数を見る。
@@ -1181,16 +1183,16 @@ export async function movingWhileSavingMakesNoImageOfAnotherPage(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await settled(`${livePane} .lv-frame`);
     await chooseTool('element');
     await clickInPane(livePane, 150, 250);
     await waitFor(`${draftNumbers} === '[1]'`);
     await keepSavedImage();
-    await browser('fill', '#live-compose .lv-compose-body', 'saved while the page moved');
+    await fill('#live-compose .lv-compose-body', 'saved while the page moved');
     await holdRequests('image');
-    await browser('click', '#live-compose .lv-compose-save');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`${heldRequests} === 1`);
     await nextPageMessage('page', () => evaluate(`(() => { const frame = document.querySelector('${livePane} .lv-frame'); frame.src = new URL('/other.html', frame.src).href; return true; })()`));
     await releaseRequests();
@@ -1209,7 +1211,7 @@ export async function placesMakeNoChange(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${changeList}?.dataset.main === '0' && ${changeList}?.dataset.shifted === '0'`);
     await chooseTool('element');
     await clickInPane(livePane, 100, 150);
@@ -1219,8 +1221,8 @@ export async function placesMakeNoChange(repository) {
     // 描き込みが変化に数えられるなら、ページが間を置いて変化を知らせて比べ直される。知らせが来ないことには合図が無い。
     await new Promise((done) => setTimeout(done, 1200));
     assert.equal(await evaluate(`${changeList}?.dataset.main + ',' + ${changeList}?.dataset.shifted`), '0,0', 'drawing places changes nothing');
-    await browser('fill', '#live-compose .lv-compose-body', 'no change');
-    await browser('click', '#live-compose .lv-compose-save');
+    await fill('#live-compose .lv-compose-body', 'no change');
+    await click('#live-compose .lv-compose-save');
     await waitFor(`${draftNumbers} === '[]'`);
     // 描き込みが変化に数えられるなら、ページが間を置いて変化を知らせて比べ直される。知らせが来ないことには合図が無い。
     await new Promise((done) => setTimeout(done, 1200));
@@ -1247,17 +1249,17 @@ export async function savedPageCommentsAreListedShownAndSwitched(repository) {
     await waitForSnapshot(kemi, startSnapshot);
     const commentCount = (page) => `document.querySelector('#page-tree .lv-page[data-page="${page}"] .lv-comment-count')?.textContent`;
     await waitFor(`${commentCount('/other.html')} === '1' && ${commentCount('/rich.html')} === '1'`);
-    await browser('click', '#page-tree .lv-page[data-page="/other.html"] .lv-width-tag[data-width="390"]');
+    await click('#page-tree .lv-page[data-page="/other.html"] .lv-width-tag[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/other.html') && document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     console.log('PASS コメントだけがあるページがページのツリーにコメントの数とともに出て、表示幅の札を押すとそのページのその幅に切り替わる');
 
-    await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/rich.html') && document.querySelector('${livePane} .lv-frame').style.width === '1280px'`);
     await clickUncovered('#cv-rail');
-    await browser('click', `.cv-card[data-id="${rich.id}"]`);
+    await click(`.cv-card[data-id="${rich.id}"]`);
     await waitFor(`document.querySelector('#cv-thread .cv-page-width')?.textContent === '390px'`);
-    await browser('click', '#cv-thread .cv-page-width');
+    await click('#cv-thread .cv-page-width');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px' && document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/rich.html') && document.querySelector('#cv-thread .cv-page-width') === null`);
     console.log('PASS 390 で付けたコメントのスレッドを 1280 で開くと付けた幅が出て、押すと 390 に切り替わる');
     await settled(`${livePane} .lv-frame`);
@@ -1268,9 +1270,9 @@ export async function savedPageCommentsAreListedShownAndSwitched(repository) {
     assert.ok(countPixels(marked, around, isPlaceInk) > 0, `the place of the open thread is drawn on the page: ${join(shots, 'saved-places.png')}`);
     console.log('PASS スレッドを開いたコメントの場所が、そのコメントの URL と表示幅で見ているときにページの上に出る');
 
-    await browser('click', '#cv-thread .cv-edit');
-    await browser('fill', '#cv-thread .cv-page-edit textarea', 'the button is far too wide');
-    await browser('click', '#cv-thread .cv-page-edit-save');
+    await click('#cv-thread .cv-edit');
+    await fill('#cv-thread .cv-page-edit textarea', 'the button is far too wide');
+    await click('#cv-thread .cv-page-edit-save');
     await waitFor(`document.querySelector('#cv-thread .cv-page-edit') === null`);
     const edited = (await reviewJson(kemi)).comments.find((comment) => comment.id === rich.id);
     assert.equal(edited.body, 'the button is far too wide');
@@ -1323,7 +1325,7 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitFor(`document.querySelector('${livePane} .lv-notice').hidden && ${visible('.lv-tools')}`);
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`${liveScale} < 1`);
     await settled(`${livePane} .lv-frame`);
     // 押す場所はページのスクロールの位置から決まるので、スクロールしたことをページが知らせるのを待つ。
@@ -1393,10 +1395,10 @@ export async function placesGlowFromTheListAndTheThread(repository) {
     await waitForPixels(frame, shots, 'draft-shown-place', right, isPlaceInk);
     console.log('PASS 下の方に置いた場所の一覧の行を押すと、見る対象がその場所までスクロールして光る');
 
-    await browser('click', '#live-compose .lv-compose-cancel');
+    await click('#live-compose .lv-compose-cancel');
     await wheel(-6000);
     await clickUncovered('#cv-rail');
-    await browser('click', `.cv-card[data-id="${c1.id}"]`);
+    await click(`.cv-card[data-id="${c1.id}"]`);
     await waitFor(`document.querySelector('#cv-thread .cv-go:not(.cv-page-width)') !== null`);
     const opened = await rightOf(300);
     await waitForPixels(frame, shots, 'saved-top', opened, isPlaceInk, false);
@@ -1407,8 +1409,8 @@ export async function placesGlowFromTheListAndTheThread(repository) {
 
     await waitForPixels(frame, shots, 'saved-faded', opened, isGlow, false);
     await wheel(-6000);
-    await browser('click', '#cv-thread .cv-back');
-    await browser('click', `.cv-card[data-id="${c2.id}"]`);
+    await click('#cv-thread .cv-back');
+    await click(`.cv-card[data-id="${c2.id}"]`);
     await waitFor(`document.querySelector('#cv-thread .cv-page-width') !== null`);
     await pressNow('#cv-thread .cv-page-width');
     await waitFor(`document.querySelector('${frame}').style.width === '390px'`);
@@ -1430,7 +1432,7 @@ export async function handedPageCommentsReachWaitAndSubmit(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     await postJson(kemi.url, 'api/message', { body: 'let me show you' });
     // 「Hand to agent」は kemi wait が一度呼ばれたレビューでだけ押せるので、先に一度渡しておく。

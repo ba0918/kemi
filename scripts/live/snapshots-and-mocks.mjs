@@ -15,6 +15,8 @@ import { until } from '../lib/wait.mjs';
 import { RESOURCE_BOXES, changingCss } from '../live-dev-server.mjs';
 import {
   browser,
+  click,
+  fill,
   evaluate,
   waitFor,
   startDevServer,
@@ -83,16 +85,16 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     await waitForSnapshot(kemi, startSnapshot);
     console.log('PASS 渡す前のレビューで、開始時のスナップショットが既定の比べる相手になる');
 
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(notRecorded);
-    await browser('click', `${refPane} .lv-empty .lv-record`);
+    await click(`${refPane} .lv-empty .lv-record`);
     await waitForSnapshot(kemi, recordedSnapshot(1));
     assert.equal(
       await evaluate(`document.querySelector('${refPane} .lv-frame').style.width === document.querySelector('${livePane} .lv-frame').style.width && document.querySelector('${livePane} .lv-frame').style.width === '1280px'`),
       true,
     );
     // 手で取った時点は 390px では記録されていない。自動に戻すと開始時のものがある。
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(notRecorded);
     await chooseAuto();
     await waitForSnapshot(kemi, startSnapshot);
@@ -128,18 +130,18 @@ export async function snapshotsAreTakenShownAndChosen(repository) {
     assert.ok((await comparePixels(now, liveClicked, join(shots, 'live-clicked-diff.png'))).different > 0, 'the running page runs onclick (control)');
     console.log('PASS onclick を持つ要素を押しても、スナップショットではスクリプトが動かない（動いているページでは動く）');
 
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await evaluate(`document.querySelector('${livePane} .lv-frame').src = ${JSON.stringify(`${kemi.live.replace(/\/rich\.html$/, '')}/other.html`)}; true`);
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/other.html') && ${notRecorded}`);
     console.log('PASS 別の URL に移ると、その URL のスナップショットが無い旨が出る');
 
-    await browser('click', '.lv-record');
+    await click('.lv-record');
     await waitForSnapshot(kemi, recordedSnapshot(2));
     const pages = `Array.from(document.querySelectorAll('#page-tree .lv-page')).map((row) => row.dataset.page + ':' + Array.from(row.querySelectorAll('.lv-width-tag')).map((tag) => tag.dataset.width).join(','))`;
     await waitFor(`JSON.stringify(${pages}) === JSON.stringify(['/other.html:1280', '/rich.html:390,1280'])`);
-    await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
+    await click('#page-tree .lv-page[data-page="/rich.html"] .lv-page-open');
     await waitForSnapshot(kemi, recordedSnapshot(1), `document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/rich.html'`);
-    await browser('click', '#page-tree .lv-page[data-page="/rich.html"] .lv-width-tag[data-width="390"]');
+    await click('#page-tree .lv-page[data-page="/rich.html"] .lv-width-tag[data-width="390"]');
     await waitForSnapshot(kemi, startSnapshot, `document.querySelector('${livePane} .lv-frame').style.width === '390px'`);
     console.log('PASS スナップショットを持つ 2 つのページがツリーに表示幅と並び、押すとそのページ・その幅に移る');
 
@@ -163,7 +165,7 @@ export async function snapshotsCarryTheirResources(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1));
     const colors = (image) => Object.fromEntries(RESOURCE_BOXES.map(({ name, left, top }) => [name, pixelAt(image, left + 40, top + 40)]));
     const drawn = Object.fromEntries(RESOURCE_BOXES.filter(({ name }) => name !== 'poster').map(({ name, color }) => [name, color]));
@@ -218,7 +220,7 @@ export async function mocksAreAssignedShownAndKeptApart(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await postJson(kemi.url, 'api/message', { body: 'before the mock' });
     await handInThePage(kemi, repository, state);
     await waitForSnapshot(kemi, handedSnapshot(1));
@@ -264,14 +266,14 @@ export async function mocksAreAssignedShownAndKeptApart(repository) {
     await waitFor(`document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/other.html'`);
     await assignMockByPath('mocks/mock.html');
     await waitFor(`document.querySelector('${refPane}').dataset.reference === 'mock'`);
-    await browser('click', '#page-tree .lv-page[data-page="/"] .lv-page-open');
+    await click('#page-tree .lv-page[data-page="/"] .lv-page-open');
     await waitFor(`document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/'`);
     assert.equal(
       await evaluate(`(() => { const row = document.querySelector('#page-tree .lv-page[data-page="/other.html"]'); return row !== null && row.querySelector('.lv-mock-tag') !== null && row.querySelectorAll('.lv-width-tag').length === 0; })()`),
       true,
       'a page with only a mock stays in the tree',
     );
-    await browser('click', '#page-tree .lv-page[data-page="/other.html"] .lv-page-open');
+    await click('#page-tree .lv-page[data-page="/other.html"] .lv-page-open');
     await waitFor(`document.querySelector('#page-tree .lv-page[data-current="true"]')?.dataset.page === '/other.html' && document.querySelector('${refPane}').dataset.reference === 'mock'`);
     console.log('PASS モックの割り当てだけがあるページがツリーに出て、押すとそのページへ移りモックと比べる');
   });
@@ -326,13 +328,13 @@ export async function overlayFollowsTheScrollAndTheOpacity(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-widths button[data-width="390"]');
+    await click('.lv-widths button[data-width="390"]');
     await waitFor(`${notRecorded} || ${showsSnapshot(await snapshotTaken(kemi, startSnapshot))}`);
     if (await evaluate(`document.querySelector('${refPane}').dataset.reference`) === 'none') {
-      await browser('click', `${refPane} .lv-empty .lv-record`);
+      await click(`${refPane} .lv-empty .lv-record`);
       await waitForSnapshot(kemi, recordedSnapshot(1));
     }
-    await browser('click', '.lv-mode button[data-compare="overlay"]');
+    await click('.lv-mode button[data-compare="overlay"]');
     await waitFor(`document.querySelector('#live-stage').dataset.compare === 'overlay' && ${visible('.lv-opacity')}`);
 
     // 見る対象をスクロールすると、重ねた比べる相手も同じだけ動く。
@@ -385,9 +387,9 @@ export async function overlayFollowsTheScrollAndTheOpacity(repository) {
     await browser('set', 'viewport', '390', '800');
     await waitFor(`${visible('.lv-side')} && ${visible(livePane)} && !${visible(refPane)}`);
     await settled('.lv-side button[data-side="ref"]');
-    await browser('click', '.lv-side button[data-side="ref"]');
+    await click('.lv-side button[data-side="ref"]');
     await waitFor(`${visible(`${refPane} .lv-frame:not([hidden])`)} && !${visible(livePane)} && getComputedStyle(document.querySelector('${refPane} .lv-box')).opacity === '1'`);
-    await browser('click', '.lv-side button[data-side="live"]');
+    await click('.lv-side button[data-side="live"]');
     await waitFor(`${visible(livePane)} && !${visible(refPane)}`);
     console.log('PASS 広い画面で重ねて透かすを選んだまま幅 390px にすると、重ねずに 1 枚ずつ切り替えて見る');
   });
@@ -413,11 +415,11 @@ export async function compareModesScaleAndReload(repository) {
     await waitFor(`!${visible('.lv-compare-select')} && !${visible(refPane)}`);
     console.log('PASS 開いた直後は見る対象だけで比べる相手の選択が見えず、並べる・重ねるに切り替えると見え、見る対象だけに戻すと見えない');
 
-    await browser('click', '.lv-widths button[data-width="1280"]');
+    await click('.lv-widths button[data-width="1280"]');
     await waitFor(`${liveScale} < 1`);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1));
-    await browser('click', '.lv-zoom button[data-zoom="full"]');
+    await click('.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1 && document.querySelector('${livePane} .lv-viewport').scrollWidth > document.querySelector('${livePane} .lv-viewport').clientWidth`);
     const middle = await evaluate(`(() => { const r = document.querySelector('${livePane} .lv-viewport').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), height: Math.floor(r.height) }; })()`);
     // 別のオリジンの枠にはホイールが届かないので、ページを押してから End を押す。
@@ -427,12 +429,12 @@ export async function compareModesScaleAndReload(repository) {
     await browser('mouse', 'up');
     await browser('press', 'End');
     await waitForPixels(`${livePane} .lv-viewport`, shots, 'full-bottom', [0, middle.height - 60, 300, middle.height - 30], isLastBand);
-    await browser('click', '.lv-zoom button[data-zoom="fit"]');
+    await click('.lv-zoom button[data-zoom="fit"]');
     await waitFor(`${liveScale} < 1`);
     console.log('PASS 等倍にすると倍率が 1 と出て、枠の中でスクロールしてページの下端まで見られ、枠に合わせると縮む');
 
     // 等倍で横と縦にスクロールしたまま重ねても、同じ幅で取ったスナップショットが重なる。
-    await browser('click', '.lv-zoom button[data-zoom="full"]');
+    await click('.lv-zoom button[data-zoom="full"]');
     await chooseCompare('overlay');
     await waitFor(`document.querySelector('${refPane}').dataset.reference === 'snapshot'`);
     await evaluate(`document.querySelector('${livePane} .lv-viewport').scrollLeft = 200; true`);
@@ -449,10 +451,10 @@ export async function compareModesScaleAndReload(repository) {
       console.log(`CHECK 等倍で重ねた比べる相手と見る対象の画素が ${compared.different} / ${compared.total}（${(compared.ratio * 100).toFixed(3)}%）違う。差の画像: ${join(shots, 'full-overlay-diff.png')}（人が確かめる）`);
     }
     await chooseCompare('now');
-    await browser('click', '.lv-zoom button[data-zoom="fit"]');
+    await click('.lv-zoom button[data-zoom="fit"]');
 
     const before = dev.loads('/tall.html');
-    await browser('click', '.lv-reload');
+    await click('.lv-reload');
     await until(() => dev.loads('/tall.html') !== before, { timeout: 10000, interval: 100, what: 'the page is loaded again' });
     console.log('PASS 読み込み直す操作を押すと、見る対象のページが読み込み直される');
   });
@@ -494,13 +496,13 @@ export async function referenceNamesHeadingsAndNotices(repository) {
 
     await evaluate(`document.querySelector('${livePane} .lv-frame').src = ${JSON.stringify(`${kemi.live.replace(/\/tall\.html$/, '')}/big.html`)}; true`);
     await waitFor(`document.querySelector('${livePane} .lv-bar-label').textContent.startsWith('/big.html') && document.querySelector('${livePane} .lv-notice').hidden`);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitFor(`${visible('.lv-band .lv-notice')} && document.querySelector('.lv-band .lv-notice').textContent.trim() !== ''`, 30000);
     assert.equal(await evaluate(`document.querySelector('#live-stage').dataset.compare`), 'now');
     console.log('PASS 見る対象だけのまま 2 MB を超えるページを手で取ると、取れなかったことが見える');
 
     await chooseCompare('side');
-    await browser('click', '.lv-zoom button[data-zoom="full"]');
+    await click('.lv-zoom button[data-zoom="full"]');
     await waitFor(`${liveScale} === 1`);
     await browser('open', kemi.url);
     await waitFor(`${visible(livePane)} && document.querySelector('#live-stage').dataset.compare === 'now' && document.querySelector('.lv-zoom button[data-zoom="fit"]').getAttribute('aria-pressed') === 'true'`);
@@ -523,10 +525,10 @@ export async function recordingNowSwitchesTheReference(repository) {
     await browser('set', 'viewport', '1280', '900');
     await browser('open', kemi.url);
     await waitForSnapshot(kemi, startSnapshot, `document.querySelector('#live-stage').dataset.compare === 'now'`);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `${visible(bandNotice)} && document.querySelector('${bandNotice}').dataset.kind === 'done'`);
     assert.equal(await evaluate(`document.querySelector('#live-stage').dataset.compare`), 'now', 'recording keeps the way of comparing');
-    await browser('click', bandNoticeAction);
+    await click(bandNoticeAction);
     await waitForSnapshot(kemi, recordedSnapshot(1), `document.querySelector('#live-stage').dataset.compare === 'side' && ${visible(refPane)}`);
     console.log('PASS 見る対象だけで手で取ると、見比べ方は変わらず比べる相手が取ったものになって知らせが出て、知らせの操作で並べるとそれが並ぶ');
 
@@ -543,11 +545,11 @@ export async function recordingNowSwitchesTheReference(repository) {
     await browser('set', 'viewport', '390', '844');
     await browser('open', kemi.url);
     await waitFor(`${visible(livePane)} && ${visible('#live-band .lv-menu-button')} && document.querySelector('#live-stage').dataset.side === 'live'`);
-    await browser('click', '#live-band .lv-menu-button');
+    await click('#live-band .lv-menu-button');
     await waitFor(visible('.lv-menu .lv-record-now'));
     await evaluate(`document.querySelector('.lv-menu .lv-record-now').click(); document.querySelector('.lv-menu').hidePopover(); true`);
     await waitForSnapshot(kemi, recordedSnapshot(2), `${visible(bandNoticeAction)}`);
-    await browser('click', bandNoticeAction);
+    await click(bandNoticeAction);
     await waitForSnapshot(kemi, recordedSnapshot(2), `document.querySelector('#live-stage').dataset.side === 'ref' && ${visible(refPane)}`);
     console.log('PASS 幅 390px で手で取ると知らせが出て、その操作で比べる相手の 1 枚に切り替わり、取ったものが出る');
   });
@@ -609,9 +611,9 @@ export async function changesFromStartExplainHowToCompareFromNow(repository) {
     await waitFor(visible(guide));
     await browser('set', 'viewport', '390', '844');
     await waitFor(`document.body.dataset.liveView === 'page'`);
-    await browser('click', '#btn-tree');
+    await click('#btn-tree');
     await waitFor(`${visible(useCurrent)} && document.querySelector('#page-tree').getBoundingClientRect().left >= 0`);
-    await browser('click', useCurrent);
+    await click(useCurrent);
     await waitForSnapshot(kemi, recordedSnapshot(2), `!${visible(guide)}`);
     assert.equal(await evaluate(`document.querySelector('#live-stage').dataset.side`), 'live', 'recording from the narrow tree does not switch the shown side');
     console.log('PASS 手で取った時点や渡した時点との変化には開始時の案内を出さず、狭い画面の一覧からも比較基準を取り直せる');
@@ -621,7 +623,7 @@ export async function changesFromStartExplainHowToCompareFromNow(repository) {
     await browser('select', '.lv-compare-select', start.id);
     await writeFile(join(dev.dir, 'changing.html'), `<!doctype html><p style="overflow-wrap:anywhere">${'x'.repeat(2_200_000)}</p>`);
     await waitFor(`${visible(useCurrent)} && !document.querySelector('${useCurrent}').disabled`);
-    await browser('click', useCurrent);
+    await click(useCurrent);
     await waitFor(`document.querySelector('${bandNotice}').textContent.includes('larger than 2 MB')`);
     assert.equal(await evaluate(`document.querySelector('.lv-compare-select').value`), start.id, 'failed recording keeps the prior reference');
     assert.equal(await evaluate(`document.querySelector('${useCurrent}').disabled`), false, 'failed recording releases the recording state');
@@ -672,12 +674,12 @@ export async function mockPanelListsTheFilesToChoose() {
     await openMockPanel();
     assert.ok((await evaluate(`document.querySelector('.lv-compare-select').value`)) !== 'mock-file', 'choosing the mock file opens the panel without changing the choice');
     await waitFor(`${listedMockFiles} === JSON.stringify(['pages/tracked.html', 'pages/untracked.html'])`);
-    await browser('fill', `${mockPanel} .lv-mock-search`, 'UNTR');
+    await fill(`${mockPanel} .lv-mock-search`, 'UNTR');
     await waitFor(`${listedMockFiles} === JSON.stringify(['pages/untracked.html'])`);
     console.log('PASS モックのパネルには追跡中と無視されない未追跡の HTML だけが出て、検索の欄で絞り込める');
 
-    await browser('fill', `${mockPanel} .lv-mock-path`, 'pages/ignored.html');
-    await browser('click', `${mockPanel} .lv-mock-path-assign`);
+    await fill(`${mockPanel} .lv-mock-path`, 'pages/ignored.html');
+    await click(`${mockPanel} .lv-mock-path-assign`);
     await waitFor(`document.querySelector('${refPane}').dataset.reference === 'mock' && document.querySelector('${refPane} .lv-bar-label').textContent.includes('pages/ignored.html') && !${visible(mockPanel)}`);
     assert.ok((await evaluate(`document.querySelector('.lv-compare-select').selectedOptions[0].textContent`)).includes('ignored.html'));
     console.log('PASS git が無視する HTML は、パネルのパスの欄に入れると割り当てられ、選択にファイルの名前が出る');
@@ -706,7 +708,7 @@ export async function mockPanelListsTheFilesToChoose() {
     const count = `document.querySelector('${mockPanel} .lv-mock-count')`;
     await waitFor(`JSON.parse(${listedMockFiles}).length === 200 && ${count}.dataset.shown === '200' && ${count}.dataset.total === '201'`);
     assert.equal(JSON.parse(await evaluate(listedMockFiles)).includes('m200.html'), false);
-    await browser('fill', `${mockPanel} .lv-mock-search`, 'm200');
+    await fill(`${mockPanel} .lv-mock-search`, 'm200');
     await waitFor(`${listedMockFiles} === JSON.stringify(['m200.html'])`);
     console.log('PASS HTML を 201 個置くと 200 件だけが出て、出している数と全体の数が示され、検索で絞ると出ていなかったファイルが出る');
   } finally {
@@ -733,7 +735,7 @@ export async function mockMenuRemovesAndUndoes(repository) {
     await waitFor(mockShown);
     await chooseFromMockMenu('lv-mock-remove');
     await waitForSnapshot(kemi, startSnapshot, `${visible(bandNoticeAction)}`);
-    await browser('click', bandNoticeAction);
+    await click(bandNoticeAction);
     await waitFor(mockShown);
     console.log('PASS 割り当てたモックを選択の横のメニューで外すと、取り消す操作つきの知らせが出て、押すと同じモックに戻る');
 
@@ -742,7 +744,7 @@ export async function mockMenuRemovesAndUndoes(repository) {
     await waitFor(`(${heading}).includes('menu-mock.html') && document.querySelector('#page-tree .lv-change') === null`);
     await evaluate(`${changeList}.querySelector('.lv-mock-menu-button').click(); true`);
     await waitFor(visible('.lv-mock-menu .lv-mock-remove'));
-    await browser('click', '.lv-mock-menu .lv-mock-remove');
+    await click('.lv-mock-menu .lv-mock-remove');
     await waitForSnapshot(kemi, startSnapshot, `${changeList}?.dataset.main !== undefined`);
     console.log('PASS 見る対象だけのとき、変化の一覧の見出しに割り当てたファイルの名前が出て、そこから開いたメニューでモックを外せる');
 
@@ -759,14 +761,14 @@ export async function mockMenuRemovesAndUndoes(repository) {
     await chooseFromMockMenu('lv-mock-remove');
     await waitForSnapshot(kemi, startSnapshot, `${visible(bandNoticeAction)}`);
     await rm(join(repository, 'mocks', 'menu-mock-b.html'));
-    await browser('click', bandNoticeAction);
+    await click(bandNoticeAction);
     await waitFor(`${visible(bandNotice)} && document.querySelector('${bandNotice}').dataset.kind !== 'done' && !${visible(bandNoticeAction)}`);
     assert.equal(await evaluate(showsSnapshot(await snapshotTaken(kemi, startSnapshot))), true, 'the mock that could not be assigned again is not the reference');
     console.log('PASS 外したモックのファイルが消えてから取り消すと、割り当てられず、その理由が帯に出る');
 
     // 断られた知らせが出ていても、見る対象だけのときに手で取れば、比べる相手がそれに切り替わったことと、それを並べて見る操作が出る（R-PAGE-REF）。
     await chooseCompare('now');
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForSnapshot(kemi, recordedSnapshot(1), `document.querySelector('${bandNotice}').dataset.kind === 'done' && ${visible(bandNoticeAction)}`);
     console.log('PASS 取り消しが断られた知らせが出ていても、見る対象だけのときに手で取ると、取れたことの知らせとそれを見る操作が出る');
   });
@@ -812,7 +814,7 @@ export async function snapshotsAndMocksComeBackAfterResuming(repository) {
     await browser('open', kemi.url);
     await chooseCompare('side');
     await waitForSnapshot(kemi, startSnapshot);
-    await browser('click', '.lv-band .lv-record-now');
+    await click('.lv-band .lv-record-now');
     await waitForOption(kemi, recordedSnapshot(1));
     const [listed] = (await getJson(kemi.url, 'api/snapshots')).snapshots.filter((snapshot) => snapshot.kind === 'start');
     start = await getJson(kemi.url, `api/snapshot/${listed.id}`);
