@@ -13,6 +13,7 @@ import {
   emptyDraft,
   strayRefs,
   imageUnsavedNotice,
+  mockStarts,
   removePlace,
   undoPlace,
   chooseReference,
@@ -732,4 +733,15 @@ test("an upward wheel first takes back the move beyond the end of the page, and 
   // 下へのホイールと、ずらしていない間は、そのままページに送る。
   assert.equal(consumeOverscroll({ deltaY: 40, beyond: 100, y: 2600 }), null);
   assert.equal(consumeOverscroll({ deltaY: -40, beyond: 0, y: 2600 }), null);
+});
+
+test("the mock is read again when its conditions change, when reloading is asked, and when the comparison side comes back into view", () => {
+  const key = "/\n390\nside\n/mock.html";
+  assert.equal(mockStarts({ key, visible: true }, { key, visible: true }, false), false);
+  assert.equal(mockStarts({ key, visible: true }, { key: `${key}2`, visible: true }, false), true);
+  assert.equal(mockStarts({ key, visible: true }, { key, visible: true }, true), true);
+  // 狭い画面で見る対象から比べる相手へ戻ったときは出し始め。比べる相手が隠れるときは読まない。
+  assert.equal(mockStarts({ key, visible: false }, { key, visible: true }, false), true);
+  assert.equal(mockStarts({ key, visible: true }, { key, visible: false }, false), false);
+  assert.equal(mockStarts({ key, visible: false }, { key, visible: false }, false), false);
 });

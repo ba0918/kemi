@@ -311,6 +311,18 @@ export function chooseReference({ snapshots, mock, page, width, chosen }) {
 }
 
 /**
+ * モックを出し始めるか（live-compare.md の R-PAGE-MOCK）。条件（ページ・表示幅・見比べ方・URL）が変わったとき、
+ * 読み直す操作を押したとき、比べる相手の側が隠れていた状態から見える状態になったとき（狭い画面で比べる相手の
+ * 1 枚に切り替えたとき）に読む。隠れるときは読まない。
+ * @param {{ key: string, visible: boolean }} shown 前に出したときの条件と、そのとき比べる相手の側が見えていたか
+ * @param {{ key: string, visible: boolean }} next これから出す条件と、比べる相手の側が見えるか
+ * @param {boolean} reloadAsked 読み直す操作を押した
+ */
+export function mockStarts(shown, next, reloadAsked) {
+  return reloadAsked || next.key !== shown.key || (next.visible && !shown.visible);
+}
+
+/**
  * 帯の知らせに添える操作。`undo-mock` は外したモックを同じパスで割り当て直し、`show-recorded` は手で取ったものを見る。
  * @typedef {"undo-mock" | "show-recorded"} BandAction
  * @typedef {{ text: string, kind: "waiting" | "done", label: string, title: string, action: BandAction | null }} BandNotice

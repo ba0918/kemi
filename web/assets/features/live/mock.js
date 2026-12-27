@@ -3,6 +3,8 @@
 // 比べる相手の側にモックを出すこと。
 
 import * as api from "../../api.js";
+import { mockStarts } from "../../live-model.js";
+import { state } from "../../state.js";
 import { renderMockFiles } from "../../views/live.js";
 import { live, liveActions, shell } from "./state.js";
 
@@ -221,9 +223,12 @@ export function showMock(url) {
     return;
   }
   const key = `${live.page}\n${live.width}\n${live.compare}\n${url}`;
+  const visible = !state.narrow || live.side === "ref";
+  const shown = { key: live.mockShownKey, visible: live.mockShownVisible };
+  live.mockShownVisible = visible;
   // 比べる相手がモックでなくなると mockShownKey を空にするので、同じ条件なら出し始めではない。
   // 読めるかを確かめている間や読めなかったときの枠は隠れているが、読み直さない。
-  if (key === live.mockShownKey && !live.mockReloadAsked) {
+  if (!mockStarts(shown, { key, visible }, live.mockReloadAsked)) {
     return;
   }
   live.mockShownKey = key;

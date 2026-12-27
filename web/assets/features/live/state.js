@@ -98,6 +98,8 @@ export const live = {
   mocks: new Map(),
   /** モックを出し始めたときの条件。変わったら読み直す（R-PAGE-MOCK の読むきっかけ）。 */
   mockShownKey: "",
+  /** 前にモックを出したとき、比べる相手の側が見えていたか（狭い画面で動いているページの側を見ている間は見えない）。 */
+  mockShownVisible: false,
   /** 読み直す操作を押した。 */
   mockReloadAsked: false,
   /** 出し始めるときに読めなかったモックの条件（mockShownKey と同じ形）。読めたら空。 */
