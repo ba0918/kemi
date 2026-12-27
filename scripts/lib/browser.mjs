@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { connectCdp } from './cdp.mjs';
 import { onExit } from './exit.mjs';
 
 const run = promisify(execFile);
@@ -103,26 +104,13 @@ export const visible = (selector) => isVisible(`document.querySelector(${JSON.st
  */
 export async function attachToPage(browser) {
   const { cdpUrl } = await browser('get', 'cdp-url');
-  const socket = new WebSocket(cdpUrl);
-  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-  let sequence = 0;
-  const send = (method, params = {}, sessionId = undefined) => new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const receive = (event) => {
-      const response = JSON.parse(event.data);
-      if (response.id !== id) return;
-      socket.removeEventListener('message', receive);
-      response.error ? reject(new Error(JSON.stringify(response.error))) : resolve(response.result);
-    };
-    socket.addEventListener('message', receive);
-    socket.send(JSON.stringify({ id, method, params, sessionId }));
-  });
+  const { send, close } = await connectCdp(new WebSocket(cdpUrl));
   try {
     const target = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
     const { sessionId } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
-    return { cdp: (method, params = {}) => send(method, params, sessionId), close: () => socket.close() };
+    return { cdp: (method, params = {}) => send(method, params, sessionId), close };
   } catch (error) {
-    socket.close();
+    close();
     throw error;
   }
 }
