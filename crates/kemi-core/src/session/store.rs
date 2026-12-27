@@ -380,6 +380,13 @@ pub(super) fn payload_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.payload"))
 }
 
+/// `<id>.session` を消してから `<id>.payload` を消す（R-SESSION の書く順序）。`<id>.session` を
+/// 消せなければ写しは残す。写しだけを消すと、「使える」と記録したセッションが残る。
+pub(super) fn remove_session_and_copy(dir: &Path, id: &str) -> Result<(), SessionError> {
+    remove_if_present(&session_path(dir, id))?;
+    remove_if_present(&payload_path(dir, id))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lifecycle {
     Active,
@@ -731,10 +738,8 @@ impl OpenSession {
         remove_if_present(&payload_path(&self.dir, &self.info.id))
     }
 
-    /// `<id>.session` を消してから `<id>.payload` を消す（R-SESSION の書く順序）。
     fn remove_session_and_copy(&self) -> Result<(), SessionError> {
-        self.remove_file()?;
-        self.remove_payload_file()
+        remove_session_and_copy(&self.dir, &self.info.id)
     }
 
     /// 停止の後に届いた保存を断る。submit や保留が片付けたファイルを作り直さない。

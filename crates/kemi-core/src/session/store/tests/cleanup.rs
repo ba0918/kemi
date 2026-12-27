@@ -615,6 +615,30 @@ fn a_copy_whose_session_was_written_after_the_listing_is_kept() {
     assert!(files_dir(&scratch, id).exists());
 }
 
+#[test]
+fn a_session_whose_session_file_cannot_be_removed_keeps_its_copy_and_files() {
+    // `<id>.session` を消せないまま写しを消すと、「使える」と記録したセッションだけが残る。
+    // 通常の削除と同じく、最初の失敗で止める（R-SESSION の書く順序）。
+    let scratch = Scratch::new("session");
+    let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let mut open = SessionStore::new(scratch.dir())
+        .create(live_info(id, 100))
+        .unwrap();
+    open.save_frozen_copy(prepared(copy()), state_with_comment())
+        .unwrap();
+    saved_path(&open.save_image("c1", b"png", &no_comments()));
+    drop(open);
+    let session = session_path(&scratch.dir(), id);
+    std::fs::remove_file(&session).unwrap();
+    std::fs::create_dir(&session).unwrap();
+    std::fs::write(session.join("blocker"), b"x").unwrap();
+
+    remove_sessions(&scratch.dir(), &[id.to_string()]);
+
+    assert!(payload_path(&scratch.dir(), id).exists());
+    assert!(files_dir(&scratch, id).exists());
+}
+
 /// 読めない版の `<id>.session` を置き、更新時刻を `modified` にする。
 fn place_unreadable_session(scratch: &Scratch, id: &str, modified: SystemTime) {
     let path = session_path(&scratch.dir(), id);

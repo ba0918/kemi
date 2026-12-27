@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use super::is_valid_id;
 use super::lock::{SessionLock, is_locked, with_free_lock};
-use super::storage_io::list_files;
-use super::store::{files_path, payload_path, read_meta, session_path};
+use super::storage_io::{list_files, remove_dir_if_present};
+use super::store::{files_path, payload_path, read_meta, remove_session_and_copy, session_path};
 
 /// セッションのファイルが無いロックを孤児として片付けるまでの猶予。始まったばかりの
 /// セッションは、ロックを取ってから最初の `<id>.session` を書くまでこの形になる。
@@ -232,10 +232,10 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
 pub(super) fn remove_sessions(dir: &Path, ids: &[String]) {
     for id in ids {
         with_free_lock(dir, id, || {
-            // `<id>.session` を消してから `<id>.payload` を消す（R-SESSION の書く順序）。
-            let _ = std::fs::remove_file(session_path(dir, id));
-            let _ = std::fs::remove_file(payload_path(dir, id));
-            let _ = std::fs::remove_dir_all(files_path(dir, id));
+            // 通常の削除と同じく、最初の失敗で止める。消せなかったものは次の掃除で消す。
+            if remove_session_and_copy(dir, id).is_ok() {
+                let _ = remove_dir_if_present(&files_path(dir, id));
+            }
         });
     }
 }
