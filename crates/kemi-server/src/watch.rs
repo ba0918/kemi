@@ -158,22 +158,13 @@ pub(crate) fn start(
             }
             files.insert(canonical);
         }
-        let strategy = Strategy::of_this_os();
-        // ディレクトリごとに見張るときは、差分のファイルの見張りを先に足す。作業ツリー全体の
-        // 登録に時間がかかっても、その間の差分のファイルの変更は取りこぼさない。根の再帰の
-        // 見張りはその下を全部含むので、見張れなかったときだけ足す（Windows ではディレクトリの
-        // 見張りがそのディレクトリの改名や削除を妨げる）。
-        if strategy == Strategy::PerDirectory || tree.is_none() {
-            diff.ensure(watcher.as_mut());
-        }
-        let mut whole = tree.and_then(|tree| {
-            TreeWatch::start(watcher.as_mut(), tree, strategy, diff.directories.clone())
-                .map_err(|fallback| notices.notify(Notice::WorkTreeNotWatched(fallback)))
-                .ok()
-        });
-        if whole.is_none() {
-            diff.ensure(watcher.as_mut());
-        }
+        let mut whole = watch_tree_and_diff(
+            watcher.as_mut(),
+            tree,
+            Strategy::of_this_os(),
+            &mut diff,
+            notices.as_ref(),
+        );
 
         let mut debounce = Debounce::new(DEBOUNCE);
         // 無視の規則が変わったら辿り直す。保存やブランチの切り替えは規則のファイルを
@@ -251,6 +242,35 @@ pub(crate) fn start(
     })
 }
 
+/// 差分のファイルの親ディレクトリと、`tree` があれば作業ツリー全体を見張る。作業ツリー全体を
+/// 見張れなければ `notices` に知らせ、差分のファイルの見張りだけにする。
+fn watch_tree_and_diff(
+    watcher: &mut (impl Watcher + ?Sized),
+    tree: Option<WorkTree>,
+    strategy: Strategy,
+    diff: &mut DiffWatch,
+    notices: &dyn NoticeSink,
+) -> Option<TreeWatch> {
+    // ディレクトリごとに見張るときは、差分のファイルの見張りを先に足す。作業ツリー全体の
+    // 登録に時間がかかっても、その間の差分のファイルの変更は取りこぼさない。根の再帰の
+    // 見張りはその下を全部含むので、見張れなかったときだけ足す（Windows ではディレクトリの
+    // 見張りがそのディレクトリの改名や削除を妨げる）。
+    if strategy == Strategy::PerDirectory || tree.is_none() {
+        diff.ensure(watcher);
+    }
+    let whole = tree.and_then(|tree| {
+        // 作業ツリー全体の見張りが省くのは、ここで見張れたディレクトリだけ。見張れなかった
+        // ものまで渡すと、後で作られても見張らない。
+        TreeWatch::start(watcher, tree, strategy, diff.registered.clone())
+            .map_err(|fallback| notices.notify(Notice::WorkTreeNotWatched(fallback)))
+            .ok()
+    });
+    if whole.is_none() {
+        diff.ensure(watcher);
+    }
+    whole
+}
+
 /// 作業ツリー全体の見張りをやめ、差分のファイルの見張りだけにして知らせる。
 fn fall_back(
     whole: &mut Option<TreeWatch>,
@@ -271,6 +291,8 @@ fn fall_back(
 struct DiffWatch {
     /// 見張るディレクトリ（実体の場所）。
     directories: HashSet<PathBuf>,
+    /// このうち、見張りの登録に成功したもの。起動時に無かったディレクトリは含まない。
+    registered: HashSet<PathBuf>,
     watched: bool,
 }
 
@@ -281,7 +303,12 @@ impl DiffWatch {
             return;
         }
         for directory in &self.directories {
-            let _ = watcher.watch(directory, RecursiveMode::NonRecursive);
+            if watcher
+                .watch(directory, RecursiveMode::NonRecursive)
+                .is_ok()
+            {
+                self.registered.insert(directory.clone());
+            }
         }
     }
 
@@ -289,6 +316,7 @@ impl DiffWatch {
     /// 見張りが足し直していて、それを外すとこちらの見張りも無くなっている。
     fn watch_again(&mut self, watcher: &mut (impl Watcher + ?Sized)) {
         self.watched = false;
+        self.registered.clear();
         self.ensure(watcher);
     }
 }

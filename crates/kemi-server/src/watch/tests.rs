@@ -73,13 +73,14 @@ fn event(kind: EventKind, path: &str) -> notify::Event {
 }
 
 /// 足した見張りと外した見張り、いま効いている見張りを覚える偽の見張り。`refuse` なら
-/// 足すのを断る。
+/// 足すのを断る。`refuse_missing` なら、OS の見張りと同じく無いパスを見張るのを断る。
 #[derive(Default)]
 struct Recorder {
     watched: Vec<(PathBuf, RecursiveMode)>,
     unwatched: Vec<PathBuf>,
     live: HashSet<PathBuf>,
     refuse: bool,
+    refuse_missing: bool,
 }
 
 impl Watcher for Recorder {
@@ -88,7 +89,7 @@ impl Watcher for Recorder {
     }
 
     fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
-        if self.refuse {
+        if self.refuse || (self.refuse_missing && !path.exists()) {
             return Err(notify::Error::generic("refused"));
         }
         self.watched.push((path.to_path_buf(), mode));
@@ -474,6 +475,39 @@ fn a_recreated_diff_directory_stays_watched_after_falling_back() {
         "{:?}",
         watcher.live
     );
+}
+
+/// 起動時に無かった差分のファイルの親ディレクトリは、後で作られたら作業ツリー全体の見張りが足す。
+/// 見張れなかったものを見張っている扱いにすると、作業ツリー全体の見張りが足すのを省く。
+#[test]
+fn a_diff_directory_missing_at_start_is_watched_once_it_is_created() {
+    use notify::event::CreateKind;
+    let repo = IgnoringRepo::new("missing-diff-directory");
+    let src = repo.0.join("src");
+    let mut diff = DiffWatch::default();
+    diff.directories.insert(canonical(src.clone()));
+    let mut watcher = Recorder {
+        refuse_missing: true,
+        ..Recorder::default()
+    };
+    let mut tree = watch_tree_and_diff(
+        &mut watcher,
+        Some(WorkTree::new(repo.0.clone())),
+        Strategy::PerDirectory,
+        &mut diff,
+        &SilentNotices,
+    )
+    .expect("the work tree is watched");
+    std::fs::create_dir(&src).unwrap();
+
+    changes_by(
+        &mut tree,
+        &mut watcher,
+        EventKind::Create(CreateKind::Folder),
+        src.clone(),
+    );
+
+    assert!(watcher.live.contains(&src), "{:?}", watcher.live);
 }
 
 #[test]
