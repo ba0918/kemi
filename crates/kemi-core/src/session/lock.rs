@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::SessionError;
-use super::storage_io::{create_private_dir, open_lock_file};
+use super::storage_io::{IfMissing, create_private_dir, is_being_removed, open_lock_file};
 
 pub(crate) struct SessionLock {
     file: Option<std::fs::File>,
@@ -58,7 +58,8 @@ impl SessionLock {
 /// [`SessionLock`] と違い、放すときにロックのファイルの名前を外さない。外してから閉じると、
 /// その前に同じパスを開いた `--resume` が名前の外れた古いファイルのロックを取り、次の
 /// `--resume` も新しいファイルで取れて、二重に復元されうる（R-SESSION）。unix では取る側が
-/// ファイルの同一性を確かめて防ぐが、Windows では確かめられない。掃除が一覧を読めた
+/// ファイルの同一性を確認して防ぐ。Windows では同一性を確認できないが、ロックのファイルを
+/// 削除の共有なしで開くので、開いている間は名前を外せない。掃除が一覧を読めた
 /// `dir` で使うので、ディレクトリは作らない（無ければ取れず、何もしない）。
 /// 行ったときは `action` の結果を返す。
 pub(super) fn with_free_lock<R>(dir: &Path, id: &str, action: impl FnOnce() -> R) -> Option<R> {
@@ -76,11 +77,7 @@ pub(super) fn with_free_lock<R>(dir: &Path, id: &str, action: impl FnOnce() -> R
 pub(super) fn with_free_or_missing_lock(dir: &Path, id: &str, action: impl FnOnce()) {
     let path = dir.join(format!("{id}.lock"));
     for _ in 0..REOPEN_ATTEMPTS {
-        let file = match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-        {
+        let file = match open_lock_file(&path, IfMissing::Fail) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 action();
@@ -107,10 +104,16 @@ const REOPEN_ATTEMPTS: usize = 8;
 fn try_lock_file(dir: &Path, id: &str) -> Result<Option<(std::fs::File, PathBuf)>, SessionError> {
     let path = dir.join(format!("{id}.lock"));
     for _ in 0..REOPEN_ATTEMPTS {
-        let file = open_lock_file(&path).map_err(|source| SessionError::Io {
-            path: path.clone(),
-            source,
-        })?;
+        let file = match open_lock_file(&path, IfMissing::Create) {
+            Ok(file) => file,
+            Err(error) if is_being_removed(&error) => return Ok(None),
+            Err(source) => {
+                return Err(SessionError::Io {
+                    path: path.clone(),
+                    source,
+                });
+            }
+        };
         match lock_opened(file, &path)? {
             Opened::Taken(file) => return Ok(Some((file, path))),
             Opened::Held => return Ok(None),
@@ -162,7 +165,9 @@ fn is_at_path(file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
     }
 }
 
-/// Windows では、ファイルの同一性を安定版の標準ライブラリで比べられないので確かめない。
+/// Windows では、ファイルの同一性を安定版の標準ライブラリで比べられない。比べなくても、
+/// ロックのファイルはどこからも削除の共有なしで開く（[`open_lock_file`]）ので、開いている
+/// 間は名前を外せず、開いたファイルが今も `path` の指すファイルになる。
 #[cfg(not(unix))]
 fn is_at_path(_file: &std::fs::File, _path: &Path) -> std::io::Result<bool> {
     Ok(true)
@@ -170,8 +175,10 @@ fn is_at_path(_file: &std::fs::File, _path: &Path) -> std::io::Result<bool> {
 
 impl Drop for SessionLock {
     fn drop(&mut self) {
-        // 閉じてから名前を外すと、別プロセスが古いファイルを掴める。Windows では
-        // 開いたファイルを消せないので、閉じてから試す。
+        // unix では閉じる前に名前を外す。閉じてから外すと、その間に開いて取った次の持ち主の
+        // ファイルを消してしまう。Windows では、ロックのファイルを削除の共有なしで開くので、
+        // 自分が開いている間は外せない。閉じてから試し、その間にほかのプロセスが開いていれば
+        // 外せずにファイルが残る（次の持ち主のファイルを消さない）。どちらも結果は見ない。
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.path);
         drop(self.file.take());
@@ -182,11 +189,7 @@ impl Drop for SessionLock {
 
 pub(super) fn is_locked(dir: &Path, id: &str) -> bool {
     let path = dir.join(format!("{id}.lock"));
-    let Ok(file) = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-    else {
+    let Ok(file) = open_lock_file(&path, IfMissing::Fail) else {
         return false;
     };
     match file.try_lock() {
@@ -196,22 +199,24 @@ pub(super) fn is_locked(dir: &Path, id: &str) -> bool {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::testutil::Scratch;
 
     /// 開いてからロックを取るまでの間に持ち主が手放し、別の誰かが同じパスで取り直しても、
-    /// 名前の外れた古いファイルのロックは取れたことにしない。取れたことにすると、同じ
+    /// 先に開いておいたファイルのロックは取れたことにしない。取れたことにすると、同じ
     /// セッションの持ち主が 2 つになる（R-SESSION: 1 つのセッションを動かすのは 1 プロセス）。
+    /// unix では手放すときに名前が外れて別のファイルになり、Windows では開いている間は名前を
+    /// 外せないので、取り直した持ち主と同じファイルになる。
     #[test]
-    fn a_lock_file_unlinked_after_it_was_opened_is_not_taken() {
+    fn a_lock_file_opened_before_its_release_is_not_taken_after_another_owner_takes_it() {
         let scratch = Scratch::new("session-lock");
         let dir = scratch.0.join("sessions");
         let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
         let first = SessionLock::acquire(&dir, id).unwrap();
         let path = dir.join(format!("{id}.lock"));
-        let opened_before_release = open_lock_file(&path).unwrap();
+        let opened_before_release = open_lock_file(&path, IfMissing::Create).unwrap();
 
         drop(first);
         let current = SessionLock::acquire(&dir, id).unwrap();

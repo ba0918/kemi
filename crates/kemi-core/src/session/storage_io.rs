@@ -108,13 +108,50 @@ pub(super) fn create_private_dir(dir: &Path) -> Result<(), SessionError> {
     })
 }
 
-pub(super) fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
+/// ロックのファイルが無いときに作るか。
+#[derive(Clone, Copy)]
+pub(super) enum IfMissing {
+    Create,
+    /// 作らずに `NotFound` で失敗する（確認するだけの側）。
+    Fail,
+}
+
+/// ロックのファイルを開く。ロックのファイルはどこから開くときもここを通す。
+pub(super) fn open_lock_file(path: &Path, if_missing: IfMissing) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
+    options.read(true).write(true);
+    if matches!(if_missing, IfMissing::Create) {
+        options.create(true).truncate(false);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    // 標準の共有モードは削除の共有を含み、ほかのプロセスが開いている間も名前を外せる。
+    // 持ち主が手放すときに閉じてから名前を外すと、その間に開いて取った次の持ち主の
+    // ファイルを消してしまう。削除を共有しなければ、誰かが開いている間は外せない。
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 0x1;
+        const FILE_SHARE_WRITE: u32 = 0x2;
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+    }
     options.open(path)
+}
+
+/// 開けなかった理由が、ほかのプロセスがロックのファイルの名前を外そうとしている最中だから
+/// か。Windows では、手放す持ち主が名前を外す間だけ削除の権限で開いており、削除を共有しない
+/// [`open_lock_file`] は共有違反で開けない。取られているのと同じく、取り直せば取れる。
+#[cfg(windows)]
+pub(super) fn is_being_removed(error: &std::io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    error.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+}
+
+/// unix では名前を外すのにファイルを開かないので、開くのを妨げない。
+#[cfg(not(windows))]
+pub(super) fn is_being_removed(_error: &std::io::Error) -> bool {
+    false
 }
