@@ -349,15 +349,23 @@ enum WriteRequest {
         #[serde(flatten)]
         content: WriteContent,
         /// 案（live.md の R-PAGE-VARIANT）はまだ作っていないので、どのレビューでもキーがあれば断る。
-        #[serde(default)]
-        variants: Option<Value>,
-        #[serde(default)]
-        applied: Option<Value>,
+        /// 値が null でもキーはあるので、`Option` の既定の読み方（null を無いものとする）は使わない。
+        #[serde(default, deserialize_with = "key_present")]
+        variants: Option<serde::de::IgnoredAny>,
+        #[serde(default, deserialize_with = "key_present")]
+        applied: Option<serde::de::IgnoredAny>,
     },
     Message {
         #[serde(flatten)]
         content: WriteContent,
     },
+}
+
+/// キーがあれば、値が null でも `Some` にする。キーが無いときは `#[serde(default)]` の `None`。
+fn key_present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde::de::IgnoredAny>, D::Error> {
+    serde::de::IgnoredAny::deserialize(deserializer).map(Some)
 }
 
 async fn reply_api(

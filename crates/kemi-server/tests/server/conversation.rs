@@ -885,6 +885,29 @@ async fn a_write_with_variants_or_applied_is_refused_as_not_supported_yet() {
     }
 }
 
+/// キーがあれば値が null でも断る。null を無いものとして受けると、返信だけが書かれる。
+#[tokio::test]
+async fn a_write_with_variants_or_applied_set_to_null_is_refused_as_well() {
+    let server = AgentServer::start().await;
+    server.page.add_comment_with_body(11, "first").await;
+
+    for field in ["variants", "applied"] {
+        let mut write = agent_reply("c1", "with a null key");
+        write[field] = Value::Null;
+        let (status, answer) = server
+            .reply(json!([write, { "type": "message", "body": "also this" }]))
+            .await;
+
+        assert_eq!(status, 400, "{field}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains(field) && error.contains("not supported yet"),
+            "{error}"
+        );
+        assert_nothing_written(&server).await;
+    }
+}
+
 #[tokio::test]
 async fn the_status_goes_from_not_connected_to_waiting_to_working() {
     let server = AgentServer::start().await;
