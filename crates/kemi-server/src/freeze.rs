@@ -47,7 +47,7 @@ async fn freeze(state: Arc<AppState>, input: FreezeInput) {
     if let Some(other) = &input.other
         && let BuildState::Failed(reason) = &other.state
     {
-        mark_unresumable(&state, reason);
+        mark_unresumable(&state, reason.clone()).await;
         return;
     }
     let last_error = match read_copy(&input, &mut shutdown).await {
@@ -68,11 +68,20 @@ async fn freeze(state: Arc<AppState>, input: FreezeInput) {
 
     mark_unresumable(
         &state,
-        &format!("cannot read the review contents: {last_error}"),
-    );
+        format!("cannot read the review contents: {last_error}"),
+    )
+    .await;
 }
 
-fn mark_unresumable(state: &AppState, reason: &str) {
+/// 写しを作れなかったセッションに、復元できない印を付ける。印は保存の門を持って保存先に
+/// 書くので、門を待つところから blocking pool で行う。
+async fn mark_unresumable(state: &Arc<AppState>, reason: String) {
+    let state = Arc::clone(state);
+    // ランタイムが止まる途中で取り消されたときは、印を付けるセッションも残らない。
+    let _ = crate::session::blocking(move || mark_unresumable_now(&state, &reason)).await;
+}
+
+fn mark_unresumable_now(state: &AppState, reason: &str) {
     let _gate = state.persist.lock().expect("persist poisoned");
     if !*state.stopping.shutdown.borrow()
         && let Some(sink) = &state.session_sink
