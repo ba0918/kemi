@@ -44,8 +44,9 @@
   そのファイルへのコメントを outdated にする。消えた以外の読み取りの失敗（権限が無いなど）は
   実行時のエラーのまま。
 - `kemi` が stdout に書けないとき（読み手が先に閉じたパイプなど）は、submit の JSON・
-  `--result`・`--digest`・`--version`・復元の一覧のどれでも、`kemi: cannot write to stdout: <理由>`
-  を stderr に出して終了コード `2` で終わる。submit の JSON は stdout より先に結果ファイルへ
+  `--result`・`--digest`・`--version`・復元の一覧・`kemi reply`・`kemi explain`（`--context` を含む）の
+  どれでも、`kemi: cannot write to stdout: <理由>` を stderr に出して終了コード `2` で終わる。
+  `kemi reply` と `kemi explain` の書き込みは、その時点でサーバに届いている。submit の JSON は stdout より先に結果ファイルへ
   書いている（`R-SESSION`）ので、書けていれば `kemi --result` で読める。
 - 出力する JSON の契約:
 
@@ -148,7 +149,7 @@
 - 送信後、承認と変更要求のボタンが押せない（ブラウザ自動化で確認）。
 - 完了画面の JSON が stdout の JSON と同じ内容になる（人が確認）。
 - 読み手を閉じたパイプを stdout にして submit・`kemi --result`・`kemi --digest`・`kemi --version`・
-  端末でない `kemi --resume`（一覧）を実行すると、どれも終了コード 2 で、stderr に
+  端末でない `kemi --resume`（一覧）・`kemi reply`・`kemi explain --context` を実行すると、どれも終了コード 2 で、stderr に
   `kemi: cannot write to stdout:` の行が出る（e2e）。
 
 **反例**
