@@ -18,7 +18,7 @@ use super::channel::notify_agent_state;
 use super::json::page_comment_json;
 use super::snapshot::{comment_ids, forget_removed};
 use super::{ApiError, find_file, parse_side, side_lines};
-use crate::session::persist;
+use crate::session::{Session, persist};
 use crate::{AppState, Event, Notice};
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +189,23 @@ async fn comment_request(
     }
 }
 
+fn mutate_comment(
+    session: &mut Session,
+    index: usize,
+    mutate: impl FnOnce(&mut Session, &dyn Fn(&Session) -> Value) -> Value,
+) -> Result<Value, ApiError> {
+    // 保存の上限で断る場合に備え、各操作の事前検査を通った後で写しを取る。
+    let previous = session.clone();
+    let value = mutate(session, &|session| {
+        page_comment_json(&session.state.comments[index], &session.state.saved_lines)
+    });
+    if let Err(error) = kemi_core::session::validate_additional(&session.state) {
+        *session = previous;
+        return Err(ApiError::too_large(error.to_string()));
+    }
+    Ok(value)
+}
+
 /// 本文と suggestion を書き換える。行レンジ・side・quote・作成時の内容ハッシュも、ページの
 /// 場所と画像も変えない（R-COMMENT、live.md の R-PAGE-COMMENT）。
 async fn edit_comment(
@@ -217,20 +234,16 @@ async fn edit_comment(
             }
             None => {}
         }
-        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-        let previous = session.clone();
-        let comment = &mut session.state.comments[index];
-        if let Some(file) = comment.file_mut() {
-            file.suggestion = suggestion.map(|replacement| Suggestion { replacement });
-        }
-        comment.body = body;
-        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-        session.state.channel.note_comment(&id);
-        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-            *session = previous;
-            return Err(ApiError::too_large(error.to_string()));
-        }
-        Ok(value)
+        mutate_comment(&mut session, index, |session, comment_json| {
+            let comment = &mut session.state.comments[index];
+            if let Some(file) = comment.file_mut() {
+                file.suggestion = suggestion.map(|replacement| Suggestion { replacement });
+            }
+            comment.body = body;
+            let value = comment_json(session);
+            session.state.channel.note_comment(&id);
+            value
+        })
     })
     .await?;
     persist(state).await;
@@ -278,16 +291,11 @@ async fn reply_to_comment(
     let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let index = comment_index(&session.state.comments, &id)?;
-        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-        let previous = session.clone();
-        let reply_id = session.state.add_reply(&id, Author::Reviewer, body.into());
-        session.state.channel.note_reply(&id, &reply_id);
-        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-            *session = previous;
-            return Err(ApiError::too_large(error.to_string()));
-        }
-        Ok(value)
+        mutate_comment(&mut session, index, |session, comment_json| {
+            let reply_id = session.state.add_reply(&id, Author::Reviewer, body.into());
+            session.state.channel.note_reply(&id, &reply_id);
+            comment_json(session)
+        })
     })
     .await?;
     persist(state).await;
@@ -305,16 +313,11 @@ async fn resolve_comment(
     let value = super::under_mutation_gate(state, move |state| {
         let mut session = state.session.lock().expect("session poisoned");
         let index = comment_index(&session.state.comments, &id)?;
-        // 保存の上限で断ったときに戻すための写し。上の拒否では要らないので、書き換える直前に取る。
-        let previous = session.clone();
-        let comment = &mut session.state.comments[index];
-        comment.resolved = resolved;
-        let value = page_comment_json(&session.state.comments[index], &session.state.saved_lines);
-        if let Err(error) = kemi_core::session::validate_additional(&session.state) {
-            *session = previous;
-            return Err(ApiError::too_large(error.to_string()));
-        }
-        Ok(value)
+        mutate_comment(&mut session, index, |session, comment_json| {
+            let comment = &mut session.state.comments[index];
+            comment.resolved = resolved;
+            comment_json(session)
+        })
     })
     .await?;
     persist(state).await;
