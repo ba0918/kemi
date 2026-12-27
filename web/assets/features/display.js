@@ -27,6 +27,7 @@ import {
   collapseLoadedRows,
   commentedLines,
   displayRowKey,
+  headerComments,
   lineOffsets,
   navStops,
   placeThreads,
@@ -284,12 +285,12 @@ export function renderDiff() {
   }
 }
 
-/** ファイル全体へのコメント（と、表示行に見つからないコメント）を、ヘッダの下に同じ札で出す。 */
+/** ファイル全体へのコメント（ソース表示では、表示行に見つからないコメントも）を、ヘッダの下に同じ札で出す。 */
 export function renderFloating() {
   const focus = captureEditorFocus(dom.floating);
   const focusKey = focusKeyWithin(dom.floating);
   dom.floating.textContent = "";
-  const floating = shownComments(state.threads.floating);
+  const floating = shownComments(headerComments(state.threads.floating, state.renderedActive));
   const wideEditor = state.editor && state.editor.wide && !state.editor.editId ? state.editor : null;
   if (floating.length === 0 && !wideEditor) {
     dom.floating.hidden = true;

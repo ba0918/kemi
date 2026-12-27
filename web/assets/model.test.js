@@ -62,6 +62,7 @@ import {
   rowAtOffset,
   displayRowKey,
   placeRenderedComments,
+  headerComments,
   renderedStops,
   tapSelection,
   shownLineNumbers,
@@ -1477,6 +1478,23 @@ test("最初のブロックより前のコメントは文書の先頭に置か�
   assert.deepEqual(placed.top.map((comment) => comment.id), ["new:1-2"]);
   assert.deepEqual(placed.floating.map((comment) => comment.id), ["w"]);
   assert.deepEqual(renderedStops(blocks, [lineComment("new", 1, 2)]), [-1]);
+});
+
+test("描画表示では、折りたたみの中の行へのコメントはブロックの直下だけに出て、ヘッダの下にはファイル全体のコメントだけが出る", () => {
+  const rows = [equal(1, "a"), replaceAt(2, "b", "B"), equal(3, "c"), { ...skip(16), from: 3, to: 19 }, equal(20, "t")];
+  const comments = [lineComment("new", 10, 10), { id: "w", side: "new", start_line: null, end_line: null }];
+  const blocks = [block("new", 1, 5, "modified"), block("new", 8, 12, "unchanged")];
+  const source = placeThreads(toDisplayLines(rows, "unified"), comments);
+  const rendered = placeRenderedComments(blocks, comments);
+  assert.deepEqual(rendered.byBlock.get(1)?.map((comment) => comment.id), ["new:10-10"]);
+  assert.deepEqual(headerComments(source.floating, true).map((comment) => comment.id), ["w"]);
+});
+
+test("ソース表示では、表示行に無いコメントもヘッダの下に出る", () => {
+  const rows = [equal(1, "a"), { ...skip(16), from: 1, to: 17 }, equal(18, "t")];
+  const comments = [lineComment("new", 10, 10), { id: "w", side: "new", start_line: null, end_line: null }];
+  const source = placeThreads(toDisplayLines(rows, "unified"), comments);
+  assert.deepEqual(headerComments(source.floating, false).map((comment) => comment.id), ["new:10-10", "w"]);
 });
 
 test("r は描画表示とソース表示の切り替え", () => {

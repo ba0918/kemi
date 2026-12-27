@@ -1540,6 +1540,18 @@ export function placeRenderedComments(blocks, comments) {
 }
 
 /**
+ * ファイルヘッダの下に同じ札で出すコメント。ソース表示では、ファイル全体のコメントと表示行に
+ * 見つからない（折りたたみの中の）コメント。描画表示では行のコメントはどれもブロックの直下か
+ * 文書の先頭に出る（placeRenderedComments）ので、ファイル全体のコメントだけ。
+ * @param {any[]} floating ソース表示の置き場（placeThreads）の floating
+ * @param {boolean} rendered 描画表示で見ているか
+ * @returns {any[]}
+ */
+export function headerComments(floating, rendered) {
+  return rendered ? floating.filter((comment) => !hasLines(comment)) : floating;
+}
+
+/**
  * 描画表示で止まる場所（R-NAV）。変更の印の付いたブロックと、コメントの札の位置。
  * 文書の先頭の札は -1。昇順。
  * @param {RenderedBlock[]} blocks

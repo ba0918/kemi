@@ -15,7 +15,7 @@ import {
 } from "../state.js";
 import { loadDraft } from "../storage.js";
 import { collapseDefault, draftKey, placeRenderedComments, renderedStops } from "../model.js";
-import { renderDiff } from "./display.js";
+import { renderDiff, renderFloating } from "./display.js";
 import { renderFileHeader, renderNotice } from "../views/file-header.js";
 import { renderRendered } from "../views/rendered.js";
 
@@ -77,6 +77,8 @@ export async function applyRenderedView(entry) {
   renderNotice();
   renderRendered();
   renderDiff();
+  // ヘッダの下に出すコメントは見方で変わる（headerComments）。
+  renderFloating();
 }
 
 function showSource() {
@@ -86,6 +88,7 @@ function showSource() {
   renderNotice();
   renderRendered();
   renderDiff();
+  renderFloating();
 }
 
 /** ブロックの列とコメントから、札の置き場と止まる場所を決め直す。 */
