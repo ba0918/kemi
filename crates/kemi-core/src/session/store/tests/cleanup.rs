@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime};
 use super::super::*;
 use super::fixtures::*;
 use crate::session::cleanup::{
-    ORPHAN_LOCK_MIN_AGE, cleanup_at, for_each_stopped_review, remove_sessions,
+    ORPHAN_LOCK_MIN_AGE, classify, cleanup_at, for_each_stopped_review, remove_orphans,
+    remove_sessions,
 };
 use crate::session::files::SnapshotKind;
 
@@ -588,6 +589,30 @@ fn a_session_whose_lock_was_taken_after_it_was_chosen_for_removal_is_kept() {
     assert!(payload_path(&scratch.dir(), id).exists());
     assert!(files_dir(&scratch, id).exists());
     drop(resumed);
+}
+
+#[test]
+fn a_copy_whose_session_was_written_after_the_listing_is_kept() {
+    // 掃除が一覧を読んだ後、消すまでの間に別のプロセスが `<id>.session` を書いて保留した。
+    // ロックは外れているが、写しと `<id>.files/` はそのセッションのものなので消さない（R-SESSION）。
+    let scratch = Scratch::new("session");
+    let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let mut open = SessionStore::new(scratch.dir())
+        .create(live_info(id, 100))
+        .unwrap();
+    open.save_frozen_copy(prepared(copy()), state_with_comment())
+        .unwrap();
+    saved_path(&open.save_image("c1", b"png", &no_comments()));
+    let session = std::fs::read(session_path(&scratch.dir(), id)).unwrap();
+    std::fs::remove_file(session_path(&scratch.dir(), id)).unwrap();
+    drop(open);
+    let listed = classify(std::fs::read_dir(scratch.dir()).unwrap().flatten());
+    std::fs::write(session_path(&scratch.dir(), id), session).unwrap();
+
+    remove_orphans(&scratch.dir(), &listed, SystemTime::now());
+
+    assert!(payload_path(&scratch.dir(), id).exists());
+    assert!(files_dir(&scratch, id).exists());
 }
 
 /// 読めない版の `<id>.session` を置き、更新時刻を `modified` にする。

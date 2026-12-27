@@ -56,7 +56,7 @@ pub(crate) fn cleanup_at(
 
 /// セッションの置き場所のファイルを、id ごとに種類で振り分けたもの。
 #[derive(Default)]
-struct DirContents {
+pub(super) struct DirContents {
     /// id と `<id>.session` の大きさ。
     sessions: BTreeMap<String, u64>,
     /// id と `<id>.payload` の大きさ。
@@ -87,7 +87,7 @@ impl DirContents {
 
 /// 振り分けは名前の接尾辞だけで行う。どのファイルが孤児かを決めるのに `<id>.session` の
 /// 中身は読まない（R-SESSION）。
-fn classify(entries: impl IntoIterator<Item = std::fs::DirEntry>) -> DirContents {
+pub(super) fn classify(entries: impl IntoIterator<Item = std::fs::DirEntry>) -> DirContents {
     let mut contents = DirContents::default();
     for entry in entries {
         let name = entry.file_name();
@@ -153,7 +153,7 @@ pub(super) fn for_each_stopped_review(
 }
 
 /// 孤児のロックと写しと `<id>.files/` は、セッションを消すかどうかと関係なく毎回片付ける。
-fn remove_orphans(dir: &Path, contents: &DirContents, now: SystemTime) {
+pub(super) fn remove_orphans(dir: &Path, contents: &DirContents, now: SystemTime) {
     let without_session = |id: &&String| !contents.sessions.contains_key(*id);
     let orphan_locks = contents
         .locks
@@ -161,22 +161,39 @@ fn remove_orphans(dir: &Path, contents: &DirContents, now: SystemTime) {
         .filter(|(id, _)| without_session(&id))
         .map(|(id, modified)| (id.as_str(), *modified));
     prune_orphan_locks(dir, orphan_locks, now, ORPHAN_LOCK_MIN_AGE);
-    for id in contents.payloads.keys().filter(without_session) {
-        // 起動中のレビューは `<id>.payload` を書いてから `<id>.session` を書くので、
-        // その間だけこの形になる。ロックを持っているものは消さない（R-SESSION）。
-        if is_locked(dir, id) {
-            continue;
-        }
-        let _ = std::fs::remove_file(payload_path(dir, id));
+    // 起動中のレビューは `<id>.payload` を書いてから `<id>.session` を書くので、その間だけ
+    // この形になる。ロックを持っているものは消さない（R-SESSION）。強制終了で残った
+    // `<id>.files/` も同じ形で回収する。起動中の `--live` のレビューは会話が無い間も書くが、
+    // ロックを持っているので消さない（R-PAGE-SESSION）。
+    let ids: BTreeSet<&String> = contents
+        .payloads
+        .keys()
+        .chain(contents.files.keys())
+        .filter(without_session)
+        .collect();
+    for id in ids {
+        with_free_lock(dir, id, || {
+            // 一覧を読んだ後に別のプロセスが `<id>.session` を書いて手放していれば、写しは
+            // そのセッションのもの。無いと分かったときだけ消す。
+            if !session_is_absent(dir, id) {
+                return;
+            }
+            if contents.payloads.contains_key(id) {
+                let _ = std::fs::remove_file(payload_path(dir, id));
+            }
+            if contents.files.contains_key(id) {
+                let _ = std::fs::remove_dir_all(files_path(dir, id));
+            }
+        });
     }
-    // 強制終了で残った `<id>.files/` も同じ形で回収する。起動中の `--live` のレビューは
-    // 会話が無い間も書くが、ロックを持っているので消さない（R-PAGE-SESSION）。
-    for id in contents.files.keys().filter(without_session) {
-        if is_locked(dir, id) {
-            continue;
-        }
-        let _ = std::fs::remove_dir_all(files_path(dir, id));
-    }
+}
+
+/// `<id>.session` が無いと分かったか。読めないなど、有無が分からないときは無いと見なさない。
+fn session_is_absent(dir: &Path, id: &str) -> bool {
+    matches!(
+        std::fs::symlink_metadata(session_path(dir, id)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
 }
 
 /// 上限を超えた分のセッションを消す。
