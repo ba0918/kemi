@@ -1544,9 +1544,10 @@ export function placeRenderedComments(blocks, comments) {
  * 文書の先頭の札は -1。昇順。
  * @param {RenderedBlock[]} blocks
  * @param {any[]} comments
+ * @param {ReturnType<typeof placeRenderedComments>} [placement]
  * @returns {number[]}
  */
-export function renderedStops(blocks, comments) {
+export function renderedStops(blocks, comments, placement) {
   /** @type {Set<number>} */
   const stops = new Set();
   blocks.forEach((block, index) => {
@@ -1554,7 +1555,7 @@ export function renderedStops(blocks, comments) {
       stops.add(index);
     }
   });
-  const placed = placeRenderedComments(blocks, comments);
+  const placed = placement ?? placeRenderedComments(blocks, comments);
   for (const index of placed.byBlock.keys()) {
     stops.add(index);
   }

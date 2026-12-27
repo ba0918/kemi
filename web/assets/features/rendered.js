@@ -93,7 +93,7 @@ function recomputeRenderedThreads() {
   const blocks = state.rendered ? state.rendered.blocks : [];
   const comments = currentComments();
   state.renderedThreads = placeRenderedComments(blocks, comments);
-  state.renderedStops = renderedStops(blocks, comments);
+  state.renderedStops = renderedStops(blocks, comments, state.renderedThreads);
   state.rulerDirty = true;
 }
 
