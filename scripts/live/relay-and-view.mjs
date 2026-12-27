@@ -109,6 +109,17 @@ export async function waitsForTheDevServer(repository) {
   }
 }
 
+/** ページとコードの監視はどちらを作れなくても同じ警告が出るので、待っている更新が届かなかったときだけ添える。 */
+async function waitForFileChange(kemi, condition) {
+  try {
+    await waitFor(condition);
+  } catch (error) {
+    const warning = kemi.stderr().match(/^kemi: cannot watch for changes.*$/m);
+    if (!warning) throw error;
+    throw new Error(`${warning[0]}\n${error.message}`, { cause: error });
+  }
+}
+
 /** 手元の HTML ファイル（R-PAGE-MODE、R-LIVE）: 参照する CSS を保存し直すと読み込み直される。 */
 export async function fileReloadsWhenItsCssIsSaved(repository) {
   await mkdir(join(repository, 'site'), { recursive: true });
@@ -122,7 +133,7 @@ export async function fileReloadsWhenItsCssIsSaved(repository) {
     await waitFor(`${color} === 'rgb(255, 0, 0)'`);
     await evaluate(`window.__kemiBeforeReload = true; true`);
     await writeFile(join(repository, 'site', 'style.css'), '.box { color: rgb(0, 128, 0); }\n');
-    await waitFor(`${color} === 'rgb(0, 128, 0)' && window.__kemiBeforeReload === undefined`);
+    await waitForFileChange(kemi, `${color} === 'rgb(0, 128, 0)' && window.__kemiBeforeReload === undefined`);
     console.log('PASS 手元の HTML ファイルが参照する CSS を保存し直すと、ページが読み込み直される');
   });
 }
@@ -220,7 +231,7 @@ export async function modeTabsSwitchTheTopbar(repository) {
     console.log('PASS ページへのコメントを保存した後も、ページの見方では見たの進捗が見えない');
 
     await writeFile(join(repository, 'a.txt'), 'one\nTWO\nthree from the agent\n');
-    await waitFor(visible('#update-badge'));
+    await waitForFileChange(kemi, visible('#update-badge'));
     await click('#update-badge');
     await waitFor(`document.body.dataset.liveView === 'code' && Array.from(document.querySelectorAll('[data-kemi-row]')).some((row) => row.textContent.includes('three from the agent'))`);
     console.log('PASS ページの見方の間に作業ツリーを変えると更新バッジが出て、押すとコードの見方に切り替わり差分が新しくなる');
