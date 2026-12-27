@@ -336,7 +336,6 @@ async function commentOnExplanation(block, body, revision, selection = null) {
       state.explanation.drafts.delete(draftKey);
     }
     updateComments((comments) => [...comments, comment]);
-    renderExplanationComments();
     return true;
   } catch (error) {
     showOverlay("could not add the comment", String(error));
