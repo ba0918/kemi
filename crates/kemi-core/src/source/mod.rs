@@ -231,11 +231,18 @@ impl ReviewSource for SourceSlot {
     }
 }
 
+struct TextStats {
+    binary: bool,
+    add: u32,
+    del: u32,
+    old_size: u64,
+    new_size: u64,
+    old_lines: Option<u32>,
+    new_lines: Option<u32>,
+}
+
 /// 左右の生バイトからバイナリ判定と増減数を求める（manifest の整列統計）。
-pub(crate) fn text_stats(
-    old: &Option<Vec<u8>>,
-    new: &Option<Vec<u8>>,
-) -> (bool, u32, u32, u64, u64) {
+fn text_stats(old: &Option<Vec<u8>>, new: &Option<Vec<u8>>) -> TextStats {
     let old_size = old.as_ref().map_or(0, |bytes| bytes.len() as u64);
     let new_size = new.as_ref().map_or(0, |bytes| bytes.len() as u64);
     let binary = old
@@ -245,7 +252,15 @@ pub(crate) fn text_stats(
             .as_deref()
             .is_some_and(crate::domain::content::is_binary);
     if binary {
-        return (true, 0, 0, old_size, new_size);
+        return TextStats {
+            binary,
+            add: 0,
+            del: 0,
+            old_size,
+            new_size,
+            old_lines: None,
+            new_lines: None,
+        };
     }
 
     let old_lines =
@@ -253,5 +268,17 @@ pub(crate) fn text_stats(
     let new_lines =
         crate::domain::content::lines(&String::from_utf8_lossy(new.as_deref().unwrap_or_default()));
     let (add, del) = crate::domain::diff::line_stats(&old_lines, &new_lines);
-    (false, add, del, old_size, new_size)
+    TextStats {
+        binary,
+        add,
+        del,
+        old_size,
+        new_size,
+        old_lines: old
+            .as_ref()
+            .and_then(|_| u32::try_from(old_lines.len()).ok()),
+        new_lines: new
+            .as_ref()
+            .and_then(|_| u32::try_from(new_lines.len()).ok()),
+    }
 }

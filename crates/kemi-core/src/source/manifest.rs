@@ -155,11 +155,11 @@ fn build_diff(
     )?;
     let old_bytes = read_side(&old_ref)?;
     let new_bytes = read_side(&new_ref)?;
-    let (binary, add, del, old_size, new_size) = text_stats(&old_bytes, &new_bytes);
+    let stats = text_stats(&old_bytes, &new_bytes);
     let noise = classify(&NoiseInput {
         path: &diff.path,
         linguist_generated: generated.matches(&diff.path),
-        binary,
+        binary: stats.binary,
     })
     .is_some();
 
@@ -169,27 +169,19 @@ fn build_diff(
         path: diff.path.clone(),
         old_path: diff.renamed_from.clone(),
         status,
-        add,
-        del,
-        binary,
-        old_size,
-        new_size,
+        add: stats.add,
+        del: stats.del,
+        binary: stats.binary,
+        old_size: stats.old_size,
+        new_size: stats.new_size,
         focus: diff.focus,
         note: diff.note.clone(),
         noise,
         content_skipped: false,
     };
     let planned = PlannedFile {
-        old_lines: if binary {
-            None
-        } else {
-            super::known_lines(old_bytes.as_deref())
-        },
-        new_lines: if binary {
-            None
-        } else {
-            super::known_lines(new_bytes.as_deref())
-        },
+        old_lines: stats.old_lines,
+        new_lines: stats.new_lines,
         id: file_id.to_string(),
         old: old_ref,
         new: new_ref,
