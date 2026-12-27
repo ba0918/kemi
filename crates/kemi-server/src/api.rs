@@ -49,7 +49,6 @@ use self::review_json::{current_explanation_json, review_json};
 use self::snapshot::{SNAPSHOT_BODY_LIMIT, get_snapshot, list_snapshots, take_snapshot};
 use self::submit::submit_api;
 use crate::secret::same_secret;
-use crate::session::persist;
 use crate::units::{self, Unavailable};
 use crate::{AppState, Event, Notice, ServerError, stop_with_error};
 
@@ -648,34 +647,43 @@ async fn state_api(
     Path(_token): Path<String>,
     Json(request): Json<StateRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    find_file(&state, &request.file_id)?;
-    let value = {
-        let mut session = state.session.lock().expect("session poisoned");
-        if let Some(seen) = request.seen {
-            if seen {
-                session.state.seen.insert(request.file_id.clone());
-            } else {
-                session.state.seen.remove(&request.file_id);
-            }
+    // セッションのロックは説明の更新が保存の間ずっと持つので、引くところから保存までを
+    // ワーカーの外で続けて行う。
+    crate::session::blocking(move || {
+        let value = mark_file(&state, &request)?;
+        crate::session::persist_now(&state);
+        Ok(Json(value))
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+/// ファイルの見た・折りたたみを書き換え、書き換えた後の状態を返す。保存はしない。
+fn mark_file(state: &AppState, request: &StateRequest) -> Result<Value, ApiError> {
+    find_file(state, &request.file_id)?;
+    let mut session = state.session.lock().expect("session poisoned");
+    if let Some(seen) = request.seen {
+        if seen {
+            session.state.seen.insert(request.file_id.clone());
+        } else {
+            session.state.seen.remove(&request.file_id);
         }
-        if let Some(collapsed) = request.collapsed {
-            session
-                .state
-                .collapsed
-                .insert(request.file_id.clone(), collapsed);
-        }
-        json!({
-            "id": request.file_id,
-            "seen": session.state.seen.contains(&request.file_id),
-            "collapsed": session.state
-                .collapsed
-                .get(&request.file_id)
-                .copied()
-                .unwrap_or(false),
-        })
-    };
-    persist(&state).await;
-    Ok(Json(value))
+    }
+    if let Some(collapsed) = request.collapsed {
+        session
+            .state
+            .collapsed
+            .insert(request.file_id.clone(), collapsed);
+    }
+    Ok(json!({
+        "id": request.file_id,
+        "seen": session.state.seen.contains(&request.file_id),
+        "collapsed": session.state
+            .collapsed
+            .get(&request.file_id)
+            .copied()
+            .unwrap_or(false),
+    }))
 }
 
 #[derive(Deserialize)]

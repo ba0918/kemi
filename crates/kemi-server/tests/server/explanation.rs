@@ -2186,3 +2186,22 @@ async fn the_page_answers_while_an_explanation_update_waits_for_another_save() {
     assert_eq!(response.status(), 409);
     server.page.task.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_page_answers_while_a_file_state_change_waits_for_an_explanation_save() {
+    let server = server_without_freezing().await;
+    let (url, origin) = (server.page.url.clone(), server.page.origin.clone());
+    let response = page_answers_while_an_explanation_save_is_held(&server, async move {
+        post_json(
+            &url,
+            &origin,
+            "api/state",
+            json!({"file_id": "f1", "seen": true}),
+        )
+        .await
+    })
+    .await;
+    assert_eq!(response.status(), 200);
+    assert!(server.sink.last_state().seen.contains("f1"));
+    server.page.task.abort();
+}

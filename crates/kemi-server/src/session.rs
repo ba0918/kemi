@@ -44,7 +44,8 @@ pub(crate) async fn persist(state: &Arc<AppState>) {
 }
 
 /// [`persist`] の本体。門とスナップショットはここで取るので、門を待った順にあとの状態を書く。
-fn persist_now(state: &AppState) {
+/// 門を待つので、blocking pool の上の処理から呼ぶ。呼ぶ側はセッションのロックを離してから来る。
+pub(crate) fn persist_now(state: &AppState) {
     let Some(sink) = &state.session_sink else {
         return;
     };
