@@ -247,8 +247,9 @@ struct CleanupEntry {
     locked: bool,
 }
 
-/// 上限を超えて消すセッションの id。最終更新の新しい順（同時刻は id の大きい順）に、件数と
-/// バイト数の上限まで残す。ロック中のセッションは消さず、件数とバイト数にも数えない。
+/// 上限を超えて消すセッションの id を、消す順（古い順）に返す。最終更新の新しい順（同時刻は
+/// id の大きい順）に、件数とバイト数の上限まで残す。ロック中のセッションは消さず、件数と
+/// バイト数にも数えない。
 /// `updated_of` は最終更新を読む（`<id>.session` の中身を読む）。並べ替えにしか使わないので、
 /// ロック中を除いて上限に収まるときは読まない（R-SESSION）。
 fn sessions_to_remove(
@@ -267,18 +268,22 @@ fn sessions_to_remove(
         .map(|entry| (updated_of(&entry.id), entry))
         .collect();
     sorted.sort_by(|left, right| (right.0, &right.1.id).cmp(&(left.0, &left.1.id)));
-    let mut kept = 0usize;
+    // 新しい方から収まるだけ残し、最初に収まらなかったものから後ろを、古い順に消す。
     let mut bytes = 0u64;
-    let mut removed = Vec::new();
-    for (_, entry) in sorted {
-        if kept < keep_count && bytes + entry.size <= keep_bytes {
-            kept += 1;
-            bytes += entry.size;
-        } else {
-            removed.push(entry.id);
-        }
-    }
-    removed
+    let kept = sorted
+        .iter()
+        .take(keep_count)
+        .take_while(|(_, entry)| {
+            bytes = bytes.saturating_add(entry.size);
+            bytes <= keep_bytes
+        })
+        .count();
+    sorted
+        .into_iter()
+        .skip(kept)
+        .rev()
+        .map(|(_, entry)| entry.id)
+        .collect()
 }
 
 /// セッションのファイルが無いまま残ったロックファイル（id と更新時刻）を片付ける。始まった
@@ -346,5 +351,26 @@ mod tests {
         });
 
         assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn cleanup_removes_every_session_older_than_the_first_that_does_not_fit() {
+        // 新しい順に 6、5、4 で上限 10。5 が収まらないので、5 と 4 を古い順に消す。4 だけなら
+        // 収まるが、新しい方からの並びの途中を抜くと「古い順に消す」にならない（R-SESSION）。
+        let entries = [("newest", 6), ("middle", 5), ("oldest", 4)]
+            .map(|(id, size)| CleanupEntry {
+                id: id.to_string(),
+                size,
+                locked: false,
+            })
+            .into();
+
+        let removed = sessions_to_remove(entries, 3, 10, |id| match id {
+            "newest" => 300,
+            "middle" => 200,
+            _ => 100,
+        });
+
+        assert_eq!(removed, ["oldest", "middle"]);
     }
 }
