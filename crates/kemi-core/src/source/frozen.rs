@@ -110,7 +110,10 @@ impl ReviewSource for FrozenSource {
     ) -> Result<Option<Vec<u8>>, SourceError> {
         self.contents
             .get(file_id)
-            .map(|content| content.clone().into_side(side))
+            .map(|content| match side {
+                crate::domain::review::Side::Old => content.old.clone(),
+                crate::domain::review::Side::New => content.new.clone(),
+            })
             .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))
     }
 

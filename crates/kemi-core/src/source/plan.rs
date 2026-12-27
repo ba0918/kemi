@@ -153,12 +153,7 @@ impl PlanStore {
 
     pub fn content(&self, file_id: &str) -> Result<FileContent, SourceError> {
         let file = self
-            .state
-            .lock()
-            .expect("plan store poisoned")
-            .values()
-            .find_map(|plan| plan.planned(file_id))
-            .cloned()
+            .planned(file_id)
             .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))?;
         Ok(FileContent {
             old: read_owned_side(file.old)?,
@@ -172,13 +167,17 @@ impl PlanStore {
         file_id: &str,
         side: crate::domain::review::Side,
     ) -> Result<Option<Vec<u8>>, SourceError> {
-        let file = self
-            .planned(file_id)
-            .ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))?;
-        read_owned_side(match side {
-            crate::domain::review::Side::Old => file.old,
-            crate::domain::review::Side::New => file.new,
-        })
+        let reference = self
+            .state
+            .lock()
+            .expect("plan store poisoned")
+            .values()
+            .find_map(|plan| plan.planned(file_id))
+            .map(|file| match side {
+                crate::domain::review::Side::Old => file.old.clone(),
+                crate::domain::review::Side::New => file.new.clone(),
+            });
+        read_owned_side(reference.ok_or_else(|| SourceError::UnknownFileId(file_id.to_string()))?)
     }
 
     /// ファイル id の内容参照の計画。
