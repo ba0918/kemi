@@ -9,6 +9,7 @@ import {
   currentEntry,
   fileCacheKey,
   reachableStops,
+  renderToggleEnabled,
   state,
 } from "../state.js";
 import {
@@ -18,6 +19,7 @@ import {
   navNextTarget,
   navPrevTarget,
   nextFileIndex,
+  renderedLineJump,
 } from "../model.js";
 import { acceptFileData, fetchFileData, rowOffsets, scheduleRender } from "./display.js";
 import { navView, stopTops } from "../views/nav.js";
@@ -171,25 +173,33 @@ export function applyPendingJump() {
   if (!jump) {
     return;
   }
-  const offsets = rowOffsets();
   if (state.renderedActive) {
-    const tops = stopTops(offsets);
+    const tops = stopTops(rowOffsets());
     if (jump === "first" || jump === "last") {
       if (tops.length > 0) {
         scrollToTop(jump === "first" ? tops[0] : tops[tops.length - 1]);
       }
       return;
     }
-    const blocks = state.rendered ? state.rendered.blocks : [];
-    const index = blocks.findIndex(
-      (block) => block.side === jump.side && block.start <= jump.line && jump.line <= block.end,
-    );
-    const element = index >= 0 ? blockElements()[index] : undefined;
-    if (element) {
-      scrollToTop(blockTop(element));
+    const target = renderedLineJump(state.rendered ? state.rendered.blocks : [], jump);
+    if (target.view === "rendered") {
+      const element = target.block >= 0 ? blockElements()[target.block] : undefined;
+      if (element) {
+        scrollToTop(blockTop(element));
+      }
+      return;
     }
-    return;
+    // ソース表示へ切り替えてから、その行へ移る。ソース表示を選ぶのは同じ処理のうちに終わる。
+    const entry = currentEntry();
+    if (!entry || !renderToggleEnabled()) {
+      return;
+    }
+    actions.setRendered(entry, false);
+    if (state.renderedActive) {
+      return;
+    }
   }
+  const offsets = rowOffsets();
   const stops = reachableStops();
   if (jump === "first" || jump === "last") {
     if (stops.length > 0) {

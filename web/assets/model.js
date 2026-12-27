@@ -1652,6 +1652,24 @@ export function renderedStops(blocks, comments, placement) {
 }
 
 /**
+ * 描画表示で見ているファイルの、行を指定した移動の行き先（R-RENDER）。その行を含むブロックへ移る。
+ * 含むブロックが無ければ block は -1（移らない）。ブロックを持たない描画（画像）には行の行き先が
+ * 無いので、ソース表示で移る。
+ * @param {RenderedBlock[]} blocks
+ * @param {{ side: string, line: number }} jump
+ * @returns {{ view: "rendered", block: number } | { view: "source" }}
+ */
+export function renderedLineJump(blocks, jump) {
+  if (blocks.length === 0) {
+    return { view: "source" };
+  }
+  const block = blocks.findIndex(
+    (candidate) => candidate.side === jump.side && candidate.start <= jump.line && jump.line <= candidate.end,
+  );
+  return { view: "rendered", block };
+}
+
+/**
  * レビュー全体の件数と増減を集計する。
  * @param {any} review
  * @returns {{ files: number, groups: number, add: number, del: number }}

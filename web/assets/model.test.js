@@ -67,6 +67,7 @@ import {
   commentableBlock,
   sentEditor,
   closesAfterSave,
+  renderedLineJump,
   renderedStops,
   tapSelection,
   shownLineNumbers,
@@ -1570,6 +1571,20 @@ test("保存中に別の入力欄へ替わっていたら、送った入力欄�
   assert.equal(closesAfterSave(sentEditor(editor), { ...editor }), false);
   assert.equal(closesAfterSave(sentEditor(editor), null), false);
   assert.equal(closesAfterSave(sentEditor(null), editor), false);
+});
+
+test("描画表示で行を指定して移ると、その行を含むブロックへ移る", () => {
+  const blocks = [block("new", 1, 2, "unchanged"), block("new", 4, 6, "added")];
+  assert.deepEqual(renderedLineJump(blocks, { side: "new", line: 5 }), { view: "rendered", block: 1 });
+});
+
+test("ブロックを持たない描画表示（画像）で行を指定して移ると、ソース表示で移る", () => {
+  assert.deepEqual(renderedLineJump([], { side: "new", line: 3 }), { view: "source" });
+});
+
+test("ブロックのある描画表示で、どのブロックにも含まれない行へは描画表示のまま移らない", () => {
+  const blocks = [block("new", 1, 2, "unchanged"), block("new", 4, 6, "added")];
+  assert.deepEqual(renderedLineJump(blocks, { side: "new", line: 3 }), { view: "rendered", block: -1 });
 });
 
 test("r は描画表示とソース表示の切り替え", () => {
