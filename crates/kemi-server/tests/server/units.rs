@@ -856,3 +856,124 @@ async fn a_slow_general_save_cannot_overwrite_a_later_published_display_generati
     );
     server.task.abort();
 }
+
+/// 一覧の中の、id で指したファイル。
+fn listed_file<'a>(review: &'a Value, id: &str) -> &'a Value {
+    review["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["files"].as_array().unwrap())
+        .find(|file| file["id"] == id)
+        .unwrap_or_else(|| panic!("{id} is not listed"))
+}
+
+/// 取り直しを始め、その保存に入ったところで止める。
+async fn refresh_held_in_its_save(
+    server: &TestServer,
+    sink: &RecordingSink,
+) -> (JoinHandle<reqwest::Response>, std::sync::mpsc::Sender<()>) {
+    let (gate, release) = sink.hold_next_issued_save();
+    let refresh_url = format!("{}api/review?refresh=1", server.url);
+    let mut refreshed = tokio::spawn(async move { http().get(refresh_url).send().await.unwrap() });
+    until_reached(
+        "the refresh entering its save",
+        gate.entered.notified(),
+        &mut refreshed,
+    )
+    .await;
+    (refreshed, release)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_and_the_review_list_answer_while_a_refresh_is_saving() {
+    let sink = Arc::new(RecordingSink::default());
+    sink.copy_already_saved.store(true, Ordering::SeqCst);
+    let server = TestServer::start_with_session(Arc::new(FakeSource::new()), sink.clone()).await;
+    let initial = server.get_json("api/review").await;
+    let (refreshed, release) = refresh_held_in_its_save(&server, &sink).await;
+
+    let (status, _) = raw_get_json(server.port, "api/file/f1")
+        .await
+        .expect("api/file waited for the refresh save");
+    assert_eq!(status, 200);
+    let (status, during) = raw_get_json(server.port, "api/review")
+        .await
+        .expect("api/review waited for the refresh save");
+    assert_eq!(status, 200);
+    assert_eq!(
+        during["diff_display_version"],
+        initial["diff_display_version"]
+    );
+
+    release.send(()).unwrap();
+    assert_eq!(refreshed.await.unwrap().status(), 200);
+    let after = server.get_json("api/review").await;
+    assert_ne!(
+        after["diff_display_version"],
+        initial["diff_display_version"]
+    );
+    server.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_state_change_made_while_a_refresh_is_saving_survives_the_refresh() {
+    let sink = Arc::new(RecordingSink::default());
+    sink.copy_already_saved.store(true, Ordering::SeqCst);
+    let server = TestServer::start_with_session(Arc::new(FakeSource::new()), sink.clone()).await;
+    let initial = server.get_json("api/review").await;
+    assert_eq!(listed_file(&initial, "f1")["seen"], false);
+    let (refreshed, release) = refresh_held_in_its_save(&server, &sink).await;
+
+    // 状態の変更はメモリへ先に入り、その保存は取り直しが持つ門を待つ。保存の応答は待たない。
+    let (url, origin) = (server.url.clone(), server.origin.clone());
+    let marked = tokio::spawn(async move {
+        post_json(
+            &url,
+            &origin,
+            "api/state",
+            json!({"file_id": "f1", "seen": true, "collapsed": true}),
+        )
+        .await
+    });
+    let deadline = Instant::now() + WAIT_LIMIT;
+    loop {
+        let (status, during) = raw_get_json(server.port, "api/review")
+            .await
+            .expect("api/review waited for the refresh save");
+        assert_eq!(status, 200);
+        assert_eq!(
+            during["diff_display_version"],
+            initial["diff_display_version"]
+        );
+        if listed_file(&during, "f1")["seen"] == true {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the change did not reach the review list within {WAIT_LIMIT:?}"
+        );
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
+            .await
+            .unwrap();
+    }
+
+    release.send(()).unwrap();
+    assert_eq!(refreshed.await.unwrap().status(), 200);
+    assert_eq!(marked.await.unwrap().status(), 200);
+    let after = server.get_json("api/review").await;
+    assert_ne!(
+        after["diff_display_version"],
+        initial["diff_display_version"]
+    );
+    assert_eq!(listed_file(&after, "f1")["seen"], true);
+    assert_eq!(listed_file(&after, "f1")["collapsed"], true);
+    let saved = sink.last_state();
+    assert!(saved.seen.contains("f1"));
+    assert_eq!(saved.collapsed.get("f1"), Some(&true));
+    assert_eq!(
+        saved.display.as_ref().unwrap().current,
+        after["diff_display_version"].as_str().unwrap()
+    );
+    server.stop();
+}

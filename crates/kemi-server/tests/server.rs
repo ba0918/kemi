@@ -490,6 +490,52 @@ fn raw_post_with_host(
         .expect("status line")
 }
 
+/// テスト中のサーバへ、ランタイムを通さずに GET を送り、状態コードと本文を返す。
+/// ワーカーが同期のロックでふさがるとランタイムのタイマーと I/O が進まないことがあり、
+/// その退行で止まり続けず、`WAIT_LIMIT` で読み取りの失敗として返す。
+fn raw_get(port: u16, path: &str) -> std::io::Result<(u16, String)> {
+    use std::io::{Read, Write};
+
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(WAIT_LIMIT))?;
+    stream.set_write_timeout(Some(WAIT_LIMIT))?;
+    let request = format!(
+        "GET /s/test-token/{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes())?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    let (head, body) = response
+        .split_once("\r\n\r\n")
+        .expect("response has a header");
+    assert!(
+        !head
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked"),
+        "raw_get reads only responses with a length: {head}"
+    );
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .expect("status line");
+    Ok((status, body.to_string()))
+}
+
+/// [`raw_get`] を blocking pool で走らせ、本文を JSON として読む。
+async fn raw_get_json(port: u16, path: &'static str) -> std::io::Result<(u16, Value)> {
+    tokio::task::spawn_blocking(move || {
+        raw_get(port, path).map(|(status, body)| {
+            (
+                status,
+                serde_json::from_str(&body).unwrap_or(Value::String(body)),
+            )
+        })
+    })
+    .await
+    .unwrap()
+}
+
 async fn post_json(url: &str, origin: &str, path: &str, body: Value) -> reqwest::Response {
     http()
         .post(format!("{url}{path}"))
@@ -804,6 +850,8 @@ impl TestServer {
 #[derive(Default)]
 struct RecordingSink {
     explanation_gate: Mutex<Option<Arc<GenerationGate>>>,
+    /// 次の表示の版の保存（取り直しの保存）を、合図があるまで 1 回だけ止める。
+    issued_gate: Mutex<Option<Arc<GenerationGate>>>,
     accepted: Mutex<Vec<SessionState>>,
     title: Mutex<String>,
     total_files: Mutex<usize>,
@@ -818,6 +866,17 @@ struct RecordingSink {
 }
 
 impl RecordingSink {
+    /// 次の表示の版の保存を止める。返した送り手で合図するか、送り手を捨てると進む。
+    fn hold_next_issued_save(&self) -> (Arc<GenerationGate>, std::sync::mpsc::Sender<()>) {
+        let (release, wait) = std::sync::mpsc::channel();
+        let gate = Arc::new(GenerationGate {
+            entered: tokio::sync::Notify::new(),
+            release: Mutex::new(wait),
+        });
+        *self.issued_gate.lock().unwrap() = Some(gate.clone());
+        (gate, release)
+    }
+
     fn last_state(&self) -> SessionState {
         self.states
             .lock()
@@ -844,6 +903,10 @@ impl SessionSink for RecordingSink {
         self.save_state(state)
     }
     fn save_issued_state(&self, state: SessionState) -> Result<(), SessionError> {
+        if let Some(gate) = self.issued_gate.lock().unwrap().take() {
+            gate.entered.notify_one();
+            let _ = gate.release.lock().unwrap().recv();
+        }
         self.save_state(state)
     }
     fn is_resumed(&self) -> bool {

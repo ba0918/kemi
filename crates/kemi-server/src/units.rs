@@ -246,9 +246,9 @@ pub(crate) async fn refresh(state: &Arc<AppState>) -> Result<(), crate::ServerEr
     } else {
         None
     };
-    // 版の保存と、公開・単位の状態の書き換えは門とロックを持ったまま続けて行う。保存は書き込みを
-    // 含むので、ロックごと blocking pool で走らせる。もう片方の単位の作り直しと知らせも同じ処理の
-    // 中で行い、要求が途中で切られても、状態を変えたのに作り直しが始まらないことが無いようにする。
+    // 版の保存と、公開・単位の状態の書き換えは門を持ったまま続けて行う。保存は書き込みを含むので、
+    // 門ごと blocking pool で走らせる。もう片方の単位の作り直しと知らせも同じ処理の中で行い、
+    // 要求が途中で切られても、状態を変えたのに作り直しが始まらないことが無いようにする。
     let state = state.clone();
     crate::session::blocking(move || {
         let start_build = {
@@ -256,22 +256,30 @@ pub(crate) async fn refresh(state: &Arc<AppState>) -> Result<(), crate::ServerEr
             if state.stopping.is_closing() {
                 return Err(crate::ServerError::Stopped("the review is stopping".into()));
             }
-            let mut review = state.review.write().expect("review lock poisoned");
-            let mut session = state.session.lock().expect("session poisoned");
-            let display = session
-                .state
-                .display
-                .as_ref()
-                .expect("initial display assigned")
-                .next(&state.display_id)
-                .map_err(|e| crate::ServerError::Stopped(e.to_string()))?;
+            // 保存の間は一覧とセッションのロックを持たず、ファイルや一覧の要求は前の世代で答える。
+            // 表示の版を書き換えるのは門を持つ処理だけなので、門を持つ間は次の版が古くならない。
+            let (display, snapshot) = {
+                let session = state.session.lock().expect("session poisoned");
+                let display = session
+                    .state
+                    .display
+                    .as_ref()
+                    .expect("initial display assigned")
+                    .next(&state.display_id)
+                    .map_err(|e| crate::ServerError::Stopped(e.to_string()))?;
+                let mut snapshot = session.snapshot();
+                snapshot.display = Some(display.clone());
+                (display, snapshot)
+            };
             let generation = display.issued;
-            let mut snapshot = session.snapshot();
-            snapshot.display = Some(display.clone());
             if let Some(sink) = &state.session_sink {
                 sink.save_issued_state(snapshot)
                     .map_err(crate::ServerError::Session)?;
             }
+            // 保存の間に門を通らずに入った変更（見た・折りたたみ）はセッションに残し、表示の版
+            // だけを差し替える。その変更は自分の保存で門を待ち、この後に書く。
+            let mut review = state.review.write().expect("review lock poisoned");
+            let mut session = state.session.lock().expect("session poisoned");
             state.sources.publish(source.clone());
             review.startup = Arc::new(startup);
             review.code_error = None;
