@@ -205,10 +205,81 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
     );
 }
 
-/// 上限を超えて消すと決めたセッション 1 つと、並べるのに使った最終更新。
+/// 上限を超えて消すと決めたセッション 1 つと、並べるのに使った最終更新と、選んだときの
+/// `<id>.files/` の中身の印。
 pub(super) struct Chosen {
     pub(super) id: String,
     pub(super) updated: u128,
+    pub(super) files: FilesSignature,
+}
+
+/// `<id>.files/` の中身が変わったかを見分けるための印。ファイルの名前と大きさと更新時刻
+/// （unix ではファイルの番号も）の一覧で、ファイルを足す、差し替える、消すと変わる。中身は
+/// 読まない（1 セッション 20 MB まであるので）。スナップショットと画像の保存は最終更新を
+/// 進めないので、選んだ後に保存されたことは最終更新では分からない（R-PAGE-SESSION）。
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum FilesSignature {
+    Absent,
+    Listed(Vec<FileStamp>),
+    /// 一覧か、どれかのファイルの情報を読めなかった。変わっていないとは言えない。
+    Unreadable,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct FileStamp {
+    name: std::ffi::OsString,
+    size: u64,
+    modified: Option<SystemTime>,
+    /// unix のファイルの番号。書き直しは名前を変えて差し替えるので、大きさと更新時刻が
+    /// 同じでも変わる。ほかでは 0。
+    file_id: u64,
+}
+
+impl FilesSignature {
+    /// 今の `<id>.files/` の印。
+    pub(super) fn of(dir: &Path, id: &str) -> Self {
+        let entries = match std::fs::read_dir(files_path(dir, id)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
+            Err(_) => return Self::Unreadable,
+        };
+        let stamps: Option<Vec<FileStamp>> = entries
+            .map(|entry| {
+                let entry = entry.ok()?;
+                let metadata = entry.metadata().ok()?;
+                Some(FileStamp {
+                    name: entry.file_name(),
+                    size: metadata.len(),
+                    modified: metadata.modified().ok(),
+                    file_id: file_id(&metadata),
+                })
+            })
+            .collect();
+        match stamps {
+            Some(mut stamps) => {
+                stamps.sort();
+                Self::Listed(stamps)
+            }
+            None => Self::Unreadable,
+        }
+    }
+
+    /// 選んだときから変わっていないと言えるか。読めなかったときは言えない。
+    fn is_unchanged_from(&self, chosen: &Self) -> bool {
+        self != &Self::Unreadable && self == chosen
+    }
+}
+
+#[cfg(unix)]
+fn file_id(metadata: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    metadata.ino()
+}
+
+/// 安定版の標準ライブラリでは読めないので、名前と大きさと更新時刻だけで見分ける。
+#[cfg(not(unix))]
+fn file_id(_metadata: &std::fs::Metadata) -> u64 {
+    0
 }
 
 /// 上限を超えて消すセッションを、消す順（古い順）に選ぶ。
@@ -236,9 +307,17 @@ pub(super) fn choose_beyond_limits(
             locked: is_locked(dir, id),
         })
         .collect();
+    // `<id>.files/` の印は、消すと決めたものだけ読む。
     sessions_to_remove(entries, keep_count, keep_bytes, |id| {
         session_updated(dir, id)
     })
+    .into_iter()
+    .map(|(id, updated)| Chosen {
+        files: FilesSignature::of(dir, &id),
+        id,
+        updated,
+    })
+    .collect()
 }
 
 /// 掃除が並べるのに使う最終更新。読めない版のセッションなどで最終更新を読めないときは、
@@ -251,18 +330,21 @@ pub(super) fn session_updated(dir: &Path, id: &str) -> u128 {
 }
 
 /// 上限を超えて消すと決めたセッションを、そのロックを持ったまま消す。ロック中かを確かめて
-/// から消すまでの間に `--resume` がロックを取ったものと、その間に保存し直されて最終更新が
-/// 選んだときと違うものは消さない（R-SESSION）。
+/// から消すまでの間に `--resume` がロックを取ったものと、その間に保存し直されて最終更新か
+/// `<id>.files/` が選んだときと違うものは消さない（R-SESSION、R-PAGE-SESSION）。
 ///
 /// `chosen` は消す順（古い順）。`<id>.session` を消せなかったら、それより新しいものは消さずに
 /// 止める。古いものを残して新しいものを消すと、古い順に消す規則と逆になる。次の掃除で
 /// 消し直す。
 pub(super) fn remove_sessions(dir: &Path, chosen: &[Chosen]) {
-    for Chosen { id, updated } in chosen {
+    for Chosen { id, updated, files } in chosen {
         let session_left = with_free_lock(dir, id, || {
             // 選んでからロックを取るまでの間に、復元したレビューが保存して手放したものは、
-            // 今の状態なので消さない。次の掃除で選び直す。
-            if session_updated(dir, id) != *updated {
+            // 今の状態なので消さない。次の掃除で選び直す。スナップショットだけを保存した
+            // 復元は最終更新を進めないので、`<id>.files/` でも見る。
+            if session_updated(dir, id) != *updated
+                || !FilesSignature::of(dir, id).is_unchanged_from(files)
+            {
                 return false;
             }
             // 通常の削除と同じく、最初の失敗で止める。
@@ -284,7 +366,7 @@ struct CleanupEntry {
     locked: bool,
 }
 
-/// 上限を超えて消すセッションを、消す順（古い順）に返す。最終更新の新しい順（同時刻は
+/// 上限を超えて消すセッションの id と最終更新を、消す順（古い順）に返す。最終更新の新しい順（同時刻は
 /// id の大きい順）に、件数とバイト数の上限まで残す。ロック中のセッションは消さず、件数と
 /// バイト数にも数えない。
 /// `updated_of` は最終更新を読む（`<id>.session` の中身を読む）。並べ替えにしか使わないので、
@@ -294,7 +376,7 @@ fn sessions_to_remove(
     keep_count: usize,
     keep_bytes: u64,
     mut updated_of: impl FnMut(&str) -> u128,
-) -> Vec<Chosen> {
+) -> Vec<(String, u128)> {
     let unlocked: Vec<CleanupEntry> = entries.into_iter().filter(|entry| !entry.locked).collect();
     let total: u64 = unlocked.iter().map(|entry| entry.size).sum();
     if unlocked.len() <= keep_count && total <= keep_bytes {
@@ -319,10 +401,7 @@ fn sessions_to_remove(
         .into_iter()
         .skip(kept)
         .rev()
-        .map(|(updated, entry)| Chosen {
-            id: entry.id,
-            updated,
-        })
+        .map(|(updated, entry)| (entry.id, updated))
         .collect()
 }
 
@@ -411,7 +490,7 @@ mod tests {
             _ => 100,
         });
 
-        let ids: Vec<_> = removed.iter().map(|chosen| chosen.id.as_str()).collect();
+        let ids: Vec<_> = removed.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["oldest", "middle"]);
     }
 }

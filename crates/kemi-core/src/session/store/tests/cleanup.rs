@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use super::super::*;
 use super::fixtures::*;
 use crate::session::cleanup::{
-    Chosen, ORPHAN_LOCK_MIN_AGE, choose_beyond_limits, classify, cleanup_at,
+    Chosen, FilesSignature, ORPHAN_LOCK_MIN_AGE, choose_beyond_limits, classify, cleanup_at,
     for_each_stopped_review, remove_orphans, remove_sessions, session_updated,
 };
 use crate::session::files::SnapshotKind;
@@ -715,12 +715,93 @@ fn a_session_saved_again_after_it_was_chosen_for_removal_is_kept() {
     assert!(!session_path(&scratch.dir(), oldest).exists());
 }
 
-/// 消すと決めたセッション。最終更新は今のもの（選んだ後に書き直されていない）。
+/// 3 つの `--live` のセッションを保留して置き、新しい 1 つだけを残すとして消すものを選ぶ。
+/// 選んだ古い 2 つの id（古い順）と、選んだ結果を返す。`prepare` は各セッションを保留する前に
+/// 行う。
+fn choose_two_of_three_live(
+    scratch: &Scratch,
+    store: &SessionStore,
+    prepare: impl Fn(&OpenSession),
+) -> ([&'static str; 2], Vec<Chosen>) {
+    let (oldest, resumed) = ("01HF7YAT00AAAAAAAAAAAAAAAA", "01HF7YAT00BBBBBBBBBBBBBBBB");
+    for (id, updated) in [
+        (oldest, 100),
+        (resumed, 200),
+        ("01HF7YAT00CCCCCCCCCCCCCCCC", 300),
+    ] {
+        let mut open = store.create(live_info(id, updated)).unwrap();
+        open.save_state_at(state_with_comment(), updated).unwrap();
+        prepare(&open);
+        drop(open);
+    }
+    let listed = classify(std::fs::read_dir(scratch.dir()).unwrap().flatten());
+    let chosen = choose_beyond_limits(&scratch.dir(), &listed, 1, u64::MAX);
+    let ids: Vec<_> = chosen.iter().map(|chosen| chosen.id.as_str()).collect();
+    assert_eq!(ids, [oldest, resumed]);
+    ([oldest, resumed], chosen)
+}
+
+#[test]
+fn a_session_whose_snapshot_was_saved_after_it_was_chosen_for_removal_is_kept() {
+    // 消すと決めた後、ロックを取るまでの間に別のプロセスがそのセッションを復元し、
+    // スナップショットだけを保存して手放した。状態を変えない復元では最終更新が進まないが、
+    // `<id>.files/` は選んだときと違うので、保存したばかりのスナップショットを消さない
+    // （R-PAGE-SESSION）。
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let ([oldest, resumed], chosen) = choose_two_of_three_live(&scratch, &store, |_| {});
+    let mut open = store.open(resumed).unwrap();
+    let snapshot = saved_path(&open.save_snapshot(
+        &page_snapshot(1, SnapshotKind::Manual, "<p>after</p>"),
+        &no_comments(),
+    ));
+    open.close_suspended().unwrap();
+    drop(open);
+
+    remove_sessions(&scratch.dir(), &chosen);
+
+    assert!(snapshot.exists());
+    assert!(store.read(resumed).is_ok());
+    assert!(!session_path(&scratch.dir(), oldest).exists());
+}
+
+/// unix では、書き直したファイルは名前を変えて差し替えるので別のファイルになる。大きさと
+/// 更新時刻が同じでも見分ける（更新時刻の刻みより短い間に書き直すと、更新時刻は変わらない）。
+#[cfg(unix)]
+#[test]
+fn a_session_whose_image_was_replaced_with_the_same_size_after_it_was_chosen_is_kept() {
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let ([oldest, resumed], chosen) = choose_two_of_three_live(&scratch, &store, |open| {
+        saved_path(&open.save_image("c1", b"before", &no_comments()));
+    });
+    let image = files_dir(&scratch, resumed).join(crate::session::files::image_name("c1"));
+    let modified_before = modified(&image);
+    let mut open = store.open(resumed).unwrap();
+    saved_path(&open.save_image("c1", b"after!", &no_comments()));
+    std::fs::File::options()
+        .write(true)
+        .open(&image)
+        .unwrap()
+        .set_modified(modified_before)
+        .unwrap();
+    open.close_suspended().unwrap();
+    drop(open);
+
+    remove_sessions(&scratch.dir(), &chosen);
+
+    assert_eq!(std::fs::read(&image).unwrap(), b"after!");
+    assert!(store.read(resumed).is_ok());
+    assert!(!session_path(&scratch.dir(), oldest).exists());
+}
+
+/// 消すと決めたセッション。最終更新と `<id>.files/` は今のもの（選んだ後に書き直されていない）。
 fn chosen(scratch: &Scratch, ids: &[&str]) -> Vec<Chosen> {
     ids.iter()
         .map(|id| Chosen {
             id: id.to_string(),
             updated: session_updated(&scratch.dir(), id),
+            files: FilesSignature::of(&scratch.dir(), id),
         })
         .collect()
 }
