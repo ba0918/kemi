@@ -199,6 +199,25 @@ fn session_is_absent(dir: &Path, id: &str) -> bool {
 
 /// 上限を超えた分のセッションを消す。
 fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, keep_bytes: u64) {
+    remove_sessions(
+        dir,
+        &choose_beyond_limits(dir, contents, keep_count, keep_bytes),
+    );
+}
+
+/// 上限を超えて消すと決めたセッション 1 つと、並べるのに使った最終更新。
+pub(super) struct Chosen {
+    pub(super) id: String,
+    pub(super) updated: u128,
+}
+
+/// 上限を超えて消すセッションを、消す順（古い順）に選ぶ。
+pub(super) fn choose_beyond_limits(
+    dir: &Path,
+    contents: &DirContents,
+    keep_count: usize,
+    keep_bytes: u64,
+) -> Vec<Chosen> {
     let total: u64 = contents
         .sessions
         .iter()
@@ -206,7 +225,7 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
         .sum();
     // ロックを確かめる前の安い判定。ロック中を含めて上限に収まるなら、除いても収まる。
     if contents.sessions.len() <= keep_count && total <= keep_bytes {
-        return;
+        return Vec::new();
     }
     let entries = contents
         .sessions
@@ -217,26 +236,35 @@ fn remove_beyond_limits(dir: &Path, contents: &DirContents, keep_count: usize, k
             locked: is_locked(dir, id),
         })
         .collect();
-    let removed = sessions_to_remove(entries, keep_count, keep_bytes, |id| {
-        let path = session_path(dir, id);
-        // 読めない版のセッションなどで最終更新を読めないときは、ファイルの更新時刻で並べる。
-        // 0 にすると、最も古いものとして真っ先に消える。
-        read_updated(&path)
-            .or_else(|| modified_millis(&path))
-            .unwrap_or(0)
-    });
-    remove_sessions(dir, &removed);
+    sessions_to_remove(entries, keep_count, keep_bytes, |id| {
+        session_updated(dir, id)
+    })
+}
+
+/// 掃除が並べるのに使う最終更新。読めない版のセッションなどで最終更新を読めないときは、
+/// ファイルの更新時刻で並べる。0 にすると、最も古いものとして真っ先に消える。
+pub(super) fn session_updated(dir: &Path, id: &str) -> u128 {
+    let path = session_path(dir, id);
+    read_updated(&path)
+        .or_else(|| modified_millis(&path))
+        .unwrap_or(0)
 }
 
 /// 上限を超えて消すと決めたセッションを、そのロックを持ったまま消す。ロック中かを確かめて
-/// から消すまでの間に `--resume` がロックを取ったものは消さない（R-SESSION）。
+/// から消すまでの間に `--resume` がロックを取ったものと、その間に保存し直されて最終更新が
+/// 選んだときと違うものは消さない（R-SESSION）。
 ///
-/// `ids` は消す順（古い順）。`<id>.session` を消せなかったら、それより新しいものは消さずに
+/// `chosen` は消す順（古い順）。`<id>.session` を消せなかったら、それより新しいものは消さずに
 /// 止める。古いものを残して新しいものを消すと、古い順に消す規則と逆になる。次の掃除で
 /// 消し直す。
-pub(super) fn remove_sessions(dir: &Path, ids: &[String]) {
-    for id in ids {
+pub(super) fn remove_sessions(dir: &Path, chosen: &[Chosen]) {
+    for Chosen { id, updated } in chosen {
         let session_left = with_free_lock(dir, id, || {
+            // 選んでからロックを取るまでの間に、復元したレビューが保存して手放したものは、
+            // 今の状態なので消さない。次の掃除で選び直す。
+            if session_updated(dir, id) != *updated {
+                return false;
+            }
             // 通常の削除と同じく、最初の失敗で止める。
             if remove_session_and_copy(dir, id).is_ok() {
                 let _ = remove_dir_if_present(&files_path(dir, id));
@@ -256,7 +284,7 @@ struct CleanupEntry {
     locked: bool,
 }
 
-/// 上限を超えて消すセッションの id を、消す順（古い順）に返す。最終更新の新しい順（同時刻は
+/// 上限を超えて消すセッションを、消す順（古い順）に返す。最終更新の新しい順（同時刻は
 /// id の大きい順）に、件数とバイト数の上限まで残す。ロック中のセッションは消さず、件数と
 /// バイト数にも数えない。
 /// `updated_of` は最終更新を読む（`<id>.session` の中身を読む）。並べ替えにしか使わないので、
@@ -266,7 +294,7 @@ fn sessions_to_remove(
     keep_count: usize,
     keep_bytes: u64,
     mut updated_of: impl FnMut(&str) -> u128,
-) -> Vec<String> {
+) -> Vec<Chosen> {
     let unlocked: Vec<CleanupEntry> = entries.into_iter().filter(|entry| !entry.locked).collect();
     let total: u64 = unlocked.iter().map(|entry| entry.size).sum();
     if unlocked.len() <= keep_count && total <= keep_bytes {
@@ -291,7 +319,10 @@ fn sessions_to_remove(
         .into_iter()
         .skip(kept)
         .rev()
-        .map(|(_, entry)| entry.id)
+        .map(|(updated, entry)| Chosen {
+            id: entry.id,
+            updated,
+        })
         .collect()
 }
 
@@ -380,6 +411,7 @@ mod tests {
             _ => 100,
         });
 
-        assert_eq!(removed, ["oldest", "middle"]);
+        let ids: Vec<_> = removed.iter().map(|chosen| chosen.id.as_str()).collect();
+        assert_eq!(ids, ["oldest", "middle"]);
     }
 }

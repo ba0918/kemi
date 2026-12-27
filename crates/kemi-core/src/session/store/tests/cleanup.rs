@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 use super::super::*;
 use super::fixtures::*;
 use crate::session::cleanup::{
-    ORPHAN_LOCK_MIN_AGE, classify, cleanup_at, for_each_stopped_review, remove_orphans,
-    remove_sessions,
+    Chosen, ORPHAN_LOCK_MIN_AGE, choose_beyond_limits, classify, cleanup_at,
+    for_each_stopped_review, remove_orphans, remove_sessions, session_updated,
 };
 use crate::session::files::SnapshotKind;
 
@@ -583,7 +583,7 @@ fn a_session_whose_lock_was_taken_after_it_was_chosen_for_removal_is_kept() {
     drop(open);
     let resumed = SessionLock::acquire(&scratch.dir(), id).unwrap();
 
-    remove_sessions(&scratch.dir(), &[id.to_string()]);
+    remove_sessions(&scratch.dir(), &chosen(&scratch, &[id]));
 
     assert!(session_path(&scratch.dir(), id).exists());
     assert!(payload_path(&scratch.dir(), id).exists());
@@ -652,7 +652,7 @@ fn a_session_whose_session_file_cannot_be_removed_keeps_its_copy_and_files() {
     std::fs::create_dir(&session).unwrap();
     std::fs::write(session.join("blocker"), b"x").unwrap();
 
-    remove_sessions(&scratch.dir(), &[id.to_string()]);
+    remove_sessions(&scratch.dir(), &chosen(&scratch, &[id]));
 
     assert!(payload_path(&scratch.dir(), id).exists());
     assert!(files_dir(&scratch, id).exists());
@@ -677,11 +677,52 @@ fn the_removal_stops_at_the_oldest_session_whose_session_file_cannot_be_removed(
     std::fs::create_dir(&blocked).unwrap();
     std::fs::write(blocked.join("blocker"), b"x").unwrap();
 
-    remove_sessions(&scratch.dir(), &[oldest.to_string(), middle.to_string()]);
+    remove_sessions(&scratch.dir(), &chosen(&scratch, &[oldest, middle]));
 
     assert!(session_path(&scratch.dir(), middle).exists());
     assert!(payload_path(&scratch.dir(), middle).exists());
     assert!(files_dir(&scratch, middle).exists());
+}
+
+#[test]
+fn a_session_saved_again_after_it_was_chosen_for_removal_is_kept() {
+    // 消すと決めた後、ロックを取るまでの間に別のプロセスがそのセッションを復元し、新しい
+    // 最終更新で保存して手放した。選んだときの最終更新と違うので、今の状態を消さない。
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let (oldest, resumed) = ("01HF7YAT00AAAAAAAAAAAAAAAA", "01HF7YAT00BBBBBBBBBBBBBBBB");
+    for (id, updated) in [
+        (oldest, 100),
+        (resumed, 200),
+        ("01HF7YAT00CCCCCCCCCCCCCCCC", 300),
+    ] {
+        let mut open = store.create(live_info(id, updated)).unwrap();
+        open.save_frozen_copy(prepared(copy()), state_with_comment())
+            .unwrap();
+        open.save_state_at(state_with_comment(), updated).unwrap();
+        drop(open);
+    }
+    let listed = classify(std::fs::read_dir(scratch.dir()).unwrap().flatten());
+    let chosen = choose_beyond_limits(&scratch.dir(), &listed, 1, u64::MAX);
+    let mut open = store.open(resumed).unwrap();
+    open.save_state_at(state_with_comment(), 400).unwrap();
+    drop(open);
+
+    remove_sessions(&scratch.dir(), &chosen);
+
+    assert!(store.read(resumed).is_ok());
+    assert!(payload_path(&scratch.dir(), resumed).exists());
+    assert!(!session_path(&scratch.dir(), oldest).exists());
+}
+
+/// 消すと決めたセッション。最終更新は今のもの（選んだ後に書き直されていない）。
+fn chosen(scratch: &Scratch, ids: &[&str]) -> Vec<Chosen> {
+    ids.iter()
+        .map(|id| Chosen {
+            id: id.to_string(),
+            updated: session_updated(&scratch.dir(), id),
+        })
+        .collect()
 }
 
 /// 読めない版の `<id>.session` を置き、更新時刻を `modified` にする。
