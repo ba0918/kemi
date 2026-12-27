@@ -158,9 +158,10 @@ pub(crate) fn make_room(
                 SnapshotKind::Manual => manual.push((number, name, *size)),
             }
         } else if let Some(comment) = name.strip_suffix(IMAGE_SUFFIX)
+            && let Some(number) = comment_number(comment)
             && !comments.contains(comment)
         {
-            images.push((comment_number(comment), name, *size));
+            images.push((number, name, *size));
         }
     }
     handed.sort();
@@ -180,12 +181,13 @@ pub(crate) fn make_room(
     }
 }
 
-/// `c12` の番号。古いコメントの画像から消すための並び順にだけ使う。
-fn comment_number(comment: &str) -> u32 {
-    comment
-        .strip_prefix('c')
-        .and_then(|number| number.parse().ok())
-        .unwrap_or(u32::MAX)
+/// `c12` の番号。kemi が付けたコメントの id（`c` と、0 で始まらない正の整数）でなければ `None`。
+fn comment_number(comment: &str) -> Option<u32> {
+    let digits = comment.strip_prefix('c')?;
+    if digits.starts_with('0') || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 #[cfg(test)]
@@ -297,5 +299,23 @@ mod tests {
 
         assert_eq!(snapshot_of_name(&name), Some((12, SnapshotKind::Handed)));
         assert_eq!(snapshot_of_name(&image_name("c12")), None);
+    }
+
+    #[test]
+    fn a_png_kemi_did_not_name_is_kept_even_when_nothing_fits() {
+        // kemi が付けるコメントの画像の名前は `c<正の整数>.png` だけ。人が置いた PNG や、
+        // その形に似ているだけの名前は消さない（R-PAGE-SESSION）。
+        let files = vec![
+            file("notes.png".to_string(), 4 * MB),
+            file("c0.png".to_string(), 4 * MB),
+            file("c01.png".to_string(), 4 * MB),
+            file("c+1.png".to_string(), 4 * MB),
+            file(image_name("c2"), 4 * MB),
+        ];
+
+        let room = make_room(&files, &kept(&[]), 5 * MB, 20 * MB);
+
+        assert!(!room.fits);
+        assert_eq!(room.remove, vec![image_name("c2")]);
     }
 }
