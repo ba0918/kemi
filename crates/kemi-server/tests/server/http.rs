@@ -30,6 +30,23 @@ fn session_host_uses_the_share_address_only_for_a_wildcard_bind() {
     assert_eq!(session_host(Ipv4Addr::UNSPECIFIED, Some(shared)), shared);
 }
 
+#[test]
+fn announced_host_is_the_public_host_when_there_is_one() {
+    let public_host: PublicHost = "myhost".parse().unwrap();
+    let shared = Ipv4Addr::new(192, 0, 2, 10);
+
+    for bind in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+        assert_eq!(
+            announced_host(bind, Some(shared), Some(&public_host)),
+            "myhost"
+        );
+    }
+    assert_eq!(
+        announced_host(Ipv4Addr::UNSPECIFIED, Some(shared), None),
+        "192.0.2.10"
+    );
+}
+
 #[tokio::test]
 async fn session_url_uses_the_given_host_and_the_listener_port() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -144,6 +161,114 @@ async fn post_from_the_shared_address_accepted() {
     );
 
     assert_eq!(status, 200);
+}
+
+/// `host` を `Host` に、`http://<host>` を `Origin` に持つ POST の状態コード。
+fn same_origin_post(server: &TestServer, host: &str) -> u16 {
+    state_post(
+        server,
+        host,
+        &format!("http://{host}"),
+        r#"{"file_id":"f1","seen":true}"#,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_from_the_public_host_accepted_whatever_its_case() {
+    let server = TestServer::start_public("myhost").await;
+
+    for name in ["myhost", "MyHost"] {
+        let host = format!("{name}:{}", server.port);
+        assert_eq!(same_origin_post(&server, &host), 200, "{host}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_from_a_public_host_given_as_an_address_accepted() {
+    let server = TestServer::start_public("192.0.2.10").await;
+    let host = format!("192.0.2.10:{}", server.port);
+
+    assert_eq!(same_origin_post(&server, &host), 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_from_a_name_other_than_the_public_host_rejected() {
+    let server = TestServer::start_public("myhost").await;
+    let port = server.port;
+
+    for host in [
+        format!("other:{port}"),
+        format!("myhost.example.net:{port}"),
+        format!("notmyhost:{port}"),
+        format!("myhost:{}", port.wrapping_add(1)),
+        "myhost".to_string(),
+    ] {
+        assert_eq!(same_origin_post(&server, &host), 403, "{host}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_from_an_address_still_accepted_with_a_public_host() {
+    let server = TestServer::start_public("myhost").await;
+    let host = format!("127.0.0.1:{}", server.port);
+
+    assert_eq!(same_origin_post(&server, &host), 200);
+}
+
+/// `Origin` は受け取った `Host` の文字列そのままと比べる。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_with_an_origin_in_another_case_than_the_public_host_rejected() {
+    let server = TestServer::start_public("myhost").await;
+    let port = server.port;
+
+    let status = state_post(
+        &server,
+        &format!("myhost:{port}"),
+        &format!("http://MyHost:{port}"),
+        "{}",
+    );
+
+    assert_eq!(status, 403);
+}
+
+#[test]
+fn public_host_accepts_names_and_addresses_up_to_253_characters() {
+    let longest = "a".repeat(253);
+    for name in [
+        "myhost",
+        "my-host.example.net",
+        "192.0.2.10",
+        "A1",
+        "7",
+        &longest,
+    ] {
+        let host: PublicHost = name.parse().unwrap_or_else(|_| panic!("{name}"));
+        assert_eq!(host.to_string(), name);
+    }
+}
+
+#[test]
+fn public_host_refuses_what_cannot_be_the_host_of_a_url() {
+    let too_long = "a".repeat(254);
+    for name in [
+        "",
+        ".",
+        "myhost.",
+        ".myhost",
+        "-myhost",
+        "myhost-",
+        "http://myhost",
+        "myhost:8000",
+        "myhost/path",
+        "my_host",
+        "my host",
+        " myhost",
+        "ホスト",
+        "::1",
+        &too_long,
+    ] {
+        assert!(name.parse::<PublicHost>().is_err(), "{name:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

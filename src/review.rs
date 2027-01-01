@@ -261,9 +261,9 @@ async fn prepare_review(
     // ブラウザは手元の loopback で開く（`0.0.0.0` の表示 URL は LAN アドレス）。
     let browser_url = (!cli.no_open).then(|| url_for(None));
     let warning = if live.is_some() {
-        live_exposure_warning(cli.bind, share_address)
+        live_exposure_warning(cli.bind, share_address, None)
     } else {
-        exposure_warning(cli.bind, share_address)
+        exposure_warning(cli.bind, share_address, None)
     };
     let results = ResultStore {
         dir: results_dir(),
@@ -307,6 +307,7 @@ async fn prepare_review(
             .map(|session| session as Arc<dyn SessionSink>),
         notices: notices.clone(),
         share_address,
+        public_host: None,
         agent,
         control: control.clone(),
         live,

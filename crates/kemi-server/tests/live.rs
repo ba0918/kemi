@@ -217,6 +217,7 @@ async fn start_live(launch: LiveLaunch) -> Running {
         session: launch.session,
         notices: launch.notices,
         share_address: None,
+        public_host: None,
         agent: launch.agent,
         control: kemi_server::ServeControl::new(),
         live: Some(LiveParams {

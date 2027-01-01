@@ -11,6 +11,7 @@ mod highlight;
 mod lan;
 mod live;
 mod preparation;
+mod public_host;
 mod screens;
 mod secret;
 mod serve;
@@ -32,9 +33,10 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch as shutdown_watch};
 
 use api::AllowedHosts;
-pub use api::{session_host, session_url};
+pub use api::{announced_host, session_host, session_url};
 pub use lan::{detect_share_address, exposure_warning, live_exposure_warning};
 pub use live::{LiveParams, LiveTarget};
+pub use public_host::{InvalidPublicHost, PublicHost};
 pub use serve::serve;
 use session::Session;
 pub use stored_session::StoredSession;
@@ -329,6 +331,8 @@ pub struct ServeParams {
     /// LAN に案内する共有アドレス。`--bind 0.0.0.0` のときだけ意味を持ち、
     /// 特定できなければ `None`（R-SERVE）。URL と警告は起動側が組み立てる。
     pub share_address: Option<Ipv4Addr>,
+    /// 公開用のホスト名（R-SERVE）。POST の `Host` に受理する名前に加える。
+    pub public_host: Option<PublicHost>,
     /// エージェント用の API（agent-channel.md）。セッションの無いレビューでは `None`。
     pub agent: Option<AgentParams>,
     /// 起動側からの入口。保留を頼むときに、確定済みの submit を見る（R-SUBMIT）。

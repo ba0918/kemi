@@ -50,7 +50,7 @@ use self::snapshot::{SNAPSHOT_BODY_LIMIT, get_snapshot, list_snapshots, take_sna
 use self::submit::submit_api;
 use crate::secret::same_secret;
 use crate::units::{self, Unavailable};
-use crate::{AppState, Event, Notice, ServerError, stop_with_error};
+use crate::{AppState, Event, Notice, PublicHost, ServerError, stop_with_error};
 
 fn mutation_gate(
     state: &AppState,
@@ -147,7 +147,8 @@ async fn guard(State(state): State<Arc<AppState>>, request: Request, next: Next)
     next.run(request).await
 }
 
-/// URL に載せるホスト。wildcard (`0.0.0.0`) のときだけ共有アドレスに読み替える（R-SERVE）。
+/// 待ち受け先から決まる URL のホスト。wildcard (`0.0.0.0`) のときだけ共有アドレスに読み替える
+/// （R-SERVE）。
 pub fn session_host(bind: Ipv4Addr, share_address: Option<Ipv4Addr>) -> Ipv4Addr {
     if bind.is_unspecified() {
         share_address.unwrap_or(Ipv4Addr::LOCALHOST)
@@ -156,10 +157,22 @@ pub fn session_host(bind: Ipv4Addr, share_address: Option<Ipv4Addr>) -> Ipv4Addr
     }
 }
 
+/// 利用者に見せる URL のホスト。公開用のホスト名があればその名前（R-SERVE）。
+pub fn announced_host(
+    bind: Ipv4Addr,
+    share_address: Option<Ipv4Addr>,
+    public_host: Option<&PublicHost>,
+) -> String {
+    match public_host {
+        Some(name) => name.to_string(),
+        None => session_host(bind, share_address).to_string(),
+    }
+}
+
 pub fn session_url(
     listener: &TcpListener,
     token: &str,
-    host: Ipv4Addr,
+    host: impl std::fmt::Display,
 ) -> Result<String, ServerError> {
     let address = listener.local_addr().map_err(ServerError::Io)?;
     Ok(format!("http://{host}:{}/s/{token}/", address.port()))
@@ -246,36 +259,37 @@ fn validate_post(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> 
     Ok(())
 }
 
-/// 待ち受けアドレスと共有アドレスから決まる、POST を受理する Host の範囲（R-SERVE）。
+/// 待ち受けアドレス・共有アドレス・公開用のホスト名から決まる、POST を受理する Host の範囲（R-SERVE）。
 pub(crate) struct AllowedHosts {
-    bind: Ipv4Addr,
-    share_address: Option<Ipv4Addr>,
-    port: u16,
+    pub(crate) bind: Ipv4Addr,
+    pub(crate) share_address: Option<Ipv4Addr>,
+    pub(crate) public_host: Option<PublicHost>,
+    pub(crate) port: u16,
 }
 
 impl AllowedHosts {
-    pub(crate) fn new(bind: Ipv4Addr, share_address: Option<Ipv4Addr>, port: u16) -> Self {
-        AllowedHosts {
-            bind,
-            share_address,
-            port,
-        }
-    }
-
     /// 待ち受け port を伴い、ホスト部が `127.0.0.0/8`・バインドした具体アドレス・共有
-    /// アドレスのいずれかである Host だけを、受理した文字列のまま返す。
+    /// アドレス・公開用のホスト名のいずれかである Host だけを、受理した文字列のまま返す。
     /// wildcard (`0.0.0.0`) は範囲に含めない。
     fn accept<'a>(&self, host: Option<&'a str>) -> Option<&'a str> {
         let host = host?;
-        let (address, port) = host.rsplit_once(':')?;
+        let (name, port) = host.rsplit_once(':')?;
         if port.parse::<u16>().ok()? != self.port {
             return None;
         }
-        let address: Ipv4Addr = address.parse().ok()?;
-        let allowed = address.is_loopback()
-            || (!self.bind.is_unspecified() && address == self.bind)
-            || self.share_address == Some(address);
-        allowed.then_some(host)
+        let public = self
+            .public_host
+            .as_ref()
+            .is_some_and(|public_host| public_host.matches(name));
+        (public || self.accepts_address(name)).then_some(host)
+    }
+
+    fn accepts_address(&self, name: &str) -> bool {
+        name.parse::<Ipv4Addr>().is_ok_and(|address| {
+            address.is_loopback()
+                || (!self.bind.is_unspecified() && address == self.bind)
+                || self.share_address == Some(address)
+        })
     }
 }
 

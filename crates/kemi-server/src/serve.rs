@@ -67,7 +67,12 @@ pub async fn serve(
             )));
         }
     };
-    let allowed = AllowedHosts::new(bind, params.share_address, address.port());
+    let allowed = AllowedHosts {
+        bind,
+        share_address: params.share_address,
+        public_host: params.public_host.take(),
+        port: address.port(),
+    };
 
     let initial_explanation = params.initial_explanation.take();
     let bootstrap = bootstrap_review(&params)?;
