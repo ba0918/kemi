@@ -66,6 +66,20 @@ function spawnKemi(binary, args, options) {
   return child;
 }
 
+/** kemi が起動のときに読む環境変数（R-INPUT-6）。 */
+const SERVE_VARIABLES = ['KEMI_BIND', 'KEMI_PUBLIC_HOST', 'KEMI_PORT_RANGE', 'KEMI_NO_OPEN'];
+
+/**
+ * 検査が起動する kemi に引き継ぐ環境変数。利用者のシェルの kemi の設定は除く（検査は http://127.0.0.1: の URL を
+ * 前提にする）。設定の働きを見る検査は、これに自分で足す。
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function inheritedEnvironment() {
+  const env = { ...process.env };
+  for (const name of SERVE_VARIABLES) delete env[name];
+  return env;
+}
+
 /**
  * 状態の置き場所を state の下に向けた環境変数。利用者の本物のセッションと結果の置き場所に書かないよう、起動ごとに
  * 一時ディレクトリを渡す（XDG_STATE_HOME を検査全体にかけると、フィクスチャを作る git commit で利用者のフックが
@@ -73,7 +87,7 @@ function spawnKemi(binary, args, options) {
  * @param {string} state
  */
 export function isolatedEnvironment(state) {
-  return { ...process.env, XDG_STATE_HOME: state, HOME: join(state, 'home'), LOCALAPPDATA: join(state, 'localappdata') };
+  return { ...inheritedEnvironment(), XDG_STATE_HOME: state, HOME: join(state, 'home'), LOCALAPPDATA: join(state, 'localappdata') };
 }
 
 /**

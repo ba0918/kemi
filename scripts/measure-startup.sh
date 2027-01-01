@@ -2,6 +2,9 @@
 # 起動から api/review の初回応答までの時間を計測し、3 回の中央値を出す（R-VERIFY）。
 set -euo pipefail
 
+# 利用者のシェルの kemi の設定で、計測する kemi の URL と待ち受け先を変えない。
+unset KEMI_BIND KEMI_PUBLIC_HOST KEMI_PORT_RANGE KEMI_NO_OPEN
+
 if [ $# -lt 2 ]; then
   echo "usage: measure-startup.sh <fixture> <kemi-bin>" >&2
   exit 2

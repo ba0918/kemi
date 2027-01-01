@@ -247,7 +247,7 @@ async fn result_relative_xdg_state_home_falls_back_to_home() {
     // 状態の置き場所を相対パスにするので kemi_command は使わない。HOME を一時ディレクトリに
     // 向けるので、結果は利用者の本物の置き場所には書かれない。
     let kemi = Kemi::start(
-        Command::new(env!("CARGO_BIN_EXE_kemi"))
+        kemi_binary()
             .args(["manifest.json", "--no-open", "--port", "0"])
             .current_dir(&dir.path)
             .env("XDG_STATE_HOME", "relative/state")
@@ -342,7 +342,7 @@ async fn without_a_state_location_there_is_no_review_line_and_submit_still_works
     let dir = TempDir::new();
     worktree_fixture(&dir);
     let mut kemi = Kemi::start(
-        Command::new(env!("CARGO_BIN_EXE_kemi"))
+        kemi_binary()
             .args(["--worktree", "--no-open"])
             .current_dir(&dir.path)
             .env_remove("XDG_STATE_HOME")

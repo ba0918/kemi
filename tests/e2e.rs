@@ -71,12 +71,30 @@ const MANIFEST: &str = r#"{
 
 // ---- kemi の起動と終わりの待ち ----
 
+/// kemi が起動のときに読む環境変数（R-INPUT-6）。
+const SERVE_VARIABLES: [&str; 4] = [
+    "KEMI_BIND",
+    "KEMI_PUBLIC_HOST",
+    "KEMI_PORT_RANGE",
+    "KEMI_NO_OPEN",
+];
+
+/// 利用者のシェルの kemi の設定を渡さない kemi。設定の働きを見るテストは、この後に自分で
+/// 設定する。
+fn kemi_binary() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kemi"));
+    for name in SERVE_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+}
+
 /// kemi を起動するコマンド。結果ファイルが利用者の本物の状態ディレクトリへ書かれない
 /// よう、`XDG_STATE_HOME` と `HOME` を必ず `state` の下に向ける。Windows の
 /// `<id>.endpoint` は `XDG_STATE_HOME` に関わらず `LOCALAPPDATA` の下に置かれるので、
 /// それも向ける。
 fn kemi_command(dir: &Path, state: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kemi"));
+    let mut command = kemi_binary();
     command
         .current_dir(dir)
         .env("XDG_STATE_HOME", state)
