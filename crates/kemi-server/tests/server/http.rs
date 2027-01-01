@@ -215,6 +215,23 @@ async fn post_from_an_address_still_accepted_with_a_public_host() {
     assert_eq!(same_origin_post(&server, &host), 200);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_from_the_shared_address_still_accepted_with_a_public_host() {
+    let shared = Ipv4Addr::new(192, 0, 2, 10);
+    let server = TestServer::launch(Launch {
+        bind: Ipv4Addr::UNSPECIFIED,
+        share_address: Some(shared),
+        public_host: Some("myhost".parse().unwrap()),
+        ..Launch::new(Arc::new(FakeSource::new()))
+    })
+    .await;
+
+    for name in [shared.to_string(), "myhost".to_string()] {
+        let host = format!("{name}:{}", server.port);
+        assert_eq!(same_origin_post(&server, &host), 200, "{host}");
+    }
+}
+
 /// `Origin` は受け取った `Host` の文字列そのままと比べる。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn post_with_an_origin_in_another_case_than_the_public_host_rejected() {

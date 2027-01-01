@@ -241,7 +241,7 @@ fn an_explicit_port_zero_leaves_the_range_to_others() {
 /// 番号が 1 つだけの範囲でもレビューが始まり、`kemi wait` がつながる。
 #[test]
 #[cfg_attr(target_os = "macos", ignore = "macOS の lo0 には 127.0.0.1 しか無い")]
-fn the_agent_listener_takes_neither_the_range_nor_kemi_bind() {
+fn the_agent_listener_follows_none_of_the_variables() {
     let (dir, state) = (TempDir::new(), TempDir::new());
     worktree_fixture(&dir);
     let address = own_loopback();
@@ -250,6 +250,7 @@ fn the_agent_listener_takes_neither_the_range_nor_kemi_bind() {
         &state,
         &[
             ("KEMI_BIND", &address.to_string()),
+            ("KEMI_PUBLIC_HOST", NAME),
             ("KEMI_PORT_RANGE", &range(FIRST, FIRST)),
         ],
         &[],
