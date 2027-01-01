@@ -256,18 +256,65 @@ export function appendSegments(parent, segments, fallback) {
 }
 
 /**
- * 文字列をクリップボードへ写す。写せたら null、写せなければその理由を返す。安全でない接続
- * （--bind で LAN のアドレスに http で開いた）では navigator.clipboard が無く、呼ぶとその場で
- * 投げるので、それも理由として返す。
+ * 文字列をクリップボードへ写す。写せたら null、写せなければその理由を返す（R-SERVE）。ループバック以外の
+ * アドレスや名前で開いた平文 HTTP のページには navigator.clipboard が無いので、無いか失敗したときは
+ * document.execCommand('copy') で写す。
  * @param {string} text
  * @returns {Promise<string | null>}
  */
 export async function copyText(text) {
+  const clipboard = /** @type {Clipboard | undefined} */ (navigator.clipboard);
+  if (!clipboard) {
+    // await を挟まずに写す。古い方式を、押した操作の処理の中でしか受け付けないブラウザがある。
+    return copyByCommand(text) ? null : "this browser does not allow copying from this page";
+  }
   try {
-    await navigator.clipboard.writeText(text);
+    await clipboard.writeText(text);
     return null;
   } catch (error) {
-    return String(error);
+    return copyByCommand(text) ? null : String(error);
+  }
+}
+
+/**
+ * 古い方式で写す。textarea を選ぶ形にしないのは、フォーカスが移り、改行（CRLF）も変わるため。
+ * @param {string} text
+ * @returns {boolean} 写せたか
+ */
+function copyByCommand(text) {
+  const selection = getSelection();
+  const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index)) : [];
+  const focused = document.activeElement;
+  // 何かを選んでいないと写さないブラウザがあるので、見えない所に置いて選ぶ。
+  const source = el("span");
+  source.textContent = text;
+  Object.assign(source.style, { position: "fixed", top: "0", clipPath: "inset(50%)", whiteSpace: "pre", userSelect: "text", webkitUserSelect: "text" });
+  /** @param {ClipboardEvent} event */
+  const write = (event) => {
+    event.clipboardData?.setData("text/plain", text);
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener("copy", write, true);
+  document.body.append(source);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener("copy", write, true);
+    source.remove();
+    selection?.removeAllRanges();
+    for (const range of ranges) {
+      selection?.addRange(range);
+    }
+    if (focused instanceof HTMLElement && focused !== document.activeElement) {
+      focused.focus({ preventScroll: true });
+    }
   }
 }
 
