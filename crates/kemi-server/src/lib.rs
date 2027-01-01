@@ -328,7 +328,7 @@ pub struct ServeParams {
     pub session: Option<Arc<dyn SessionSink>>,
     /// 警告や進み具合の知らせを受け取る先。
     pub notices: Arc<dyn NoticeSink>,
-    /// LAN に案内する共有アドレス。`--bind 0.0.0.0` のときだけ意味を持ち、
+    /// LAN に案内する共有アドレス。`0.0.0.0` で待つときだけ意味を持ち、
     /// 特定できなければ `None`（R-SERVE）。URL と警告は起動側が組み立てる。
     pub share_address: Option<Ipv4Addr>,
     /// 公開用のホスト名（R-SERVE）。POST の `Host` に受理する名前に加える。
@@ -422,8 +422,8 @@ impl ServeControl {
     }
 }
 
-/// エージェント用のリスナーを立てる。`--bind` に関わらず `127.0.0.1` で待つので、
-/// LAN からは届かず、`--bind` が具体アドレスでも同じマシンの `kemi wait` は届く
+/// エージェント用のリスナーを立てる。レビュー画面の待ち受け先に関わらず `127.0.0.1` で待つので、
+/// LAN からは届かず、レビュー画面が具体アドレスで待っていても同じマシンの `kemi wait` は届く
 /// （R-AGENT-LINK）。
 pub async fn bind_agent_listener() -> std::io::Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await

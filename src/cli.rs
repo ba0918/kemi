@@ -17,8 +17,8 @@ pub(crate) struct Cli {
     pub live_port: Option<u16>,
     pub focus: Option<String>,
     pub base: PathBuf,
-    pub port: u16,
-    pub bind: Ipv4Addr,
+    pub port: Option<u16>,
+    pub bind: Option<Ipv4Addr>,
     pub no_open: bool,
     pub digest: bool,
     pub digest_top: usize,
@@ -46,8 +46,8 @@ pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli, String> {
         live_port: None,
         focus: None,
         base: PathBuf::from("."),
-        port: 0,
-        bind: Ipv4Addr::LOCALHOST,
+        port: None,
+        bind: None,
         no_open: false,
         digest: false,
         digest_top: 100,
@@ -97,15 +97,19 @@ pub(crate) fn parse_args(args: Vec<String>) -> Result<Cli, String> {
             "--focus" => cli.focus = Some(value(&mut index)?),
             "--base" => cli.base = PathBuf::from(value(&mut index)?),
             "--port" => {
-                cli.port = value(&mut index)?
-                    .parse()
-                    .map_err(|_| "--port requires a number".to_string())?
+                cli.port = Some(
+                    value(&mut index)?
+                        .parse()
+                        .map_err(|_| "--port requires a number".to_string())?,
+                )
             }
             "--bind" => {
                 let value = value(&mut index)?;
-                cli.bind = value
-                    .parse()
-                    .map_err(|_| format!("--bind requires an IPv4 address literal: {value}"))?
+                cli.bind = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("--bind requires an IPv4 address literal: {value}"))?,
+                )
             }
             "--no-open" => cli.no_open = true,
             "--digest" => cli.digest = true,
@@ -334,10 +338,19 @@ mod tests {
     }
 
     #[test]
-    fn omitted_options_keep_loopback_ephemeral_port_and_default_digest_size() {
+    fn an_omitted_bind_or_port_differs_from_an_explicit_default() {
         let cli = parse(&["--worktree"]);
-        assert_eq!(cli.bind, Ipv4Addr::LOCALHOST);
-        assert_eq!(cli.port, 0);
+        assert_eq!((cli.bind, cli.port), (None, None));
+        let explicit = parse(&["--worktree", "--bind", "127.0.0.1", "--port", "0"]);
+        assert_eq!(
+            (explicit.bind, explicit.port),
+            (Some(Ipv4Addr::LOCALHOST), Some(0))
+        );
+    }
+
+    #[test]
+    fn omitted_options_keep_the_default_base_and_digest_size() {
+        let cli = parse(&["--worktree"]);
         assert_eq!(cli.digest_top, 100);
         assert_eq!(cli.base, PathBuf::from("."));
     }

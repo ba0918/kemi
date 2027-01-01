@@ -1,7 +1,6 @@
 //! レビューの起動・サーブ・終わり方（R-SERVE、R-SUBMIT、R-SESSION、R-AGENT-CLI、
 //! R-PAGE-MODE、R-EXPLANATION-CLI、R-PS-RECORD）。
 
-use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::process::Command;
 #[cfg(not(windows))]
@@ -13,22 +12,25 @@ use kemi_core::session::PageSnapshot;
 use kemi_core::source::ReviewSource;
 use kemi_server::{
     AgentParams, Asset, Assets, LiveParams, LiveTarget, ResultSink, ServeControl, ServeParams,
-    SessionSink, StoredSession, bind_agent_listener, detect_share_address, exposure_warning,
-    live_exposure_warning, serve, session_host, session_url,
+    SessionSink, StoredSession, announced_host, bind_agent_listener, detect_share_address,
+    exposure_warning, live_exposure_warning, serve, session_host, session_url,
 };
 use tokio::net::TcpListener;
 
 mod ending;
+mod listeners;
 mod published;
 
 use ending::{Ending, Interrupts, finish_review};
 
+use listeners::Listeners;
 use published::{EndpointFile, Published, RunningFile};
 
 use crate::cli::Cli;
 use crate::notice;
 use crate::report::{self, fail, warn};
 use crate::results::{ResultStore, endpoints_dir, results_dir, results_unset_reason};
+use crate::serving::Serving;
 
 /// エージェント用の API を立て、`<id>.endpoint` を書く（R-AGENT-CLI）。往復はセッションの
 /// id と置き場所に頼るので、セッションのあるレビューだけ。立てられない・書けないときは
@@ -104,7 +106,7 @@ fn random_token() -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// ブラウザで URL を開く（R-INPUT の `--no-open` を付けなければ既定で開く）。
+/// ブラウザで URL を開く（`--no-open` か `KEMI_NO_OPEN` が無ければ開く。R-SERVE）。
 fn open_browser(url: &str) {
     #[cfg(windows)]
     {
@@ -145,21 +147,15 @@ pub(crate) struct LiveRun {
     pub(crate) code_view: bool,
 }
 
-/// 中継のリスナーを立て、`kemi: live <url>` に出す中継の URL と一緒に返す（R-PAGE-MODE）。
-/// `--bind` に従い、`--live-port` で固定できる（R-PAGE-PROXY）。
-async fn start_live(cli: &Cli, live: LiveRun, host: Ipv4Addr) -> Option<(LiveParams, String)> {
+/// 中継を用意し、`kemi: live <url>` に出す中継の URL と一緒に返す（R-PAGE-MODE）。
+fn relay_params(live: LiveRun, listener: TcpListener, host: &str) -> Option<(LiveParams, String)> {
     let target = LiveTarget::from_page(&live.page).ok()?;
     let start = target.start();
-    let port = cli.live_port.unwrap_or(0);
-    let listener = match TcpListener::bind((cli.bind, port)).await {
-        Ok(listener) => listener,
-        Err(error) => fail(&format!("cannot listen on {}:{port}: {error}", cli.bind)),
-    };
-    let actual = match listener.local_addr() {
+    let port = match listener.local_addr() {
         Ok(address) => address.port(),
-        Err(error) => fail(&format!("cannot listen on {}:{port}: {error}", cli.bind)),
+        Err(error) => fail(&format!("cannot read the port of the live page: {error}")),
     };
-    let url = format!("http://{host}:{actual}{start}");
+    let url = format!("http://{host}:{port}{start}");
     let params = LiveParams {
         listener,
         target,
@@ -184,7 +180,7 @@ struct Announcement {
     review: Option<String>,
     /// `--live` の中継の URL（R-PAGE-MODE）。
     live: Option<String>,
-    /// 自動で開くときの URL。`0.0.0.0` で待つときも手元の loopback（R-SERVE）。
+    /// 自動で開くときの URL。表示する URL と違い、待ち受けているアドレスを使う（R-SERVE）。
     browser: Option<String>,
     /// サーバからの知らせ。起動の行を出すまで溜めておく（R-LIVE）。
     notices: Arc<notice::StderrNotices>,
@@ -233,50 +229,51 @@ struct ReviewStartup {
 /// ここで済ませ、知らせる行は出さずに返す。
 async fn prepare_review(
     cli: &Cli,
+    serving: &Serving,
     source: Arc<dyn ReviewSource>,
     stored_session: Option<&Arc<StoredSession>>,
     results_key: String,
     live: Option<LiveRun>,
     initial_explanation: Option<kemi_core::domain::explanation::ExplanationDocument>,
 ) -> ReviewStartup {
-    let listener = match TcpListener::bind((cli.bind, cli.port)).await {
-        Ok(listener) => listener,
-        Err(error) => fail(&format!(
-            "cannot listen on {}:{}: {error}",
-            cli.bind, cli.port
-        )),
-    };
+    // 中継の待ち受けもここで済ませる。つなぎ先を書いた後に失敗すると `fail` で終わり、書いた
+    // つなぎ先を消す機会が無い（R-AGENT-LINK）。
+    let listeners = Listeners::bind(serving, live.is_some())
+        .await
+        .unwrap_or_else(|message| fail(&message));
+    let bind = serving.bind;
+    let public_host = serving.public_host.as_ref();
     let token = random_token();
     // 共有アドレスは wildcard のときだけ特定する（R-SERVE）。
-    let share_address = if cli.bind.is_unspecified() {
+    let share_address = if bind.is_unspecified() {
         detect_share_address()
     } else {
         None
     };
-    let url_for = |address| {
-        session_url(&listener, &token, session_host(cli.bind, address))
+    let host = announced_host(bind, share_address, public_host);
+    let url_for = |host: &str| {
+        session_url(&listeners.review, &token, host)
             .unwrap_or_else(|error| fail(&error.to_string()))
     };
-    let url = url_for(share_address);
-    // ブラウザは手元の loopback で開く（`0.0.0.0` の表示 URL は LAN アドレス）。
-    let browser_url = (!cli.no_open).then(|| url_for(None));
+    let url = url_for(&host);
+    // ブラウザは待ち受けているアドレスで開く（`0.0.0.0` なら手元の loopback）。このマシンが
+    // 公開用のホスト名を引けるとは限らない。
+    let browser_url = serving
+        .opens_browser
+        .then(|| url_for(&session_host(bind, None).to_string()));
     let warning = if live.is_some() {
-        live_exposure_warning(cli.bind, share_address, None)
+        live_exposure_warning(bind, share_address, public_host)
     } else {
-        exposure_warning(cli.bind, share_address, None)
+        exposure_warning(bind, share_address, public_host)
     };
     let results = ResultStore {
         dir: results_dir(),
         key: results_key,
     };
-    // 中継の待ち受けはつなぎ先を書く前に済ませる。失敗すると `fail` で終わり、書いた
-    // つなぎ先を消す機会が無い（R-AGENT-LINK）。
-    let (live, live_url) = match live {
-        Some(live) => start_live(cli, live, session_host(cli.bind, share_address))
-            .await
-            .unzip(),
-        None => (None, None),
-    };
+    let (live, live_url) = live
+        .zip(listeners.relay)
+        .and_then(|(live, listener)| relay_params(live, listener, &host))
+        .unzip();
     let control = ServeControl::new();
     let (agent, endpoint) =
         start_agent_channel(stored_session.map(Arc::as_ref), cli.explanation.is_some())
@@ -307,7 +304,7 @@ async fn prepare_review(
             .map(|session| session as Arc<dyn SessionSink>),
         notices: notices.clone(),
         share_address,
-        public_host: None,
+        public_host: serving.public_host.clone(),
         agent,
         control: control.clone(),
         live,
@@ -316,7 +313,7 @@ async fn prepare_review(
         watcher: kemi_server::os_watcher(),
     };
     ReviewStartup {
-        listener,
+        listener: listeners.review,
         params,
         control,
         published: Published { endpoint, running },
@@ -327,6 +324,7 @@ async fn prepare_review(
 /// サーブして、submit・保留・実行時エラーのどれかで終わる。
 pub(crate) async fn run_review(
     cli: &Cli,
+    serving: &Serving,
     source: Arc<dyn ReviewSource>,
     stored_session: Option<Arc<StoredSession>>,
     results_key: String,
@@ -344,6 +342,7 @@ pub(crate) async fn run_review(
         announcement,
     } = prepare_review(
         cli,
+        serving,
         source,
         stored_session.as_ref(),
         results_key,

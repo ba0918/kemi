@@ -19,7 +19,7 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | `docs/README.md` | 文書の入口。各ディレクトリの役割といまの文書 |
 | `docs/spec/kemi.md` | 承認済みの本体の仕様の索引。契約（CLI、JSON、性能条件）の正典は、そこから辿る責務ごとのファイル |
 | `CONTEXT.md` | 用語集。二通りに読める語の読みの正典 |
-| `src/main.rs` | CLI の引数の振り分けと、確かめる順。配線は `src/` の `input.rs`（入力からソース）・`review.rs`（起動・サーブ・終わり方。書いて終わるときに消すつなぎ先と起動中の記録は `review/` の下）・`resume.rs`（復元）・`results.rs`（結果ファイル）・`ps.rs`（`kemi ps`。並べ方と出力は `ps/` の下） |
+| `src/main.rs` | CLI の引数の振り分けと、確かめる順。配線は `src/` の `input.rs`（入力からソース）・`review.rs`（起動・サーブ・終わり方。待ち受けと、書いて終わるときに消すつなぎ先と起動中の記録は `review/` の下）・`serving.rs`（引数と環境変数から決める待ち受け方と URL のホスト）・`resume.rs`（復元）・`results.rs`（結果ファイル）・`ps.rs`（`kemi ps`。並べ方と出力は `ps/` の下） |
 | `src/report.rs` | stderr の契約の行、stdout への書き込み、終了コード |
 | `crates/kemi-core/src/domain/` | 純粋なドメイン（整列、コメント、digest、ノイズ判定） |
 | `crates/kemi-core/src/source/` | git / manifest の読み取りアダプタ |
@@ -142,8 +142,8 @@ CSS のセレクタでの click と fill は、`scripts/lib/browser.mjs` の `cl
   100 KB 未満。
 - 配布: Linux x86_64・aarch64（musl 静的）、macOS x86_64・arm64、Windows
   x86_64・arm64（msvc）。
-- セキュリティ: 既定では 127.0.0.1 にだけバインドし、`--bind` で明示したときだけ
-  LAN に公開する（公開時は警告を出す）。URL トークン、Origin / Host 検証。kemi は
+- セキュリティ: 既定では 127.0.0.1 にだけバインドし、`--bind` か環境変数
+  `KEMI_BIND` で指定したときだけ LAN に公開する（公開時は警告を出す）。URL トークン、Origin / Host 検証。kemi は
   git の状態を書き換えない（suggestion の適用はエージェントが行う）。静的 HTML は
   書き出さない。
 - セッション（未 submit のレビュー）は結果ファイルと同じ根の `sessions/` に保存し、

@@ -1251,6 +1251,9 @@ mod conversation_cases;
 #[path = "e2e/digest.rs"]
 mod digest_cases;
 
+#[path = "e2e/environment.rs"]
+mod environment_cases;
+
 #[path = "e2e/explanation.rs"]
 mod explanation_cases;
 
