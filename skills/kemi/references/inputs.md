@@ -76,7 +76,8 @@ reason. When none is left, it also exits `2` instead of picking a port outside t
 `kemi ps --any` lists the reviews that hold ports, and other programs may hold the rest. When the
 last port failed for a reason other than being in use, the error ends with that port and the OS
 error, such as an address this machine does not have. Report either error to the person;
-do not work around it with `--port` or `--bind`, which can print a URL their browser cannot reach.
+do not work around it with `--port`, `--live-port`, or `--bind`, which can print a URL their
+browser cannot reach.
 Launches that serve no review (`--digest`, `--result`, `kemi ps`, `kemi wait`, and the other
 subcommands) ignore these variables.
 
