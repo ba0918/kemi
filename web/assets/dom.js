@@ -285,9 +285,10 @@ function copyByCommand(text) {
   const selection = getSelection();
   const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index)) : [];
   const focused = document.activeElement;
-  // 何かを選んでいないと写さないブラウザがあるので、見えない所に置いて選ぶ。
+  // 何かを選んでいないと写さないブラウザがあるので、見えない所に置いて選ぶ。空文字を写すときも
+  // 選ぶものが要るので、空白を置く（写す文字列は copy イベントで書くので、置いた文字は写らない）。
   const source = el("span");
-  source.textContent = text;
+  source.textContent = text || " ";
   Object.assign(source.style, { position: "fixed", top: "0", clipPath: "inset(50%)", whiteSpace: "pre", userSelect: "text", webkitUserSelect: "text" });
   /** @param {ClipboardEvent} event */
   const write = (event) => {
