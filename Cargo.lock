@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "kemi"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "getrandom",
  "inquire",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "kemi-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "libc",
  "miniz_oxide",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "kemi-server"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "axum",
  "base64",
@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "kemi-webview"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "rust-embed",
 ]

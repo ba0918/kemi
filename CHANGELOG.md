@@ -5,6 +5,8 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
 ### 追加
 
 - 環境変数を設定しておくと、引数なしで起動した kemi が、別ホストのブラウザから開ける URL を出す。
@@ -828,7 +830,8 @@ kemi の版ごとの変更。版の正典はルート `Cargo.toml` の `version`
 - GitHub Releases に Linux（x86_64 / aarch64、musl 静的）と macOS（x86_64 / arm64）の
   アーカイブを置く。`mise use -g github:ba0918/kemi` で入る。
 
-[Unreleased]: https://github.com/ba0918/kemi/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/ba0918/kemi/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ba0918/kemi/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/ba0918/kemi/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/ba0918/kemi/compare/v0.4.6...v0.5.0
 [0.4.6]: https://github.com/ba0918/kemi/compare/v0.4.5...v0.4.6
