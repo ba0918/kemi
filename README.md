@@ -220,8 +220,9 @@ export KEMI_PORT_RANGE=8000-8009   # take the lowest free port when --port is no
 export KEMI_NO_OPEN=1              # do not open a browser on the server
 ```
 
-Each one works on its own, and flags take precedence. An invalid value, or a
-range with no free port, stops kemi with exit code `2` before it prints a URL.
+Each one works on its own. Flags take precedence, and a variable that flags
+override is not read. An invalid value in a variable kemi reads, or a range with
+no port it can listen on, stops kemi with exit code `2` before it prints a URL.
 See the [input reference](skills/kemi/references/inputs.md#environment-variables)
 for the accepted values.
 
