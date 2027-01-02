@@ -190,9 +190,9 @@ fn a_range_with_every_port_in_use_refuses_to_start() {
     );
 }
 
-/// 使用中でない失敗（ここでは、このマシンに無いアドレス）では、空きが無いとは言わない。
+/// 使用中でない失敗（ここでは、このマシンに無いアドレス）を、番号が埋まっているとだけ伝えない。
 #[test]
-fn an_address_this_machine_does_not_have_is_not_reported_as_a_full_range() {
+fn a_range_on_an_address_this_machine_does_not_have_tells_the_error_of_the_last_port() {
     let (dir, state) = (TempDir::new(), TempDir::new());
     worktree_fixture(&dir);
 
@@ -211,10 +211,44 @@ fn an_address_this_machine_does_not_have_is_not_reported_as_a_full_range() {
     );
 
     let stderr = refused_stderr(&output);
+    let reason = stderr
+        .strip_prefix(&format!(
+            "kemi: no free port in KEMI_PORT_RANGE {FIRST}-{SECOND} on 192.0.2.1; \
+             `kemi ps` lists kemi's reviews, and other programs may hold the rest (port {SECOND}: "
+        ))
+        .and_then(|rest| rest.strip_suffix(")\n"));
     assert!(
-        stderr.starts_with(&format!("kemi: cannot listen on 192.0.2.1:{FIRST}: ")),
+        reason.is_some_and(|reason| !reason.is_empty() && !reason.contains('\n')),
         "{stderr}"
     );
+}
+
+/// 範囲を使わない起動では、待ち受けられない理由をそのまま伝える。
+#[test]
+fn a_port_given_by_a_flag_is_refused_without_mentioning_the_range() {
+    let (dir, state) = (TempDir::new(), TempDir::new());
+    worktree_fixture(&dir);
+
+    for port in [FIRST, 0] {
+        let output = run_command(
+            &mut worktree_command(
+                &dir,
+                &state,
+                &[
+                    ("KEMI_BIND", "192.0.2.1"),
+                    ("KEMI_PORT_RANGE", &range(FIRST, SECOND)),
+                ],
+                &["--port", &port.to_string()],
+            ),
+            None,
+        );
+
+        let stderr = refused_stderr(&output);
+        assert!(
+            stderr.starts_with(&format!("kemi: cannot listen on 192.0.2.1:{port}: ")),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]
