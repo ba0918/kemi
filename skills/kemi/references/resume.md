@@ -33,7 +33,8 @@ lines: id, last update, workspace, mode, seen/total, newest first. It exits `0`,
 empty stdout when none exist. In a terminal, cancelling the chooser (Esc or Ctrl+C) exits
 `130`; no review starts and no resume line is printed.
 
-`--resume` takes only `--port`, `--bind`, `--no-open`, `--serve`, and `--live-port`.
+`--resume` takes only `--port`, `--bind`, `--no-open`, `--serve`, and `--live-port`. The
+[environment variables](inputs.md#environment-variables) apply as on any other launch.
 An input mode, `--digest`, or `--explanation` beside it is a usage error (exit `2`).
 `--digest` and `--result` never create sessions. To change a resumed explanation, use
 [explain](explanation-update.md#updating-the-explanation), not the original explanation file.

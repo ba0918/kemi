@@ -29,8 +29,8 @@ Other flags worth knowing:
 | Flag | Meaning |
 |---|---|
 | `--no-open` | do not open a browser. Use it whenever a browser should not appear on the person's machine |
-| `--port <n>` | listen on a fixed port; the default `0` picks a free one |
-| `--bind <addr>` | listen address as an IPv4 literal; the default `127.0.0.1` keeps the page local, while `0.0.0.0` listens on every IPv4 interface and exposes it to the network |
+| `--port <n>` | listen on a fixed port; `0` picks a free one. Left out, `KEMI_PORT_RANGE` applies, and without it a free port is picked |
+| `--bind <addr>` | listen address as an IPv4 literal. Left out, `KEMI_BIND` applies, and without it `127.0.0.1` keeps the page local; `0.0.0.0` listens on every IPv4 interface and exposes it to the network |
 | `--focus <path>` | a JSON file that adds focus marks and watch points to any input mode |
 | `--explanation <file>` | initial UTF-8 explanation JSON, read from a file rather than stdin |
 | `--base <dir>` | where relative paths in a manifest and in `--focus` resolve from; default `.` |
@@ -47,6 +47,39 @@ The `--focus` file looks like this:
 A group id is `all` for the final form, the full commit sha for a per-commit group, `worktree`,
 `staged`, or an id you chose in a manifest. An id or a path that does not exist is an error
 (exit `2`); kemi never quietly ignores one.
+
+## Environment variables
+
+Every launch that serves a review, `--resume` included, reads these unless its flags override them.
+They are the person's settings for a browser on another machine.
+
+| Variable | Value | Meaning |
+|---|---|---|
+| `KEMI_BIND` | an IPv4 literal | listen address when `--bind` is left out |
+| `KEMI_PUBLIC_HOST` | an IPv4 address other than `0.0.0.0`, or a host name, without scheme, port, or path. See the shape below | host shown in `kemi: <url>`, `kemi: live <url>`, and `kemi ps`, and accepted from pages opened by that name. It does not change the listen address |
+| `KEMI_PORT_RANGE` | `<n>-<m>`, such as `8000-8009` | the review page takes the lowest free port of the range when `--port` is left out, and so does the `--live` page when `--live-port` is left out. An explicit `0` picks a free port outside this rule |
+| `KEMI_NO_OPEN` | `1` | do not open a browser, as with `--no-open` |
+
+A host name in `KEMI_PUBLIC_HOST` has at most 253 characters. Each of its dot-separated labels has
+1 to 63 ASCII letters, digits, and `-`, and neither starts nor ends with `-`. The last label is not
+a number, decimal or `0x` hexadecimal (`192.0.2.300`, `123`, `devbox.0x10`), because browsers read
+such a name as an IPv4 address.
+
+An empty value counts as unset. A malformed value is an error (exit `2`, before any URL) that
+names the variable and its value. A variable that flags override is not read, so its value cannot
+be an error: `KEMI_BIND` with `--bind`, `KEMI_NO_OPEN` with `--no-open`, and `KEMI_PORT_RANGE` with
+`--port` (a `--live` review, resumed or not, needs `--live-port` as well). `KEMI_PUBLIC_HOST` has no
+flag and is always read.
+
+kemi tries the ports of the range in order and skips each one it cannot listen on, whatever the
+reason. When none is left, it also exits `2` instead of picking a port outside the range:
+`kemi ps --any` lists the reviews that hold ports, and other programs may hold the rest. When the
+last port failed for a reason other than being in use, the error ends with that port and the OS
+error, such as an address this machine does not have. Report either error to the person;
+do not work around it with `--port`, `--live-port`, or `--bind`, which can print a URL their
+browser cannot reach.
+Launches that serve no review (`--digest`, `--result`, `kemi ps`, `kemi wait`, and the other
+subcommands) ignore these variables.
 
 ## Surveying a large change first
 

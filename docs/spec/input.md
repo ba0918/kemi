@@ -195,9 +195,9 @@ focus と note を後付けする。パスは `--base` 相対。
 | フラグ | 意味 |
 |---|---|
 | `--base <dir>` | manifest と `--focus` の相対パス解決の基準（既定 `.`） |
-| `--port <n>` | 待ち受けポート（既定 0 = 空きを選ぶ） |
-| `--bind <addr>` | 待ち受ける IPv4 アドレス（既定 `127.0.0.1`。`0.0.0.0` は全 IPv4 インターフェース） |
-| `--no-open` | ブラウザを自動で開かない |
+| `--port <n>` | 待ち受けポート（0 = 空きを選ぶ。省くと `KEMI_PORT_RANGE`、それも無ければ空きを選ぶ） |
+| `--bind <addr>` | 待ち受ける IPv4 アドレス（省くと `KEMI_BIND`、それも無ければ `127.0.0.1`。`0.0.0.0` は全 IPv4 インターフェース） |
+| `--no-open` | ブラウザを自動で開かない（`KEMI_NO_OPEN=1` でも開かない） |
 | `--digest` | ページを出さず `R-DIGEST` の JSON を stdout に出して終了 |
 | `--digest-top <n>` | digest のトップファイル数（既定 100） |
 | `--serve` | 互換のための受理のみ（既定で常にサーブする） |
@@ -208,7 +208,40 @@ focus と note を後付けする。パスは `--base` 相対。
 | `--workspace <path>` | `--result` と一緒に使う。結果を探す場所を起動ディレクトリの代わりに指定する |
 | `--resume [<id>]` | 保留したセッションを復元する。`id` を省略すると対話で選ぶ（`R-SESSION`） |
 | `--live <url\|ファイル>` | 動いているページか手元の HTML ファイルのレビュー。組めるフラグは [live.md](live.md#r-page-mode-起動) |
-| `--live-port <n>` | `--live` の中継の待ち受けポート（既定 0 = 空きを選ぶ） |
+| `--live-port <n>` | `--live` の中継の待ち受けポート（0 = 空きを選ぶ。省くと `KEMI_PORT_RANGE`、それも無ければ空きを選ぶ） |
+
+レビューをサーブする起動（`--resume` を含む）は、次の環境変数を読む。引数があれば引数が優先する。
+働きは [R-SERVE](serve.md#r-serve-配信モデル) にある。
+
+| 環境変数 | 値 | 意味 |
+|---|---|---|
+| `KEMI_BIND` | IPv4 アドレスのリテラル | `--bind` が無いときの待ち受けアドレス |
+| `KEMI_PUBLIC_HOST` | IPv4 アドレスかホスト名。ポート、スキーム、パスは含めない。形は下の「公開用のホスト名の形」 | URL に出すホスト（公開用のホスト名） |
+| `KEMI_PORT_RANGE` | `<n>-<m>`（1 以上 65535 以下、n は m 以下。両端を含む） | `--port` が無いときのレビュー画面のポートと、`--live-port` が無いときの中継のポートを取る範囲 |
+| `KEMI_NO_OPEN` | `1` | ブラウザを自動で開かない |
+
+- 値が空文字の環境変数は、設定していないものとして扱う。
+- 値が上の形でない環境変数があるとき（`KEMI_PORT_RANGE=8000`、`KEMI_NO_OPEN=true`、
+  `KEMI_PUBLIC_HOST=http://myhost` など）は、使い方の誤りと同じく、どの環境変数のどの値が不正かを
+  stderr に出して、URL を出す前に終了コード 2 で終わる。警告を出して既定で起動することはしない。
+  引数が優先して使われない環境変数は読まず、値が不正でも失敗しない。`--bind` があるときの
+  `KEMI_BIND`、`--no-open` があるときの `KEMI_NO_OPEN`、その起動で待ち受けるポートのすべてに
+  引数の指定があるとき（`--live` でなければ `--port`、`--live` なら `--port` と `--live-port` の
+  両方）の `KEMI_PORT_RANGE` がこれに当たる。`KEMI_PUBLIC_HOST` は対応する引数が無いので、
+  サーブする起動では常に読む。
+- 公開用のホスト名の形。値は先に IPv4 アドレスのリテラルとして読み、読めなければホスト名として
+  検査する。
+  - IPv4 アドレスは、`0.0.0.0` 以外を受理する（`0.0.0.0` はブラウザで開ける URL にならない）。
+    そのマシンのアドレスかどうかは検査しない。
+  - ホスト名は、`.` で区切ったラベルの並びで、全体が 253 文字以下。各ラベルは 1 文字以上
+    63 文字以下で、ASCII の英数字と `-` だけから成り、先頭と末尾は `-` でない。
+  - 最後のラベルが数字だけのホスト名（`192.0.2.300`、`123`）と、最後のラベルが `0x` か `0X` で
+    始まり残りが 16 進数の数字だけのホスト名（`0x7f000001`、`0x`、`devbox.0x10`）は受理しない。
+    ブラウザがこれらを IPv4 アドレスとして読み、表示した URL と違う相手を開くため。
+    `0x10.example` や `devbox.0xg` は受理する。
+- サーブしない起動（`--digest`、`--result`、`kemi ps`、`kemi wait` など）は、これらの環境変数を
+  読まず、値が不正でも失敗しない。`id` を省略した `--resume` は、復元するセッションが決まって
+  サーブを始めるときに読む。一覧を出すだけで終わるときと、選ばずにやめたときは読まない。
 
 - manifest を省略した場合、`--from` / `--worktree` / `--staged` / `--live` / `--result` /
   `--resume` のいずれかが必要。`kemi wait` と `kemi reply` はレビューを始めないサブコマンドで、
@@ -241,10 +274,23 @@ focus と note を後付けする。パスは `--base` 相対。
 - `kemi --worktree --bind localhost`（ホスト名）、`kemi --worktree --bind ::1`
   （IPv6）、`kemi --result --bind 0.0.0.0`（`--result` との排他）が、それぞれ
   終了コード 2 で終わる。
+- `KEMI_PORT_RANGE=abc kemi --worktree`、`KEMI_PORT_RANGE=8000 kemi --worktree`、
+  `KEMI_BIND=localhost kemi --worktree`、`KEMI_PUBLIC_HOST=http://myhost kemi --worktree`、
+  `KEMI_NO_OPEN=true kemi --worktree` が、それぞれ環境変数の名前と値を stderr に出し、
+  URL の行を出さずに終了コード 2 で終わる。
+- `KEMI_BIND= kemi --worktree --no-open`（空文字）が、設定なしと同じく `127.0.0.1` で起動する。
+- `KEMI_PORT_RANGE=abc kemi --result` が、環境変数を理由に失敗しない。
+- `KEMI_BIND=localhost kemi --worktree --bind 127.0.0.1`、`KEMI_PORT_RANGE=abc kemi --worktree
+  --port 0`、`KEMI_NO_OPEN=true kemi --worktree --no-open` が、環境変数を理由に失敗せず起動する。
+  `KEMI_PORT_RANGE=abc kemi --live <url> --port 0`（`--live-port` なし）は終了コード 2 で終わる。
+- `KEMI_PUBLIC_HOST` が `0.0.0.0`、`192.0.2.300`、`123`、`0x7f000001`、`devbox.0x10`、`-myhost`、
+  `my..host`、`myhost.` のとき、それぞれ終了コード 2 で終わる。`myhost`、`192.0.2.10`、
+  `0x10.example`、`devbox.0xg` のときは起動する。
 
 **反例**
 
 - `--out` が黙って無視され、ファイルが出ないまま成功扱いになる。
+- 不正な値の環境変数が黙って無視され、`http://127.0.0.1:...` の URL で起動する。
 - `--result` なしの `--any` が黙って無視され、レビューが始まる。
 - `--resume` に元のモードのフラグを足すと、黙って無視されてセッションと違うレビューが始まる。
 - URL の行が stdout に出て、submit の JSON と混ざる。

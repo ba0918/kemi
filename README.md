@@ -209,6 +209,23 @@ Use the network URL printed by kemi. Anyone who can reach that port and knows
 the URL can read the changes and submit a review. The connection uses plain
 HTTP. With `--live`, it also exposes the page under development.
 
+To get a URL that opens from another device every time, without flags, set these
+environment variables, for example in your shell profile on a remote development
+server:
+
+```sh
+export KEMI_BIND=0.0.0.0           # listen address when --bind is not given
+export KEMI_PUBLIC_HOST=myhost     # host name shown in the URL
+export KEMI_PORT_RANGE=8000-8009   # take the lowest free port when --port is not given
+export KEMI_NO_OPEN=1              # do not open a browser on the server
+```
+
+Each one works on its own. Flags take precedence, and a variable that flags
+override is not read. An invalid value in a variable kemi reads, or a range with
+no port it can listen on, stops kemi with exit code `2` before it prints a URL.
+See the [input reference](skills/kemi/references/inputs.md#environment-variables)
+for the accepted values.
+
 Your firewall or network may block the port. WSL2 may also need Windows-side
 firewall and forwarding settings. kemi does not change those settings.
 

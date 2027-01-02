@@ -29,7 +29,7 @@ import { join, resolve } from 'node:path';
 
 import { browserSession, visible } from './lib/browser.mjs';
 import { gitIn, temporaryDirectory } from './lib/fixture.mjs';
-import { getJson, isolatedEnvironment, launchKemi, postJson, runKemi, stopKemi } from './lib/kemi.mjs';
+import { getJson, inheritedEnvironment, isolatedEnvironment, launchKemi, postJson, runKemi, stopKemi } from './lib/kemi.mjs';
 import { until } from './lib/wait.mjs';
 
 if (!process.argv[2]) {
@@ -676,7 +676,7 @@ try {
 // (13) エージェントがつながれないレビュー（状態の置き場所が決まらず、review の行もエンドポイントも無い）でも、
 // 「Hand to agent」は押せないまま出て、写すコマンドは無く、つながれないことを言う。
 const aloneFixture = await makeFixture();
-const aloneEnv = { ...process.env };
+const aloneEnv = inheritedEnvironment();
 for (const name of ['XDG_STATE_HOME', 'HOME', 'LOCALAPPDATA']) delete aloneEnv[name];
 const alone = await launchKemi(binary, { cwd: aloneFixture, args: ['--worktree'], env: aloneEnv });
 try {

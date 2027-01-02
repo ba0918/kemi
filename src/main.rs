@@ -13,6 +13,7 @@ mod report;
 mod results;
 mod resume;
 mod review;
+mod serving;
 mod session;
 
 use std::path::PathBuf;
@@ -30,6 +31,7 @@ use report::{fail, warn};
 use results::{endpoints_dir, print_result, sessions_dir};
 use resume::run_resume;
 use review::{LiveRun, run_review};
+use serving::Serving;
 
 const USAGE: &str = "\
 kemi: usage:
@@ -49,17 +51,23 @@ common flags:
   --explanation <file>  initial explanation JSON (never reads stdin)
   --base <dir>       base for manifest and --focus relative paths (default .)
   --group-by <mode>  group unit at startup: file (final form) | commit (per commit). default file
-  --port <n>         listen port (default 0 = pick a free one)
-  --bind <addr>      listen address as an IPv4 literal (default 127.0.0.1)
+  --port <n>         listen port (0 = pick a free one; default: KEMI_PORT_RANGE, else 0)
+  --bind <addr>      listen address as an IPv4 literal (default: KEMI_BIND, else 127.0.0.1)
   --no-open          do not open the browser automatically
   --serve            accepted for compatibility (serving is always on)
   --digest           print a digest to stdout and exit
   --digest-top <n>   number of top files in the digest (default 100)
-  --live-port <n>    listen port of the --live page (default 0 = pick a free one)
+  --live-port <n>    listen port of the --live page (0 = pick a free one; default: KEMI_PORT_RANGE, else 0)
 
 flags used with --result:
   --any              print the latest result regardless of location
-  --workspace <path> print the result for this place instead of the launch directory";
+  --workspace <path> print the result for this place instead of the launch directory
+
+environment variables read when serving a review (flags win):
+  KEMI_BIND=<addr>         listen address as an IPv4 literal
+  KEMI_PUBLIC_HOST=<name>  host name to show in the URLs and accept from the page
+  KEMI_PORT_RANGE=<n>-<m>  take the ports from this range, lowest free one first
+  KEMI_NO_OPEN=1           do not open the browser automatically";
 
 #[tokio::main]
 async fn main() {
@@ -173,6 +181,9 @@ async fn main() {
         }
     }
 
+    // セッションを作る前に検査する。不正な値で終わるときに、空のセッションを残さない。
+    let serving = Serving::from_process(&cli, matches!(input, InputMode::Live(_)))
+        .unwrap_or_else(|message| fail(&message));
     let stored_session = open_session(&input, &place, manifest_title);
     let initial_explanation = cli.explanation.as_ref().map(|file| {
         let text = std::fs::read_to_string(file)
@@ -204,6 +215,7 @@ async fn main() {
     };
     run_review(
         &cli,
+        &serving,
         source,
         stored_session,
         results_key,

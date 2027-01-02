@@ -23,8 +23,9 @@ use kemi_core::source::git::{GitMode, GitSource, GroupBy, UNTRACKED_LIMIT};
 use kemi_core::source::manifest::ManifestSource;
 use kemi_core::source::{FileContent, FileOrigin, FocusSource, ReviewSource, SourceError};
 use kemi_server::{
-    AgentParams, Asset, Assets, Notice, NoticeSink, ResultSaveError, ResultSink, ServeOutcome,
-    ServeParams, SessionSink, bind_agent_listener, serve, session_host, session_url,
+    AgentParams, Asset, Assets, Notice, NoticeSink, PublicHost, ResultSaveError, ResultSink,
+    ServeOutcome, ServeParams, SessionSink, announced_host, bind_agent_listener, serve,
+    session_host, session_url,
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -344,6 +345,7 @@ struct Launch {
     source: Arc<dyn ReviewSource>,
     bind: Ipv4Addr,
     share_address: Option<Ipv4Addr>,
+    public_host: Option<PublicHost>,
     session: Option<Arc<dyn SessionSink>>,
     results: Option<Arc<dyn ResultSink>>,
     agent: Option<AgentParams>,
@@ -359,6 +361,7 @@ impl Launch {
             source,
             bind: Ipv4Addr::LOCALHOST,
             share_address: None,
+            public_host: None,
             session: None,
             results: None,
             agent: None,
@@ -404,6 +407,15 @@ impl TestServer {
         .await
     }
 
+    /// 公開用のホスト名を設定したサーバ。
+    async fn start_public(public_host: &str) -> Self {
+        TestServer::launch(Launch {
+            public_host: Some(public_host.parse().unwrap()),
+            ..Launch::new(Arc::new(FakeSource::new()))
+        })
+        .await
+    }
+
     async fn start_source(source: Arc<dyn ReviewSource>) -> Self {
         TestServer::launch(Launch::new(source)).await
     }
@@ -422,6 +434,7 @@ impl TestServer {
             session: launch.session,
             notices: notices.clone(),
             share_address: launch.share_address,
+            public_host: launch.public_host,
             agent: launch.agent,
             control: launch.control.clone(),
             live: None,

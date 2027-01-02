@@ -13,6 +13,7 @@ use crate::cli::Cli;
 use crate::report::{self, fail, warn};
 use crate::results::{endpoints_dir, results_unset_reason, sessions_dir, tidying_session_store};
 use crate::review::{LiveRun, run_review};
+use crate::serving::Serving;
 use crate::session;
 
 /// `--resume`: セッションを開き、凍結したレビューをサーブする（R-SESSION）。
@@ -29,6 +30,13 @@ pub(crate) async fn run_resume(cli: &Cli) -> ! {
         Some(None) => choose_session(&store),
         None => unreachable!("run_resume is called only with --resume"),
     };
+    // 復元を始める前に検査する。復元を始めると、セッションのロックを取り、前の記録を消す。
+    // `--live` かどうかで読む環境変数が変わるので、モードだけをロックを取らずに先に読む。
+    let mode = store
+        .mode(&id)
+        .unwrap_or_else(|error| fail(&error.to_string()));
+    let serving =
+        Serving::from_process(cli, mode.is_live()).unwrap_or_else(|message| fail(&message));
     let stored = match StoredSession::resume(&store, &id) {
         Ok(stored) => stored,
         Err(error) => fail(&error.to_string()),
@@ -68,6 +76,7 @@ pub(crate) async fn run_resume(cli: &Cli) -> ! {
     };
     run_review(
         cli,
+        &serving,
         source,
         Some(Arc::new(stored)),
         info.workspace_key,

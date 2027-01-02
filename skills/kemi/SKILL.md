@@ -28,6 +28,10 @@ Read [inputs](references/inputs.md) for manifests, commit grouping, focus marks,
 optional flags, and [live review](references/live.md) for `--live` and its page comments. Use
 `--no-open` when a browser should not appear on the person's machine. The default bind is
 `127.0.0.1`; use `--bind` only for intended network exposure (the URL and API are plain HTTP).
+The person may have set [environment variables](references/inputs.md#environment-variables) that
+choose the address, the ports, and the host name in the URL. Flags override them, so leave out
+`--bind`, `--port`, and `--live-port` unless the person asked for them, and share the printed
+URL unchanged.
 For approval, name the exact bytes in the progress message that shares the URL; that message
 is your record. A manifest also carries them in `approval`, returned unchanged and not checked
 by kemi. Git inputs return `approval: []`: name the full base and head SHAs of a commit range,

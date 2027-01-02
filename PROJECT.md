@@ -19,7 +19,7 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | `docs/README.md` | 文書の入口。各ディレクトリの役割といまの文書 |
 | `docs/spec/kemi.md` | 承認済みの本体の仕様の索引。契約（CLI、JSON、性能条件）の正典は、そこから辿る責務ごとのファイル |
 | `CONTEXT.md` | 用語集。二通りに読める語の読みの正典 |
-| `src/main.rs` | CLI の引数の振り分けと、確かめる順。配線は `src/` の `input.rs`（入力からソース）・`review.rs`（起動・サーブ・終わり方。書いて終わるときに消すつなぎ先と起動中の記録は `review/` の下）・`resume.rs`（復元）・`results.rs`（結果ファイル）・`ps.rs`（`kemi ps`。並べ方と出力は `ps/` の下） |
+| `src/main.rs` | CLI の引数の振り分けと、確かめる順。配線は `src/` の `input.rs`（入力からソース）・`review.rs`（起動・サーブ・終わり方。待ち受けと、書いて終わるときに消すつなぎ先と起動中の記録は `review/` の下）・`serving.rs`（引数と環境変数から決める待ち受け方と URL のホスト）・`resume.rs`（復元）・`results.rs`（結果ファイル）・`ps.rs`（`kemi ps`。並べ方と出力は `ps/` の下） |
 | `src/report.rs` | stderr の契約の行、stdout への書き込み、終了コード |
 | `crates/kemi-core/src/domain/` | 純粋なドメイン（整列、コメント、digest、ノイズ判定） |
 | `crates/kemi-core/src/source/` | git / manifest の読み取りアダプタ |
@@ -101,6 +101,7 @@ Rust の workspace。ドメインは純粋関数、HTTP は axum、フロント�
 | Measure | `scripts/measure-startup.sh <fixture> <target/release/kemi>` / `scripts/measure-range.sh <fixture> <target/release/kemi> <commit\|file\|busy>` |
 | Browser（実バイナリ） | `node scripts/test-rendered-view.mjs <target/release/kemi>` / `node scripts/test-narrow-screen.mjs <target/release/kemi>` / `node scripts/test-agent-channel.mjs <target/release/kemi>`（agent-browser をローカルに入れて実行） |
 | Browser（コメント札のレイアウト） | `node scripts/test-comment-chip-layout.mjs <target/release/kemi>`（agent-browser が要る） |
+| Browser（コピーの操作） | `node scripts/test-copy.mjs <target/release/kemi>`（agent-browser が要る。`navigator.clipboard` の有るページと無いページで、ファイルのパス・コードのブロック・エージェントに渡すコマンド・結果の JSON を写して貼り付ける） |
 | Browser（コードの見方の操作の細部） | `node scripts/test-review-interactions.mjs <target/release/kemi>`（agent-browser が要る。行に乗せたときの本文の位置、コメントの編集の suggestion、確認ダイアログのフォーカス、`?` のキー操作の一覧） |
 | Browser（偽サーバ） | `node scripts/test-horizontal-scroll.mjs`（agent-browser が要る。`web/` は自前の HTTP サーバから配るので引数は無い） |
 | Browser（`--live`） | `node scripts/test-live.mjs <target/release/kemi> [<場面>...]`（agent-browser が要る。場面は `scripts/live/` の場面の関数の名前で、並べた順に走る。省くと全部。`<場面>:<値>` は値を受け取る場面にだけ渡せる。場面が落ちても残りの場面を走らせ、最後に落ちた場面を並べて 0 でない終了コードで終わる） |
@@ -142,8 +143,8 @@ CSS のセレクタでの click と fill は、`scripts/lib/browser.mjs` の `cl
   100 KB 未満。
 - 配布: Linux x86_64・aarch64（musl 静的）、macOS x86_64・arm64、Windows
   x86_64・arm64（msvc）。
-- セキュリティ: 既定では 127.0.0.1 にだけバインドし、`--bind` で明示したときだけ
-  LAN に公開する（公開時は警告を出す）。URL トークン、Origin / Host 検証。kemi は
+- セキュリティ: 既定では 127.0.0.1 にだけバインドし、`--bind` か環境変数
+  `KEMI_BIND` で指定したときだけ LAN に公開する（公開時は警告を出す）。URL トークン、Origin / Host 検証。kemi は
   git の状態を書き換えない（suggestion の適用はエージェントが行う）。静的 HTML は
   書き出さない。
 - セッション（未 submit のレビュー）は結果ファイルと同じ根の `sessions/` に保存し、
