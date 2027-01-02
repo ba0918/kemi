@@ -248,15 +248,32 @@ async fn post_with_an_origin_in_another_case_than_the_public_host_rejected() {
     assert_eq!(status, 403);
 }
 
+/// 63 文字のラベル 3 つと、`last` 文字のラベル 1 つを `.` でつないだ名前。
+fn long_name(last: usize) -> String {
+    let label = "a".repeat(63);
+    format!("{label}.{label}.{label}.{}", "a".repeat(last))
+}
+
 #[test]
-fn public_host_accepts_names_and_addresses_up_to_253_characters() {
-    let longest = "a".repeat(253);
+fn public_host_accepts_addresses_and_names_up_to_253_characters() {
+    let longest = long_name(61);
+    assert_eq!(longest.len(), 253);
+    let longest_label = "a".repeat(63);
     for name in [
         "myhost",
-        "my-host.example.net",
+        "MyHost",
+        "my-host.example",
+        "my--host",
         "192.0.2.10",
+        "127.0.0.1",
         "A1",
-        "7",
+        "7up",
+        "ox",
+        "7.example",
+        "0x10.example",
+        "0xyz.example",
+        "devbox.0xg",
+        &longest_label,
         &longest,
     ] {
         let host: PublicHost = name.parse().unwrap_or_else(|_| panic!("{name}"));
@@ -266,23 +283,47 @@ fn public_host_accepts_names_and_addresses_up_to_253_characters() {
 
 #[test]
 fn public_host_refuses_what_cannot_be_the_host_of_a_url() {
-    let too_long = "a".repeat(254);
+    let too_long = long_name(62);
+    assert_eq!(too_long.len(), 254);
+    let too_long_label = format!("{}.example", "a".repeat(64));
     for name in [
         "",
         ".",
         "myhost.",
         ".myhost",
+        "my..host",
         "-myhost",
         "myhost-",
+        "my-.host",
+        "my.-host",
         "http://myhost",
-        "myhost:8000",
+        "myhost:80",
         "myhost/path",
         "my_host",
         "my host",
         " myhost",
         "ホスト",
         "::1",
+        &too_long_label,
         &too_long,
+    ] {
+        assert!(name.parse::<PublicHost>().is_err(), "{name:?}");
+    }
+}
+
+/// ブラウザはこれらを IPv4 アドレスとして読み、表示した URL と違う相手を開く。
+#[test]
+fn public_host_refuses_what_a_browser_reads_as_another_address() {
+    for name in [
+        "0.0.0.0",
+        "192.0.2.300",
+        "192.0.2",
+        "123",
+        "devbox.123",
+        "0x7f000001",
+        "0X1F",
+        "0x",
+        "devbox.0x10",
     ] {
         assert!(name.parse::<PublicHost>().is_err(), "{name:?}");
     }

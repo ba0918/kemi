@@ -412,6 +412,47 @@ fn the_live_url_and_kemi_ps_show_the_public_host_on_loopback_too() {
     assert_eq!(ps_row(&listed, &id)["live_url"], live);
 }
 
+#[test]
+fn the_review_starts_only_with_a_public_host_that_browsers_open_as_written() {
+    let (dir, state) = (TempDir::new(), TempDir::new());
+    worktree_fixture(&dir);
+    for host in [
+        "0.0.0.0",
+        "192.0.2.300",
+        "123",
+        "0x7f000001",
+        "devbox.0x10",
+        "-myhost",
+        "my..host",
+        "myhost.",
+    ] {
+        let output = run_command(
+            &mut worktree_command(&dir, &state, &[("KEMI_PUBLIC_HOST", host)], &[]),
+            None,
+        );
+
+        let stderr = refused_stderr(&output);
+        assert!(
+            stderr.starts_with(&format!("kemi: invalid KEMI_PUBLIC_HOST={host}: ")),
+            "{stderr}"
+        );
+    }
+    for host in ["192.0.2.10", "0x10.example", "devbox.0xg"] {
+        let kemi = Kemi::start(&mut worktree_command(
+            &dir,
+            &state,
+            &[("KEMI_PUBLIC_HOST", host)],
+            &[],
+        ));
+
+        assert!(
+            kemi.url.starts_with(&format!("http://{host}:")),
+            "{}",
+            kemi.url
+        );
+    }
+}
+
 // ---- 値の検査と、読まない起動 ----
 
 #[test]
