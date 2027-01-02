@@ -56,6 +56,28 @@ fn session_read_rejects_an_id_that_is_not_a_ulid() {
 }
 
 #[test]
+fn the_mode_of_a_session_can_be_read_while_it_is_running() {
+    let scratch = Scratch::new("session");
+    let store = SessionStore::new(scratch.dir());
+    let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    let mut open = store.create(info(id, 100)).unwrap();
+    open.save_state_at(state_with_comment(), 100).unwrap();
+    std::fs::copy(
+        scratch.dir().join(format!("{id}.session")),
+        scratch.0.join("sentinel.session"),
+    )
+    .unwrap();
+
+    assert_eq!(store.mode(id).unwrap(), info(id, 100).mode);
+    for unknown in ["01HF7YAT00ZZZZZZZZZZZZZZZZ", "../sentinel"] {
+        assert!(
+            matches!(store.mode(unknown), Err(SessionError::NotFound { .. })),
+            "{unknown}"
+        );
+    }
+}
+
+#[test]
 fn a_running_session_is_told_apart_from_a_dead_one() {
     let scratch = Scratch::new("session");
     let store = SessionStore::new(scratch.dir());

@@ -466,8 +466,11 @@ fn an_invalid_variable_is_named_with_its_value_before_any_url() {
         ("KEMI_PUBLIC_HOST", "http://myhost"),
         ("KEMI_NO_OPEN", "true"),
     ] {
+        // `--no-open` があると `KEMI_NO_OPEN` は読まれないので、ここでは付けない。
         let output = run_command(
-            &mut worktree_command(&dir, &state, &[(name, value)], &[]),
+            kemi_command(&dir.path, &state.path)
+                .arg("--worktree")
+                .env(name, value),
             None,
         );
 
@@ -480,21 +483,39 @@ fn an_invalid_variable_is_named_with_its_value_before_any_url() {
 }
 
 #[test]
-fn an_invalid_variable_is_refused_even_when_a_flag_overrides_it() {
+fn an_invalid_variable_does_not_stop_a_review_whose_flags_override_it() {
     let (dir, state) = (TempDir::new(), TempDir::new());
     worktree_fixture(&dir);
 
-    let output = run_command(
-        &mut worktree_command(
-            &dir,
-            &state,
-            &[("KEMI_BIND", "localhost")],
-            &["--bind", "127.0.0.1"],
-        ),
-        None,
-    );
+    let kemi = Kemi::start(&mut worktree_command(
+        &dir,
+        &state,
+        &[
+            ("KEMI_BIND", "localhost"),
+            ("KEMI_PORT_RANGE", "abc"),
+            ("KEMI_NO_OPEN", "true"),
+        ],
+        &["--bind", "127.0.0.1", "--port", "0"],
+    ));
 
-    assert!(refused_stderr(&output).contains("KEMI_BIND"));
+    assert!(kemi.url.starts_with("http://127.0.0.1:"), "{}", kemi.url);
+}
+
+#[test]
+fn an_invalid_range_stops_a_live_review_until_both_ports_have_flags() {
+    let (dir, state) = (TempDir::new(), TempDir::new());
+    worktree_fixture(&dir);
+    let live = |ports: &[&str]| {
+        let mut command = live_command(&dir, &state, Ipv4Addr::LOCALHOST, "abc");
+        command.args(ports);
+        command
+    };
+
+    let refused = run_command(&mut live(&["--port", "0"]), None);
+    let mut started = Kemi::start(&mut live(&["--port", "0", "--live-port", "0"]));
+
+    assert!(refused_stderr(&refused).contains("KEMI_PORT_RANGE=abc"));
+    assert!(started.live_url().starts_with("http://127.0.0.1:"));
 }
 
 #[test]
@@ -582,4 +603,49 @@ async fn a_resumed_review_follows_the_variables() {
         resumed.url
     );
     assert_eq!(resumed.live_url(), format!("http://{NAME}:{SECOND}/app"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_invalid_range_stops_a_resumed_live_review_until_both_ports_have_flags() {
+    let (dir, state) = (TempDir::new(), TempDir::new());
+    let (kemi, id) = start_live_review(&dir, &state);
+    kemi.wait_serving().await;
+    kemi.add_live_comment("keep").await;
+    signal(&kemi.child, "-INT");
+    kemi.wait_with_stderr();
+    let resume = |ports: &[&str]| {
+        let mut command = kemi_command(&dir.path, &state.path);
+        command
+            .args(["--resume", &id, "--no-open"])
+            .args(ports)
+            .env("KEMI_PORT_RANGE", "abc");
+        command
+    };
+
+    let refused = run_command(&mut resume(&["--port", "0"]), None);
+    let mut resumed = Kemi::start(&mut resume(&["--port", "0", "--live-port", "0"]));
+
+    assert!(refused_stderr(&refused).contains("KEMI_PORT_RANGE=abc"));
+    assert!(resumed.live_url().starts_with("http://127.0.0.1:"));
+}
+
+#[test]
+fn a_resumed_review_without_a_live_page_ignores_an_invalid_range_once_its_port_has_a_flag() {
+    let (dir, state) = (TempDir::new(), TempDir::new());
+    let id = "01HF7YAT00AAAAAAAAAAAAAAAA";
+    craft_session(
+        &state.path,
+        id,
+        SessionMode::Worktree,
+        "Working tree changes",
+    );
+
+    let kemi = Kemi::start(
+        kemi_command(&dir.path, &state.path)
+            .args(["--resume", id, "--no-open", "--port", "0"])
+            .env("KEMI_PORT_RANGE", "abc"),
+    );
+
+    assert!(kemi.url.starts_with("http://127.0.0.1:"), "{}", kemi.url);
 }

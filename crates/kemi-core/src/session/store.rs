@@ -20,7 +20,8 @@ use super::format::MetaDto;
 use super::lock::{ACQUIRE_PATIENCE, SessionLock, is_locked};
 use super::storage_io::{list_files, remove_dir_if_present, remove_if_present, write_atomic};
 use super::{
-    CopyState, CopyStatus, SessionCopy, SessionInfo, SessionState, SessionSummary, checked_id,
+    CopyState, CopyStatus, SessionCopy, SessionInfo, SessionMode, SessionState, SessionSummary,
+    checked_id,
 };
 
 /// 写しの上限（`<id>.payload` 全体のバイト数）。超えた写しは捨てて復元不可にする。
@@ -230,6 +231,13 @@ impl SessionStore {
             },
         };
         Ok(SavedSession { info, state, copy })
+    }
+
+    /// 元の入力モードを、ロックを取らず、写しも読まずに読む。
+    pub fn mode(&self, id: &str) -> Result<SessionMode, SessionError> {
+        checked_id(id)?;
+        let (info, _) = read_meta(&self.path(id))?.summary();
+        Ok(info.mode)
     }
 
     /// 復元できるセッションの一覧。最終更新の新しい順（同時刻は id の大きい順）。

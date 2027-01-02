@@ -182,7 +182,8 @@ async fn main() {
     }
 
     // セッションを作る前に検査する。不正な値で終わるときに、空のセッションを残さない。
-    let serving = Serving::from_process(&cli).unwrap_or_else(|message| fail(&message));
+    let serving = Serving::from_process(&cli, matches!(input, InputMode::Live(_)))
+        .unwrap_or_else(|message| fail(&message));
     let stored_session = open_session(&input, &place, manifest_title);
     let initial_explanation = cli.explanation.as_ref().map(|file| {
         let text = std::fs::read_to_string(file)

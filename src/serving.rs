@@ -72,38 +72,54 @@ impl PortChoice {
 
 impl Serving {
     /// このプロセスの環境変数で決める。
-    pub(crate) fn from_process(cli: &Cli) -> Result<Self, String> {
-        Serving::resolve(cli, |name| std::env::var_os(name))
+    pub(crate) fn from_process(cli: &Cli, live: bool) -> Result<Self, String> {
+        Serving::resolve(cli, live, |name| std::env::var_os(name))
     }
 
-    /// 環境変数は `variable` から読む。引数が優先して使わない環境変数も検査し、誤りはその名前と
-    /// 値を述べる文で返す。
-    fn resolve(cli: &Cli, variable: impl Fn(&str) -> Option<OsString>) -> Result<Self, String> {
-        let bind = read(&variable, "KEMI_BIND", |value| {
-            value
-                .parse::<Ipv4Addr>()
-                .map_err(|_| "an IPv4 address literal is required".to_string())
-        })?;
+    /// 環境変数は `variable` から読む。引数が優先して使わないものは読まないので、値が不正でも
+    /// 誤りにならない。`live` は `--live` のレビュー（復元を含む）かどうか。誤りは環境変数の
+    /// 名前と値を述べる文で返す。
+    fn resolve(
+        cli: &Cli,
+        live: bool,
+        variable: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, String> {
+        let bind = match cli.bind {
+            Some(bind) => Some(bind),
+            None => read(&variable, "KEMI_BIND", |value| {
+                value
+                    .parse::<Ipv4Addr>()
+                    .map_err(|_| "an IPv4 address literal is required".to_string())
+            })?,
+        };
         let public_host = read(&variable, "KEMI_PUBLIC_HOST", |value| {
             value
                 .parse::<PublicHost>()
                 .map_err(|error: InvalidPublicHost| error.to_string())
         })?;
-        let range = read(&variable, "KEMI_PORT_RANGE", |value| {
-            PortRange::parse(value)
-                .ok_or_else(|| "a range <n>-<m> with 1 <= n <= m <= 65535 is required".to_string())
-        })?;
-        let no_open = read(&variable, "KEMI_NO_OPEN", |value| {
-            (value == "1")
-                .then_some(())
-                .ok_or_else(|| "only 1 is accepted".to_string())
-        })?;
+        let every_port_has_a_flag = cli.port.is_some() && (!live || cli.live_port.is_some());
+        let range = if every_port_has_a_flag {
+            None
+        } else {
+            read(&variable, "KEMI_PORT_RANGE", |value| {
+                PortRange::parse(value).ok_or_else(|| {
+                    "a range <n>-<m> with 1 <= n <= m <= 65535 is required".to_string()
+                })
+            })?
+        };
+        let no_open = cli.no_open
+            || read(&variable, "KEMI_NO_OPEN", |value| {
+                (value == "1")
+                    .then_some(())
+                    .ok_or_else(|| "only 1 is accepted".to_string())
+            })?
+            .is_some();
         Ok(Serving {
-            bind: cli.bind.or(bind).unwrap_or(Ipv4Addr::LOCALHOST),
+            bind: bind.unwrap_or(Ipv4Addr::LOCALHOST),
             public_host,
             review_port: PortChoice::new(cli.port, range),
             relay_port: PortChoice::new(cli.live_port, range),
-            opens_browser: !cli.no_open && no_open.is_none(),
+            opens_browser: !no_open,
         })
     }
 }
@@ -133,7 +149,12 @@ mod tests {
     fn resolve(args: &[&str], variables: &[(&str, &str)]) -> Result<Serving, String> {
         let cli =
             parse_args(args.iter().map(|arg| arg.to_string()).collect()).expect("valid arguments");
-        Serving::resolve(&cli, |name| {
+        let live = cli.live.is_some();
+        resolve_cli(&cli, live, variables)
+    }
+
+    fn resolve_cli(cli: &Cli, live: bool, variables: &[(&str, &str)]) -> Result<Serving, String> {
+        Serving::resolve(cli, live, |name| {
             variables
                 .iter()
                 .find(|(variable, _)| *variable == name)
@@ -269,14 +290,61 @@ mod tests {
         }
     }
 
+    const LIVE: [&str; 2] = ["--live", "http://127.0.0.1:5173/"];
+
     #[test]
-    fn a_variable_overridden_by_a_flag_is_still_checked() {
+    fn an_invalid_variable_is_ignored_when_a_flag_overrides_it() {
         for (args, name) in [
-            (["--bind", "127.0.0.1"], "KEMI_BIND"),
-            (["--port", "3000"], "KEMI_PORT_RANGE"),
+            (&["--bind", "127.0.0.1"][..], "KEMI_BIND"),
+            (&["--no-open"], "KEMI_NO_OPEN"),
+            (&["--port", "3000"], "KEMI_PORT_RANGE"),
+            (&["--port", "0"], "KEMI_PORT_RANGE"),
+            (
+                &[&LIVE[..], &["--port", "0", "--live-port", "0"]].concat(),
+                "KEMI_PORT_RANGE",
+            ),
         ] {
-            assert!(resolve(&args, &[(name, "bad")]).is_err(), "{name}");
+            assert_eq!(
+                resolve(args, &[(name, "bad")]),
+                resolve(args, &[]),
+                "{name} with {args:?}"
+            );
         }
-        assert!(resolve(&["--no-open"], &[("KEMI_NO_OPEN", "bad")]).is_err());
+    }
+
+    #[test]
+    fn an_invalid_range_is_refused_while_a_port_of_the_launch_has_no_flag() {
+        for args in [
+            &["--worktree"][..],
+            &[&LIVE[..], &["--port", "0"]].concat(),
+            &[&LIVE[..], &["--live-port", "0"]].concat(),
+        ] {
+            assert!(
+                resolve(args, &[("KEMI_PORT_RANGE", "bad")]).is_err(),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_resumed_review_needs_the_live_port_flag_to_ignore_the_range_only_when_it_is_live() {
+        let bad = [("KEMI_PORT_RANGE", "bad")];
+        let resume = |args: &[&str], live: bool| {
+            let args = ["--resume", "id"].iter().chain(args);
+            let cli =
+                parse_args(args.map(|arg| arg.to_string()).collect()).expect("valid arguments");
+            resolve_cli(&cli, live, &bad)
+        };
+
+        assert!(resume(&["--port", "0"], false).is_ok());
+        assert!(resume(&["--port", "0"], true).is_err());
+        assert!(resume(&["--port", "0", "--live-port", "0"], true).is_ok());
+    }
+
+    #[test]
+    fn an_invalid_public_host_is_refused_whatever_the_flags() {
+        let args = ["--bind", "127.0.0.1", "--port", "0", "--no-open"];
+
+        assert!(resolve(&args, &[("KEMI_PUBLIC_HOST", "my_host")]).is_err());
     }
 }

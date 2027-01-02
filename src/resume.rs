@@ -31,7 +31,12 @@ pub(crate) async fn run_resume(cli: &Cli) -> ! {
         None => unreachable!("run_resume is called only with --resume"),
     };
     // 復元を始める前に検査する。復元を始めると、セッションのロックを取り、前の記録を消す。
-    let serving = Serving::from_process(cli).unwrap_or_else(|message| fail(&message));
+    // `--live` かどうかで読む環境変数が変わるので、モードだけをロックを取らずに先に読む。
+    let mode = store
+        .mode(&id)
+        .unwrap_or_else(|error| fail(&error.to_string()));
+    let serving =
+        Serving::from_process(cli, mode.is_live()).unwrap_or_else(|message| fail(&message));
     let stored = match StoredSession::resume(&store, &id) {
         Ok(stored) => stored,
         Err(error) => fail(&error.to_string()),
