@@ -2,10 +2,10 @@
 //
 //   node scripts/test-copy.mjs <kemi-bin>
 //
-// 1 回目の起動: 127.0.0.2 で開き、navigator.clipboard の無いページで、ファイルのパス、エージェントに渡すコマンド、
+// 1 回目の起動: navigator.clipboard の無いページで、ファイルのパス、エージェントに渡すコマンド、
 // コードのブロック、結果の JSON を写す。Chrome は 127.0.0.0/8 を secure context として扱い、平文 HTTP の
 // 別ホストのページと同じ制限にならないので、navigator.clipboard は検査が外す。
-// 2 回目の起動: 127.0.0.1 で開き、navigator.clipboard のあるページでファイルのパスを写す。
+// 2 回目の起動: navigator.clipboard のあるページでファイルのパスを写す。
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -69,9 +69,9 @@ async function pasted() {
 
 const fixture = await makeFixture();
 const state = await temporaryDirectory('kemi-copy-state-');
-const kemi = await launchKemi(binary, { cwd: fixture, state, args: ['--worktree', '--bind', '127.0.0.2'], review: true });
+const kemi = await launchKemi(binary, { cwd: fixture, state, args: ['--worktree'], review: true });
 try {
-  assert.ok(kemi.url.startsWith('http://127.0.0.2:'), kemi.url);
+  assert.ok(kemi.url.startsWith('http://127.0.0.1:'), kemi.url);
   await openReview(kemi.url);
   await evaluate(`Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); true`);
 
